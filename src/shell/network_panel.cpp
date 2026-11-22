@@ -23,10 +23,19 @@ constexpr float kRadius = 12.0f;
 constexpr float kRowRadius = 8.0f;
 constexpr float kPadding = 10.0f;
 constexpr float kRowInset = 12.0f;
-constexpr float kOverflowDip = 24.0f;
-constexpr int kMaxRows = 6;
 constexpr float kStrokeWidth = 1.0f;
 constexpr float kGapDip = th::BarMarginY;
+
+// The window is six rows tall no matter how many networks exist; the rest
+// scrolls inside the list area.
+constexpr int kVisibleRows = 6;
+constexpr float kHeightDip = kHeaderDip + static_cast<float>(kVisibleRows) * kRowDip + kPadding;
+
+// Scrollbar: a 3 DIP rounded thumb on the trailing edge, inside a wider grab
+// band because 3 DIP is too thin to hit reliably.
+constexpr float kScrollWidth = 3.0f;
+constexpr float kScrollGrabWidth = 11.0f;
+constexpr float kScrollMinThumb = 16.0f;
 
 // Signal indicator: four bars sharing one baseline, growing left to right.
 constexpr float kBarWidth = 3.0f;
@@ -106,7 +115,6 @@ bool NetworkPanel::Create(gfx::Device& device, HINSTANCE instance,
     if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_LEADING, title_)) return false;
     if (!make(th::UiFont, 11.0f, DWRITE_TEXT_ALIGNMENT_TRAILING, count_)) return false;
     if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_LEADING, row_)) return false;
-    if (!make(th::UiFont, 11.0f, DWRITE_TEXT_ALIGNMENT_LEADING, note_)) return false;
     if (!make(th::IconFont, kLockSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
 
     // A long SSID trims with an ellipsis instead of wrapping into the row below.
@@ -140,41 +148,97 @@ float NetworkPanel::Dpi() const {
 void NetworkPanel::Reload() {
     networks_.clear();
     hoverRow_ = -1;
+    scrollDip_ = 0.0f;
     if (network_) networks_ = network_->Networks();
 
     const int total = static_cast<int>(networks_.size());
     swprintf_s(countText_, total == 1 ? L"%d network" : L"%d networks", total);
-
-    const int hidden = total - kMaxRows;
-    if (hidden > 0) {
-        swprintf_s(overflowText_, hidden == 1 ? L"%d more network" : L"%d more networks",
-                   hidden);
-    } else {
-        overflowText_[0] = L'\0';
-    }
 }
 
-float NetworkPanel::HeightDip() const {
-    const int rows = std::min(static_cast<int>(networks_.size()), kMaxRows);
-    float height = kHeaderDip + static_cast<float>(rows) * kRowDip + kPadding;
-    if (static_cast<int>(networks_.size()) > kMaxRows) height += kOverflowDip;
-    return height;
+float NetworkPanel::WidthDip() const {
+    RECT client{};
+    if (!hwnd_ || !GetClientRect(hwnd_, &client)) return kWidthDip;
+    return static_cast<float>(client.right) * 96.0f / Dpi();
+}
+
+// The scrolling viewport: below the header, above the bottom padding.
+float NetworkPanel::VisibleHeightDip() const {
+    return static_cast<float>(kVisibleRows) * kRowDip;
+}
+
+float NetworkPanel::MaxScrollDip() const {
+    const float content = static_cast<float>(networks_.size()) * kRowDip;
+    return std::max(0.0f, content - VisibleHeightDip());
+}
+
+D2D1_RECT_F NetworkPanel::ListRectDip(float widthDip) const {
+    return D2D1::RectF(kPadding, kHeaderDip, widthDip - kPadding,
+                       kHeaderDip + VisibleHeightDip());
 }
 
 D2D1_RECT_F NetworkPanel::RowRectDip(int index, float widthDip) const {
-    const float top = kHeaderDip + static_cast<float>(index) * kRowDip;
+    const float top = kHeaderDip + static_cast<float>(index) * kRowDip - scrollDip_;
     return D2D1::RectF(kPadding, top, widthDip - kPadding, top + kRowDip);
 }
 
+D2D1_RECT_F NetworkPanel::ScrollTrackRectDip(float widthDip) const {
+    const D2D1_RECT_F list = ListRectDip(widthDip);
+    const float right = widthDip - kPadding;
+    return D2D1::RectF(right - kScrollWidth, list.top, right, list.bottom);
+}
+
+D2D1_RECT_F NetworkPanel::ScrollHitRectDip(float widthDip) const {
+    const D2D1_RECT_F track = ScrollTrackRectDip(widthDip);
+    const float midX = (track.left + track.right) * 0.5f;
+    const float half = kScrollGrabWidth * 0.5f;
+    return D2D1::RectF(midX - half, track.top, midX + half, track.bottom);
+}
+
+// Proportional thumb, never shorter than kScrollMinThumb so it stays grabbable.
+D2D1_RECT_F NetworkPanel::ThumbRectDip(float widthDip, float trackHeightDip) const {
+    const D2D1_RECT_F track = ScrollTrackRectDip(widthDip);
+    const float maxScroll = MaxScrollDip();
+    if (maxScroll <= 0.0f || trackHeightDip <= 0.0f) return D2D1::RectF();
+
+    const float thumbHeight = std::min(
+        trackHeightDip, std::max(kScrollMinThumb, trackHeightDip * VisibleHeightDip() /
+                                                       (VisibleHeightDip() + maxScroll)));
+    const float travel = trackHeightDip - thumbHeight;
+    const float top = track.top + (travel > 0.0f ? scrollDip_ / maxScroll * travel : 0.0f);
+    return D2D1::RectF(track.left, top, track.right, top + thumbHeight);
+}
+
+void NetworkPanel::ScrollTo(float offsetDip) {
+    scrollDip_ = std::clamp(offsetDip, 0.0f, MaxScrollDip());
+}
+
+// Maps the thumb's travel onto the scroll range, so the thumb tracks the pointer.
+void NetworkPanel::ScrollThumbTo(float yDip) {
+    const D2D1_RECT_F track = ScrollTrackRectDip(WidthDip());
+    const float trackHeight = track.bottom - track.top;
+    const D2D1_RECT_F thumb = ThumbRectDip(WidthDip(), trackHeight);
+    const float thumbHeight = thumb.bottom - thumb.top;
+    const float travel = trackHeight - thumbHeight;
+    if (travel <= 0.0f) return;
+
+    const float top =
+        std::clamp(yDip - dragOffsetDip_, track.top, track.top + travel);
+    ScrollTo((top - track.top) / travel * MaxScrollDip());
+}
+
 int NetworkPanel::RowAt(float xDip, float yDip) const {
-    const int rows = std::min(static_cast<int>(networks_.size()), kMaxRows);
-    for (int i = 0; i < rows; ++i) {
-        const D2D1_RECT_F row = RowRectDip(i, kWidthDip);
-        if (xDip >= row.left && xDip <= row.right && yDip >= row.top && yDip <= row.bottom) {
-            return i;
-        }
-    }
-    return -1;
+    const D2D1_RECT_F list = ListRectDip(WidthDip());
+    if (yDip < list.top || yDip >= list.bottom) return -1;
+
+    // Scroll offset is part of the hit test: a row scrolled above the list top
+    // or below its bottom can never be the hovered one.
+    const float contentY = yDip - list.top + scrollDip_;
+    const int index = static_cast<int>(contentY / kRowDip);
+    if (index < 0 || index >= static_cast<int>(networks_.size())) return -1;
+
+    const D2D1_RECT_F row = RowRectDip(index, WidthDip());
+    if (xDip < row.left || xDip > row.right) return -1;
+    return index;
 }
 
 bool NetworkPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
@@ -189,7 +253,7 @@ bool NetworkPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     };
 
     const int widthPx = px(kWidthDip);
-    const int heightPx = px(HeightDip());
+    const int heightPx = px(kHeightDip);
     int left = (iconPx.left + iconPx.right) / 2 - widthPx / 2;
     int top = barPx.bottom + px(kGapDip);
 
@@ -214,6 +278,10 @@ bool NetworkPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
 
 void NetworkPanel::Hide() {
     if (!visible_) return;
+    if (draggingThumb_) {
+        ReleaseCapture();
+        draggingThumb_ = false;
+    }
     ShowWindow(hwnd_, SW_HIDE);
     visible_ = false;
     hoverRow_ = -1;
@@ -233,6 +301,9 @@ bool NetworkPanel::PointInside(const POINT& point) const {
 
 void NetworkPanel::Tick() {
     if (!visible_) return;
+
+    // A drag can leave the panel without the pointer being gone on purpose.
+    if (draggingThumb_) return;
 
     POINT point{};
     if (GetCursorPos(&point) && !PointInside(point)) Hide();
@@ -273,9 +344,14 @@ void NetworkPanel::Paint() {
         ui::DrawGlyph(context, L"Wi-Fi", title_.Get(), text.Get(), header);
         ui::DrawGlyph(context, countText_, count_.Get(), dim.Get(), header);
 
-        const int rows = std::min(static_cast<int>(networks_.size()), kMaxRows);
-        for (int i = 0; i < rows; ++i) {
+        // Rows scroll under the header and past the bottom padding, so the list
+        // is clipped: a partly visible row is cut, never bled outside.
+        const D2D1_RECT_F list = ListRectDip(width);
+        const int count = static_cast<int>(networks_.size());
+        context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+        for (int i = 0; i < count; ++i) {
             const D2D1_RECT_F row = RowRectDip(i, width);
+            if (row.bottom <= list.top || row.top >= list.bottom) continue;
             if (i == hoverRow_) {
                 ui::FillPill(context, hover.Get(), ui::RoundedRect(row, kRowRadius));
             }
@@ -308,12 +384,15 @@ void NetworkPanel::Paint() {
                 ui::DrawDot(context, accent.Get(), cluster.dot, kDotRadius);
             }
         }
+        context->PopAxisAlignedClip();
 
-        if (overflowText_[0]) {
-            const float top = kHeaderDip + static_cast<float>(rows) * kRowDip;
-            ui::DrawGlyph(context, overflowText_, note_.Get(), dim.Get(),
-                          D2D1::RectF(kPadding + kRowInset, top, width - kPadding - kRowInset,
-                                      top + kOverflowDip));
+        // No scrollbar when everything fits; otherwise it rides the list height.
+        if (MaxScrollDip() > 0.0f) {
+            const float listHeight = list.bottom - list.top;
+            ui::FillPill(context, group.Get(),
+                         ui::RoundedRect(ScrollTrackRectDip(width), kScrollWidth * 0.5f));
+            ui::FillPill(context, dim.Get(),
+                         ui::RoundedRect(ThumbRectDip(width, listHeight), kScrollWidth * 0.5f));
         }
     });
 }
@@ -351,11 +430,63 @@ LRESULT NetworkPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         const float dpi = Dpi();
         const float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / dpi;
         const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / dpi;
+
+        if (draggingThumb_) {
+            const float before = scrollDip_;
+            ScrollThumbTo(yDip);
+            if (scrollDip_ != before) {
+                hoverRow_ = RowAt(xDip, yDip);
+                Paint();
+            }
+            return 0;
+        }
+
         const int next = RowAt(xDip, yDip);
         if (next != hoverRow_) {
             hoverRow_ = next;
             Paint();
         }
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        const float dpi = Dpi();
+        const float widthDip = WidthDip();
+        const D2D1_RECT_F track = ScrollTrackRectDip(widthDip);
+        const D2D1_RECT_F thumb = ThumbRectDip(widthDip, track.bottom - track.top);
+        if (thumb.right <= thumb.left) break;
+
+        // Grab the thumb anywhere in the wider band, not only its 3 DIP width.
+        const D2D1_RECT_F hit = ScrollHitRectDip(widthDip);
+        const float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / dpi;
+        const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / dpi;
+        if (xDip < hit.left || xDip > hit.right || yDip < thumb.top || yDip > thumb.bottom) {
+            break;
+        }
+
+        SetCapture(hwnd_);
+        draggingThumb_ = true;
+        dragOffsetDip_ = yDip - thumb.top;
+        return 0;
+    }
+    case WM_LBUTTONUP:
+        if (draggingThumb_) {
+            draggingThumb_ = false;
+            ReleaseCapture();
+            return 0;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+        // Capture taken away by another window: keep the scroll, drop the drag.
+        draggingThumb_ = false;
+        return 0;
+    case WM_MOUSEWHEEL: {
+        // One row per notch. Wheel messages may never reach a no-activate
+        // window, which is why dragging the scrollbar exists.
+        const float notches = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) /
+                              static_cast<float>(WHEEL_DELTA);
+        const float before = scrollDip_;
+        ScrollTo(scrollDip_ - notches * kRowDip);
+        if (scrollDip_ != before) Paint();
         return 0;
     }
     case WM_MOUSELEAVE:

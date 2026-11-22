@@ -15,6 +15,8 @@ namespace bruma::shell {
 // Same shape as VolumePopover: a topmost no-activate window with its own
 // per-pixel-alpha surface, every rect inside in DIPs, only the window placement
 // in pixels. This round it only lists; it cannot connect, forget or toggle.
+// Every network is listed: the window height stays at six rows and the list
+// scrolls inside that area, by wheel or by dragging the slim scrollbar.
 class NetworkPanel {
 public:
     bool Create(gfx::Device& device, HINSTANCE instance, platform::Network& network);
@@ -38,9 +40,19 @@ private:
     bool PointInside(const POINT& point) const;
     float Dpi() const;
 
-    // Layout in DIPs, derived from the cached network count.
-    float HeightDip() const;
+    // Layout in DIPs, derived from the cached network count. Row rects already
+    // carry the scroll offset, so callers never add it again.
+    float WidthDip() const;
+    float VisibleHeightDip() const;
+    float MaxScrollDip() const;
+    D2D1_RECT_F ListRectDip(float widthDip) const;
     D2D1_RECT_F RowRectDip(int index, float widthDip) const;
+    D2D1_RECT_F ScrollTrackRectDip(float widthDip) const;
+    D2D1_RECT_F ScrollHitRectDip(float widthDip) const;
+    D2D1_RECT_F ThumbRectDip(float widthDip, float trackHeightDip) const;
+
+    void ScrollTo(float offsetDip);
+    void ScrollThumbTo(float yDip);
     int RowAt(float xDip, float yDip) const;
 
     gfx::Device* device_ = nullptr;
@@ -52,7 +64,6 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> title_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> count_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> row_;
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> note_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
     Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsis_;
 
@@ -60,8 +71,10 @@ private:
     RECT barPx_{};
     std::vector<platform::WifiNetwork> networks_;
     wchar_t countText_[32] = L"";
-    wchar_t overflowText_[64] = L"";
     int hoverRow_ = -1;
+    float scrollDip_ = 0.0f;
+    float dragOffsetDip_ = 0.0f;
+    bool draggingThumb_ = false;
     bool trackingMouse_ = false;
     bool visible_ = false;
 };

@@ -63,10 +63,11 @@ S15. Zona derecha = **controles de sistema** (wifi, sonido, ajustes, etc.), **bo
 S16. El system tray muestra los iconos de notificación de las aplicaciones, con overflow cuando no entran.
 S17. La plomería de puntero existe: hover con feedback visual y click con hit-testing de 26 DIP (por encima del mínimo de 23 epx de Microsoft). El icono de volumen refleja el estado real del endpoint y alterna mute al hacer click.
 S18. El icono de ajustes **no abre la app de configuración**: abre un **centro de control** flotante con notificaciones y toggles (encender/apagar opciones).
-S19. Volumen: el click alterna mute (comportamiento actual), y el **hover** muestra un **slider flotante** para ajustar el nivel.
+S19. Volumen: el click alterna mute (comportamiento actual), y el **hover** muestra un **slider flotante** para ajustar el nivel. Con el audio silenciado el slider muestra **nivel 0**, no el último nivel; arrastrarlo o clickearlo ajusta y **desilencia**, porque el usuario está pidiendo sonido explícitamente.
 S20. El icono de red abre un panel flotante con las redes Wi-Fi disponibles y permite conectarse. El glifo cambia según el estado real: ethernet, wifi, sin conexión, o conectado sin internet.
 S21. Todos los paneles flotantes comparten el mismo comportamiento: se abren por hover con retardo, toleran que el puntero viaje del icono al panel sin cerrarse, y se cierran al salir de ambos.
 S22. Panel de red **completo**: listar redes con SSID, señal y seguridad; conectar a una red guardada; conectar a una red nueva (SSID + contraseña para WPA2/WPA3, o abierta); olvidar una red; desconectar; apagar y encender el Wi-Fi; glifo y estado del panel actualizados en vivo por los eventos del servicio WLAN.
+S23. El panel de red **nunca oculta redes**: muestra todas las disponibles y el alto de la ventana queda fijo, con scroll interno (rueda + barra arrastrable). Prohibido un renglón sintético tipo "N more networks".
 
 ## Tasks
 
@@ -92,13 +93,14 @@ S22. Panel de red **completo**: listar redes con SSID, señal y seguridad; conec
 | T18 | S19,S21 | delegated | done | panel visible bajo el icono con el nivel real; build limpio, 12.062 checks |
 | T19 | S20 | inline | done | glifo ethernet/wifi/offline/sin internet; verificado en pantalla |
 | T20 | S22 | inline | pending | `NetworkState` + `WlanRegisterNotification` (una sola fuente de verdad) |
-| T21 | S22 | delegated | done | panel con 6 filas, barras de señal, candado y overflow; 8 redes reales |
-| T22 | S22 | inline | pending | conectar a red guardada (`WlanConnect`) |
+| T21 | S22 | delegated | done | panel con 6 filas, barras de señal, candado y overflow; 8 redes reales || T22 | S22 | inline | pending | conectar a red guardada (`WlanConnect`) |
 | T23 | S22 | inline | pending | red nueva: perfil XML (`WlanSetProfile`) + campo de contraseña |
 | T24 | S22 | inline | pending | olvidar (`WlanDeleteProfile`) y desconectar |
 | T25 | S22 | inline | pending | Wi-Fi on/off — spike de API: `Windows.Devices.Radios` vs opcode de radio de WlanAPI |
 | T26 | S22 | pending | pending | redes empresariales 802.1X — decisión de alcance |
 | T27 | S22 | blocked | blocked | el campo de contraseña exige input de texto: la shell no tiene ninguno |
+| T28 | S23 | delegated | done | 9 redes, alto fijo, scroll por rueda verificado en pantalla |
+| T29 | S19 | delegated | done | mute → slider en 0; verificado en pantalla |
 | T21 | S18 | inline | pending | centro de control con toggles |
 | T22 | S18 | inline | blocked | notificaciones: `UserNotificationListener` exige app empaquetada |
 ## Log
@@ -126,6 +128,8 @@ L10: "Vale, por cual parte de la bar quiere empezar a hacer cosas reales, actual
 L11: "Ojo aquí porque el icono de settings no es para abrir settings, sino es un centro de control con notificaciones, opciones para encender y apagar, etc. Para el botón de volumen, al hacer click se puede alternarlo, como está ahora, pero la idea es que tambien funcione el hover donde haya un slider para ajustarlo. Obviamante flotante. El icono de internet lo mismo: Será un fotante donde se puede las redes wifi, se puede conectar a ellas, etc; el icono de internet será diferente dependiendo del estado, si la conexión es por ethernet se muestra un icono, si es wifi otro icono, si no está contectado será el icono actual y si no hay internet será otro icono"
 
 L12: "Tiene que ser el sistem completo de conexion de internet, permitiendo conectar a una nueva, conectar a una que ya tenia guardad, permitir apagar el wifi, permitir olvidar, etc. Es todo el sistema"
+
+L13: "Vale, aparece un texto que dice "2 more networks" No sí es estatico o si realmente hay dos más, pero la idea no es decir limitar el número de redes, hay que mostrarlas todas. Lo único que si debemos hacer es habilitar el scroll interno para verlas todas, es decir, el alto de la ventana está bien, pero si debemos mostrar todas las redes, para eso se habilita el scroll. Por otro lado, usa un subagente aparte para que solucione un problema con el volumen, y es que al mutear el sonido, la barra del volumen sigue al maximo, no tiene sentido que mute el audio y que la barra del volumen esté al maximo"
 
 Auditoría delegada (skill `impeccable`), hallazgos pendientes:
 - Escalado de texto de accesibilidad ("hacer el texto más grande") no implementado: fuentes fijas en DIP, sin leer `TextScaleFactor` ni `WM_SETTINGCHANGE`.
