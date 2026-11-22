@@ -17,7 +17,7 @@ target_compile_definitions(Bruma PRIVATE
 target_compile_options(Bruma PRIVATE /W4 /utf-8 /permissive-)
 
 target_link_libraries(Bruma PRIVATE
-    d3d11 dxgi dcomp d2d1 dwrite dwmapi user32 gdi32 ole32
+    d3d11 dxgi dcomp d2d1 dwrite dwmapi user32 gdi32 ole32 shell32
 )
 
 if (MSVC)

@@ -13,6 +13,8 @@ S4. Un solo color de acento (teal); el resto de los iconos es monocromo gris.
 S5. Espaciados en ritmo de 4/8 DIP; sin posiciones centradas a mano.
 S6. Render por DirectComposition sobre ventana `WS_EX_NOREDIRECTIONBITMAP` con alfa por píxel (sin `WS_EX_LAYERED`), preparado para animar transforms en el hilo de composición más adelante.
 S7. Click derecho sobre la barra cierra la app (herramienta de desarrollo, se quita antes de empaquetar).
+S8. La barra reserva su franja superior en el work area con `SHAppBarMessage` (`ABM_NEW` / `ABM_SETPOS`), de modo que una ventana maximizada nunca queda debajo de ella.
+S9. Cuando la ventana en primer plano cubre el monitor completo, la barra se oculta; al salir del fullscreen vuelve a mostrarse, siempre por encima de las demás ventanas.
 
 ## Tasks
 
@@ -22,6 +24,8 @@ S7. Click derecho sobre la barra cierra la app (herramienta de desarrollo, se qu
 | T2 | S2,S4,S5 | inline | done | cmake build OK |
 | T3 | S3 | inline | done | cmake build OK |
 | T4 | S7 | inline | done | cmake build OK |
+| T5 | S8 | inline | done | work area 0,50 1920x982 tras ABM_SETPOS |
+| T6 | S9 | inline | done | barra oculta con ventana fullscreen y restaurada al cerrarla |
 
 ## Log
 
@@ -32,6 +36,8 @@ L2: "En realidad no quiero tilings. quiero algo como windows, pero con mejor asp
 L3: "Mira por ejemplo esta bar [Image 1] me gusta mucho, la podemos copiar tal cual"
 
 L4: "Listo, el repo está vacio y es este: https://github.com/DavidRaveloU/Bruma"
+
+L5: "Vale, lo primero es hacer es: 1. Que esté siempre por encima y cuando haya full screen desaparezca. 2. Que tenga su espacio, justo como hace las barras de los SO, es decir, no tape las ventanas maximizadas"
 
 Decisiones:
 - Nada de inyección de DLL en fase 1. Para consistencia visual de ventanas ajenas se usa `DwmSetWindowAttribute` cross-process (pendiente spike).
