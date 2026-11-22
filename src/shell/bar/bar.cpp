@@ -87,6 +87,14 @@ bool Bar::RefreshSystemState() {
     return audio_ ? audio_->Poll() : false;
 }
 
+bool Bar::HoveringVolume() const { return hoverIndex_ == kVolumeIndex; }
+
+D2D1_RECT_F Bar::VolumeHitRectDip() const {
+    const ui::BarLayout layout = Layout();
+    if (layout.systemIcons.count <= kVolumeIndex) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+    return layout.systemIcons.HitAt(kVolumeIndex, kHitSize);
+}
+
 bool Bar::Tick() {
     SYSTEMTIME now{};
     GetLocalTime(&now);

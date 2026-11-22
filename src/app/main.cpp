@@ -7,6 +7,7 @@
 #include "platform/audio.h"
 #include "platform/display.h"
 #include "shell/bar/bar.h"
+#include "shell/volume_popover.h"
 #include "ui/theme.h"
 
 namespace {
@@ -14,16 +15,20 @@ namespace {
 bruma::gfx::Device gDevice;
 bruma::gfx::Surface gSurface;
 bruma::shell::Bar gBar;
+bruma::shell::VolumePopover gVolumePopover;
 bruma::platform::Audio gAudio;
 
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
 constexpr UINT kTimerMs = 250;
+constexpr UINT_PTR kShowTimerId = 2;
+constexpr UINT kShowDelayMs = 200;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
 bool gHiddenForFullscreen = false;
 bool gTrackingMouse = false;
+bool gShowPending = false;
 
 // Pointer position in DIPs, from window-relative pixel coordinates.
 D2D1_POINT_2F ToDip(HWND hwnd, LPARAM lParam) {
@@ -39,6 +44,42 @@ int WindowHeightPx(HWND hwnd) {
     UINT dpi = GetDpiForWindow(hwnd);
     if (dpi == 0) dpi = 96;
     return MulDiv(static_cast<int>(kWindowHeightDip), static_cast<int>(dpi), 96);
+}
+
+// The volume slot's pointer target in screen pixels; the bar window has no frame,
+// so the window origin is the client origin.
+RECT VolumeIconRectPx(HWND hwnd, UINT dpi) {
+    RECT bar{};
+    GetWindowRect(hwnd, &bar);
+    const D2D1_RECT_F icon = gBar.VolumeHitRectDip();
+    const auto px = [dpi](float dip) {
+        return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
+    };
+    return RECT{bar.left + px(icon.left), bar.top + px(icon.top), bar.left + px(icon.right),
+                bar.top + px(icon.bottom)};
+}
+
+void ShowVolumePopover(HWND hwnd) {
+    UINT dpi = GetDpiForWindow(hwnd);
+    if (dpi == 0) dpi = 96;
+    RECT bar{};
+    GetWindowRect(hwnd, &bar);
+    gVolumePopover.Show(static_cast<float>(dpi), VolumeIconRectPx(hwnd, dpi), bar);
+}
+
+// Arms the one-shot show delay while the pointer rests on the volume slot, and
+// disarms it as soon as the pointer leaves.
+void SyncVolumePopover(HWND hwnd) {
+    if (gBar.HoveringVolume()) {
+        if (!gVolumePopover.Visible() && !gShowPending) {
+            gShowPending = SetTimer(hwnd, kShowTimerId, kShowDelayMs, nullptr) != 0;
+        }
+        return;
+    }
+    if (gShowPending) {
+        KillTimer(hwnd, kShowTimerId);
+        gShowPending = false;
+    }
 }
 
 void Paint(HWND hwnd) {
@@ -103,9 +144,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         return 0;
     case WM_TIMER: {
+        if (wParam == kShowTimerId) {
+            KillTimer(hwnd, kShowTimerId);
+            gShowPending = false;
+            // The bar may have been hidden (fullscreen app) while the delay ran.
+            if (IsWindowVisible(hwnd) && gBar.HoveringVolume()) ShowVolumePopover(hwnd);
+            return 0;
+        }
         bool dirty = gBar.Tick();
         if (gBar.RefreshSystemState()) dirty = true;
         if (dirty) Paint(hwnd);
+        gVolumePopover.Tick();
         UpdateForFullscreen(hwnd);
         return 0;
     }
@@ -118,11 +167,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
         if (gBar.OnMouseMove(point.x, point.y)) Paint(hwnd);
+        SyncVolumePopover(hwnd);
         return 0;
     }
     case WM_MOUSELEAVE:
         gTrackingMouse = false;
         if (gBar.OnMouseLeave()) Paint(hwnd);
+        SyncVolumePopover(hwnd);
         return 0;
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
@@ -138,6 +189,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         SetWindowPos(hwnd, nullptr, target->left, target->top, target->right - target->left,
                      target->bottom - target->top, SWP_NOZORDER | SWP_NOACTIVATE);
         gSurface.Detach(gDevice);
+        gVolumePopover.Hide();
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
         Paint(hwnd);
         return 0;
@@ -178,6 +230,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!gBar.Init(gDevice, gAudio)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
+    }
+    if (!gVolumePopover.Create(gDevice, instance, gAudio)) {
+        core::Log(L"app: volume popover create failed");
     }
 
     WNDCLASSEXW windowClass{};

@@ -1,8 +1,16 @@
 #include "platform/audio.h"
 
+#include <cmath>
+
 #include "core/log.h"
 
 namespace bruma::platform {
+
+namespace {
+
+constexpr float kLevelEpsilon = 1e-4f;
+
+} // namespace
 
 bool Audio::Init() {
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator;
@@ -28,8 +36,7 @@ bool Audio::Init() {
     }
 
     valid_ = true;
-    BOOL muted = FALSE;
-    if (SUCCEEDED(endpoint_->GetMute(&muted))) muted_ = muted != FALSE;
+    Poll();
     return true;
 }
 
@@ -45,16 +52,36 @@ bool Audio::ToggleMute() {
     return true;
 }
 
+bool Audio::SetLevel(float scalar) {
+    if (!valid_) return false;
+
+    if (scalar < 0.0f) scalar = 0.0f;
+    if (scalar > 1.0f) scalar = 1.0f;
+
+    if (FAILED(endpoint_->SetMasterVolumeLevelScalar(scalar, nullptr))) {
+        core::Log(L"audio: SetMasterVolumeLevelScalar failed");
+        return false;
+    }
+    level_ = scalar;
+    return true;
+}
+
 bool Audio::Poll() {
     if (!valid_) return false;
 
     BOOL muted = FALSE;
     if (FAILED(endpoint_->GetMute(&muted))) return false;
 
+    float level = 0.0f;
+    if (FAILED(endpoint_->GetMasterVolumeLevelScalar(&level))) level = level_;
+
     const bool next = muted != FALSE;
-    if (next == muted_) return false;
+    // The endpoint rounds what SetLevel stored, so an exact compare would report a
+    // change on the poll that follows every adjustment.
+    const bool changed = next != muted_ || std::fabs(level - level_) > kLevelEpsilon;
     muted_ = next;
-    return true;
+    level_ = level;
+    return changed;
 }
 
 } // namespace bruma::platform

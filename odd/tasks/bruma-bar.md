@@ -24,6 +24,11 @@ S14. Zona central = **Dynamic Island**: colapsada muestra el reproductor; al hac
 S15. Zona derecha = **controles de sistema** (wifi, sonido, ajustes, etc.), **botón de apagado con menú** (apagar, reiniciar, hibernar, suspender, cerrar sesión), **hora y fecha**, y **system tray**.
 S16. El system tray muestra los iconos de notificación de las aplicaciones, con overflow cuando no entran.
 S17. La plomería de puntero existe: hover con feedback visual y click con hit-testing de 26 DIP (por encima del mínimo de 23 epx de Microsoft). El icono de volumen refleja el estado real del endpoint y alterna mute al hacer click.
+S18. El icono de ajustes **no abre la app de configuración**: abre un **centro de control** flotante con notificaciones y toggles (encender/apagar opciones).
+S19. Volumen: el click alterna mute (comportamiento actual), y el **hover** muestra un **slider flotante** para ajustar el nivel.
+S20. El icono de red abre un panel flotante con las redes Wi-Fi disponibles y permite conectarse. El glifo cambia según el estado real: ethernet, wifi, sin conexión, o conectado sin internet.
+S21. Todos los paneles flotantes comparten el mismo comportamiento: se abren por hover con retardo, toleran que el puntero viaje del icono al panel sin cerrarse, y se cierran al salir de ambos.
+S22. Panel de red **completo**: listar redes con SSID, señal y seguridad; conectar a una red guardada; conectar a una red nueva (SSID + contraseña para WPA2/WPA3, o abierta); olvidar una red; desconectar; apagar y encender el Wi-Fi; glifo y estado del panel actualizados en vivo por los eventos del servicio WLAN.
 
 ## Tasks
 
@@ -46,6 +51,18 @@ S17. La plomería de puntero existe: hover con feedback visual y click con hit-t
 | T15 | S16 | inline | pending | depende de la decisión sobre Shell_TrayWnd |
 | T16 | S11,S13,S16 | inline | pending | layout por zona: workspaces limitados, isla, tray |
 | T17 | S17 | inline | done | click real alterna mute; captura antes/después |
+| T18 | S19,S21 | delegated | done | panel visible bajo el icono con el nivel real; build limpio, 12.062 checks |
+| T19 | S20 | inline | pending | estados del glifo: ethernet/wifi/offline/sin internet |
+| T20 | S22 | inline | pending | `NetworkState` + `WlanRegisterNotification` (una sola fuente de verdad) |
+| T21 | S22 | inline | pending | panel: lista con SSID, señal y seguridad |
+| T22 | S22 | inline | pending | conectar a red guardada (`WlanConnect`) |
+| T23 | S22 | inline | pending | red nueva: perfil XML (`WlanSetProfile`) + campo de contraseña |
+| T24 | S22 | inline | pending | olvidar (`WlanDeleteProfile`) y desconectar |
+| T25 | S22 | inline | pending | Wi-Fi on/off — spike de API: `Windows.Devices.Radios` vs opcode de radio de WlanAPI |
+| T26 | S22 | pending | pending | redes empresariales 802.1X — decisión de alcance |
+| T27 | S22 | blocked | blocked | el campo de contraseña exige input de texto: la shell no tiene ninguno |
+| T21 | S18 | inline | pending | centro de control con toggles |
+| T22 | S18 | inline | blocked | notificaciones: `UserNotificationListener` exige app empaquetada |
 ## Log
 
 L1 (original): "okey, quiero hacer un proyecto de una shell para windows estilo linux con toda la apreciencia, con su file explorer, etc. En qué lenguaje me recomiendas hacerlo"
@@ -67,6 +84,10 @@ L8: "Vale, otra cosa que debes tener en cuenta: Maneja siempre que se vea bien p
 L9: "Vale, ahora quiero explicarte cada parte del bar: lado izquierdo: Son los workspaces (desktops). Centro: Es un dynamic island, tiene reproductor, pero la idea es hacerlo completo con muchas cosas al hacer click. Lado derecho: Controles de sistemas (wifi, settings, sounds, etc); adempas tiene botón de apagado donde tendrá opciones de apagar, hibernar, reiniciar, etc; por otro lado hora y fecha; y tambien debe tener system tray"
 
 L10: "Vale, por cual parte de la bar quiere empezar a hacer cosas reales, actualmente todo es estático y no funciona. Qué lado es mas facil de momento"
+
+L11: "Ojo aquí porque el icono de settings no es para abrir settings, sino es un centro de control con notificaciones, opciones para encender y apagar, etc. Para el botón de volumen, al hacer click se puede alternarlo, como está ahora, pero la idea es que tambien funcione el hover donde haya un slider para ajustarlo. Obviamante flotante. El icono de internet lo mismo: Será un fotante donde se puede las redes wifi, se puede conectar a ellas, etc; el icono de internet será diferente dependiendo del estado, si la conexión es por ethernet se muestra un icono, si es wifi otro icono, si no está contectado será el icono actual y si no hay internet será otro icono"
+
+L12: "Tiene que ser el sistem completo de conexion de internet, permitiendo conectar a una nueva, conectar a una que ya tenia guardad, permitir apagar el wifi, permitir olvidar, etc. Es todo el sistema"
 
 Auditoría delegada (skill `impeccable`), hallazgos pendientes:
 - Escalado de texto de accesibilidad ("hacer el texto más grande") no implementado: fuentes fijas en DIP, sin leer `TextScaleFactor` ni `WM_SETTINGCHANGE`.

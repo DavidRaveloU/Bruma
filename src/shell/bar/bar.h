@@ -26,6 +26,11 @@ public:
     // Re-reads system state (mute). Returns true when the visible state changed.
     bool RefreshSystemState();
 
+    // The volume slot: hover state and its pointer target in DIPs, which the
+    // volume popover uses to anchor and to stay open.
+    bool HoveringVolume() const;
+    D2D1_RECT_F VolumeHitRectDip() const;
+
 private:
     ui::BarLayout Layout() const;
     int IndexAt(float xDip, float yDip) const;

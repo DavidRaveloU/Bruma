@@ -14,12 +14,17 @@ public:
     bool Muted() const { return muted_; }
     bool ToggleMute();
 
+    // Master volume, 0..1. Cached; refreshed by Poll().
+    float Level() const { return level_; }
+    bool SetLevel(float scalar);
+
     // Re-reads the endpoint state. Returns true when the visible state changed.
     bool Poll();
 
 private:
     Microsoft::WRL::ComPtr<IAudioEndpointVolume> endpoint_;
     bool muted_ = false;
+    float level_ = 0.0f;
     bool valid_ = false;
 };
 

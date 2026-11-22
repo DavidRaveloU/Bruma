@@ -35,6 +35,7 @@ add_library(bruma_ui STATIC
 
 add_library(bruma_shell STATIC
     src/shell/bar/bar.cpp
+    src/shell/volume_popover.cpp
 )
 
 add_executable(Bruma WIN32
