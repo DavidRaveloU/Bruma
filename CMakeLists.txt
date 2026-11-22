@@ -16,6 +16,7 @@ add_library(bruma_core STATIC
     src/core/link_state.cpp
     src/core/log.cpp
     src/core/paths.cpp
+    src/core/wifi_connection.cpp
     src/core/wifi_network.cpp
 )
 
@@ -68,6 +69,7 @@ add_executable(bruma_tests
     tests/test_main.cpp
     tests/layout_tests.cpp
     tests/link_state_tests.cpp
+    tests/wifi_connection_tests.cpp
     tests/wifi_order_tests.cpp
 )
 target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_warnings)

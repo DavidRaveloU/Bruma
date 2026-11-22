@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <string>
 
 #include "ui/primitives.h"
 #include "ui/theme.h"
@@ -26,10 +27,13 @@ constexpr float kRowInset = 12.0f;
 constexpr float kStrokeWidth = 1.0f;
 constexpr float kGapDip = th::BarMarginY;
 
-// The window is six rows tall no matter how many networks exist; the rest
-// scrolls inside the list area.
-constexpr int kVisibleRows = 6;
-constexpr float kHeightDip = kHeaderDip + static_cast<float>(kVisibleRows) * kRowDip + kPadding;
+// Six rows when there is no status strip. The strip is 24 DIP tall and sits
+// between the header and the list, so while it is shown the list loses one row
+// and the height stays close to the idle one without ever overlapping.
+constexpr int kRowsIdle = 6;
+constexpr int kRowsWithStatus = 5;
+constexpr float kStatusDip = 24.0f;
+constexpr float kStatusTextSize = 11.0f;
 
 // Scrollbar: a 3 DIP rounded thumb on the trailing edge, inside a wider grab
 // band because 3 DIP is too thin to hit reliably.
@@ -126,14 +130,17 @@ bool NetworkPanel::Create(gfx::Device& device, HINSTANCE instance,
     if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_LEADING, title_)) return false;
     if (!make(th::UiFont, 11.0f, DWRITE_TEXT_ALIGNMENT_TRAILING, count_)) return false;
     if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_CENTER, message_)) return false;
+    if (!make(th::UiFont, kStatusTextSize, DWRITE_TEXT_ALIGNMENT_LEADING, statusText_)) return false;
     if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_LEADING, row_)) return false;
     if (!make(th::IconFont, kLockSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
 
     // A long SSID trims with an ellipsis instead of wrapping into the row below.
     row_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    statusText_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
     if (SUCCEEDED(dwrite_->CreateEllipsisTrimmingSign(row_.Get(), ellipsis_.GetAddressOf()))) {
         row_->SetTrimming(&trimming, ellipsis_.Get());
+        statusText_->SetTrimming(&trimming, ellipsis_.Get());
     }
 
     WNDCLASSEXW windowClass{};
@@ -157,16 +164,20 @@ float NetworkPanel::Dpi() const {
     return dpi ? static_cast<float>(dpi) : 96.0f;
 }
 
-void NetworkPanel::Reload() {
+void NetworkPanel::LoadNetworks() {
     networks_.clear();
-    hoverRow_ = -1;
-    scrollDip_ = 0.0f;
     // A switched-off radio has no scan results; asking WLAN would only return
     // stale entries the panel is not allowed to show.
     if (network_ && !RadioOff()) networks_ = network_->Networks();
 
     const int total = static_cast<int>(networks_.size());
     swprintf_s(countText_, total == 1 ? L"%d network" : L"%d networks", total);
+}
+
+void NetworkPanel::Reload() {
+    hoverRow_ = -1;
+    scrollDip_ = 0.0f;
+    LoadNetworks();
 }
 
 // Only a radio that exists and is off blocks the list: when WinRT could not
@@ -182,15 +193,58 @@ void NetworkPanel::Refresh() {
     Paint();
 }
 
+void NetworkPanel::SyncStatus() {
+    if (!network_) return;
+
+    const core::ConnectionStatus& live = network_->Connection();
+    if (live.phase == status_.phase && live.ssid == status_.ssid) return;
+
+    status_ = live;
+    // The scan result also carries the connected flag behind the accent dot, so
+    // pick up the new link without throwing away the scroll position.
+    LoadNetworks();
+    if (hoverRow_ >= static_cast<int>(networks_.size())) hoverRow_ = -1;
+    // The strip changes how many rows fit: re-clamp the scroll, and while the
+    // panel is on screen resize it before the repaint so no row sits under it.
+    scrollDip_ = std::clamp(scrollDip_, 0.0f, MaxScrollDip());
+    if (!visible_ || !hwnd_) return;
+
+    RECT client{};
+    if (GetClientRect(hwnd_, &client)) {
+        const int heightPx =
+            MulDiv(static_cast<int>(HeightDip()), static_cast<int>(Dpi()), 96);
+        if (client.bottom != heightPx) {
+            SetWindowPos(hwnd_, nullptr, 0, 0, client.right, heightPx,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+    Paint();
+}
+
 float NetworkPanel::WidthDip() const {
     RECT client{};
     if (!hwnd_ || !GetClientRect(hwnd_, &client)) return kWidthDip;
     return static_cast<float>(client.right) * 96.0f / Dpi();
 }
 
-// The scrolling viewport: below the header, above the bottom padding.
+// The scrolling viewport: below the header (and the status strip), above the
+// bottom padding.
+float NetworkPanel::StripHeightDip() const {
+    return status_.phase == core::ConnectionPhase::Idle ? 0.0f : kStatusDip;
+}
+
+int NetworkPanel::VisibleRows() const {
+    return StripHeightDip() > 0.0f ? kRowsWithStatus : kRowsIdle;
+}
+
+// Whole window: header, optional strip, visible rows and the bottom padding.
+float NetworkPanel::HeightDip() const {
+    return kHeaderDip + StripHeightDip() + static_cast<float>(VisibleRows()) * kRowDip +
+           kPadding;
+}
+
 float NetworkPanel::VisibleHeightDip() const {
-    return static_cast<float>(kVisibleRows) * kRowDip;
+    return static_cast<float>(VisibleRows()) * kRowDip;
 }
 
 float NetworkPanel::MaxScrollDip() const {
@@ -199,12 +253,13 @@ float NetworkPanel::MaxScrollDip() const {
 }
 
 D2D1_RECT_F NetworkPanel::ListRectDip(float widthDip) const {
-    return D2D1::RectF(kPadding, kHeaderDip, widthDip - kPadding,
-                       kHeaderDip + VisibleHeightDip());
+    return D2D1::RectF(kPadding, kHeaderDip + StripHeightDip(), widthDip - kPadding,
+                       kHeaderDip + StripHeightDip() + VisibleHeightDip());
 }
 
 D2D1_RECT_F NetworkPanel::RowRectDip(int index, float widthDip) const {
-    const float top = kHeaderDip + static_cast<float>(index) * kRowDip - scrollDip_;
+    const float top = kHeaderDip + StripHeightDip() + static_cast<float>(index) * kRowDip -
+                      scrollDip_;
     return D2D1::RectF(kPadding, top, widthDip - kPadding, top + kRowDip);
 }
 
@@ -288,13 +343,16 @@ bool NetworkPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     iconPx_ = iconPx;
     barPx_ = barPx;
     Reload();
+    // The panel can open long after the last poll: start from the real phase so
+    // the strip and the row count match on the first paint.
+    if (network_) status_ = network_->Connection();
 
     const auto px = [dpi](float dip) {
         return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
     };
 
     const int widthPx = px(kWidthDip);
-    const int heightPx = px(kHeightDip);
+    const int heightPx = px(HeightDip());
     int left = (iconPx.left + iconPx.right) / 2 - widthPx / 2;
     int top = barPx.bottom + px(kGapDip);
 
@@ -343,6 +401,10 @@ bool NetworkPanel::PointInside(const POINT& point) const {
 void NetworkPanel::Tick() {
     if (!visible_) return;
 
+    // WLAN reports progress on its own thread; Poll() has already folded it into
+    // the platform status by the time the bar's timer calls this.
+    SyncStatus();
+
     // A drag can leave the panel without the pointer being gone on purpose.
     if (draggingThumb_) return;
 
@@ -364,7 +426,8 @@ void NetworkPanel::Paint() {
     }
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
-        ComPtr<ID2D1SolidColorBrush> background, border, hover, group, text, dim, accent;
+        ComPtr<ID2D1SolidColorBrush> background, border, hover, group, text, dim, accent,
+            danger;
         context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
@@ -372,6 +435,7 @@ void NetworkPanel::Paint() {
         context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
         context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
+        context->CreateSolidColorBrush(th::Danger, danger.GetAddressOf());
 
         // Half the stroke would be clipped if the border sat on the surface edge.
         const float half = kStrokeWidth * 0.5f;
@@ -398,6 +462,25 @@ void NetworkPanel::Paint() {
         ui::DrawDot(context, text.Get(), D2D1::Point2F(knobX, (track.top + track.bottom) * 0.5f),
                     kSwitchKnobRadius);
 
+        // The status strip sits between the header and the list: one line, dim
+        // while the attempt is alive and red once it failed. The layout already
+        // reserved its height, so it can never cover a row.
+        if (StripHeightDip() > 0.0f) {
+            const core::ConnectionPhase phase = status_.phase;
+            const bool failure = phase == core::ConnectionPhase::FailedAuth ||
+                                 phase == core::ConnectionPhase::FailedNotFound ||
+                                 phase == core::ConnectionPhase::FailedOther;
+            std::wstring line = core::PhaseLabel(phase);
+            if (failure && !status_.ssid.empty()) {
+                line += L": ";
+                line += status_.ssid;
+            }
+            ui::DrawGlyph(context, line.c_str(), statusText_.Get(),
+                          failure ? danger.Get() : dim.Get(),
+                          D2D1::RectF(kPadding + kRowInset, kHeaderDip,
+                                      width - kPadding - kRowInset, kHeaderDip + kStatusDip));
+        }
+
         // Rows scroll under the header and past the bottom padding, so the list
         // is clipped: a partly visible row is cut, never bled outside.
         const D2D1_RECT_F list = ListRectDip(width);
@@ -407,13 +490,17 @@ void NetworkPanel::Paint() {
             ui::DrawGlyph(context, L"Wi-Fi is off", message_.Get(), dim.Get(), list);
         }
         for (int i = 0; i < count; ++i) {
+            const core::WifiNetwork& network = networks_[static_cast<size_t>(i)];
             const D2D1_RECT_F row = RowRectDip(i, width);
             if (row.bottom <= list.top || row.top >= list.bottom) continue;
-            if (i == hoverRow_) {
+
+            // Only rows that do something yet get a hover: the connected row
+            // disconnects, a row with a profile connects, the rest are inert
+            // until the password flow exists.
+            if (i == hoverRow_ && (network.connected || network.hasProfile)) {
                 ui::FillPill(context, hover.Get(), ui::RoundedRect(row, kRowRadius));
             }
 
-            const core::WifiNetwork& network = networks_[static_cast<size_t>(i)];
             const float midY = (row.top + row.bottom) * 0.5f;
 
             // Signal: the tallest bar is centred, the rest grow from its baseline.
@@ -524,17 +611,35 @@ LRESULT NetworkPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
 
         const D2D1_RECT_F track = ScrollTrackRectDip(widthDip);
         const D2D1_RECT_F thumb = ThumbRectDip(widthDip, track.bottom - track.top);
-        if (thumb.right <= thumb.left) break;
+        if (thumb.right > thumb.left) {
+            // Grab the thumb anywhere in the wider band, not only its 3 DIP width.
+            const D2D1_RECT_F hit = ScrollHitRectDip(widthDip);
+            if (xDip >= hit.left && xDip <= hit.right && yDip >= thumb.top &&
+                yDip <= thumb.bottom) {
+                SetCapture(hwnd_);
+                draggingThumb_ = true;
+                dragOffsetDip_ = yDip - thumb.top;
+                return 0;
+            }
+        }
 
-        // Grab the thumb anywhere in the wider band, not only its 3 DIP width.
-        const D2D1_RECT_F hit = ScrollHitRectDip(widthDip);
-        if (xDip < hit.left || xDip > hit.right || yDip < thumb.top || yDip > thumb.bottom) {
+        // Below the thumb: a row click. The connected row disconnects, a row
+        // with a saved profile connects; anything else is still inert.
+        const int row = RowAt(xDip, yDip);
+        if (row < 0) break;
+
+        const core::WifiNetwork& item = networks_[static_cast<size_t>(row)];
+        if (item.connected) {
+            if (network_) network_->DisconnectCurrent();
+        } else if (item.hasProfile) {
+            if (network_) network_->ConnectSaved(item.ssid);
+        } else {
             break;
         }
 
-        SetCapture(hwnd_);
-        draggingThumb_ = true;
-        dragOffsetDip_ = yDip - thumb.top;
+        // Both platform calls set the phase synchronously so the strip moves on
+        // the same click, without waiting for the next WLAN notification.
+        SyncStatus();
         return 0;
     }
     case WM_LBUTTONUP:

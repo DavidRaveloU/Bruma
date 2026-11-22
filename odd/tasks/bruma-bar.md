@@ -70,6 +70,7 @@ S22. Panel de red **completo**: listar redes con SSID, señal y seguridad; conec
 S23. El panel de red **nunca oculta redes**: muestra todas las disponibles y el alto de la ventana queda fijo, con scroll interno (rueda + barra arrastrable). Prohibido un renglón sintético tipo "N more networks".
 S24. El orden de la lista es el de Windows: **conectada primero**, después **señal descendente**, y empate resuelto por SSID para que el orden no baile entre refrescos.
 S25. El panel permite **encender y apagar el Wi-Fi** desde la cabecera; con el radio apagado no se listan redes y se muestra "Wi-Fi is off".
+S26. Conectar a una red **guardada** desde el panel, con estados reales del sistema: conectando, autenticando, conectada, y fallos distinguidos — contraseña incorrecta, red no disponible, y error genérico. Los estados vienen de las notificaciones ACM del servicio WLAN con su `reason code`, nunca de suposiciones. Las redes sin perfil no se ven clickeables hasta que exista el flujo de contraseña.
 
 ## Tasks
 
@@ -102,8 +103,8 @@ S25. El panel permite **encender y apagar el Wi-Fi** desde la cabecera; con el r
 | T27 | S22 | blocked | blocked | el campo de contraseña exige input de texto: la shell no tiene ninguno |
 | T28 | S23 | delegated | done | 9 redes, alto fijo, scroll por rueda verificado en pantalla |
 | T29 | S19 | delegated | done | mute → slider en 0; verificado en pantalla |
-| T30 | S24 | delegated | in progress | orden conectada primero + señal descendente, con test |
-| T21 | S18 | inline | pending | centro de control con toggles |
+| T30 | S24 | delegated | done | orden verificado: 3 barras al final, empate por SSID |
+| T31 | S26 | delegated | done | conectó a BEATRIZ_MENDOZA en vivo: Connecting → Connected, subió al tope con dot; desconectó y volvió a Idle || T21 | S18 | inline | pending | centro de control con toggles |
 | T22 | S18 | inline | blocked | notificaciones: `UserNotificationListener` exige app empaquetada |
 ## Log
 

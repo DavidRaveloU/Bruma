@@ -5,6 +5,7 @@
 #include <netlistmgr.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -19,6 +20,12 @@ namespace {
 
 void FreeWlan(void* memory) {
     if (memory) WlanFreeMemory(memory);
+}
+
+bool IsFailure(core::ConnectionPhase phase) {
+    return phase == core::ConnectionPhase::FailedAuth ||
+           phase == core::ConnectionPhase::FailedNotFound ||
+           phase == core::ConnectionPhase::FailedOther;
 }
 
 // SSIDs are raw 802.11 bytes with no declared encoding; Wi-Fi tooling writes
@@ -44,6 +51,16 @@ bool Network::Init() {
     if (WlanOpenHandle(2, nullptr, &version, &wlan_) != ERROR_SUCCESS) {
         wlan_ = nullptr;
         core::Log(L"network: WlanOpenHandle failed (is the WLAN service running?)");
+    } else {
+        // ACM owns connection start/complete/fail and the reason code; MSM is
+        // the only source that reports association and authentication progress.
+        const DWORD sources = WLAN_NOTIFICATION_SOURCE_ACM | WLAN_NOTIFICATION_SOURCE_MSM;
+        if (WlanRegisterNotification(wlan_, sources, FALSE, OnNotification, this, nullptr,
+                                     nullptr) == ERROR_SUCCESS) {
+            notificationsRegistered_ = true;
+        } else {
+            core::Log(L"network: WlanRegisterNotification failed");
+        }
     }
 
     INetworkListManager* manager = nullptr;
@@ -62,6 +79,12 @@ bool Network::Init() {
 
 void Network::Shutdown() {
     if (wlan_) {
+        // Stop the callback before the handle it was registered on goes away.
+        if (notificationsRegistered_) {
+            WlanRegisterNotification(wlan_, WLAN_NOTIFICATION_SOURCE_NONE, FALSE, nullptr,
+                                     nullptr, nullptr, nullptr);
+            notificationsRegistered_ = false;
+        }
         WlanCloseHandle(wlan_, nullptr);
         wlan_ = nullptr;
     }
@@ -129,17 +152,215 @@ void Network::Read(core::LinkSnapshot& snapshot) const {
 }
 
 bool Network::Poll() {
+    const core::ConnectionStatus previous = connection_;
+    DrainNotifications();
+
     core::LinkSnapshot next{};
     Read(next);
 
     const core::LinkState nextState = core::ClassifyLink(next);
-    const bool changed = nextState != state_ || next.internet != snapshot_.internet ||
-                         next.wifiConnected != snapshot_.wifiConnected ||
-                         next.ethernetConnected != snapshot_.ethernetConnected;
+    const bool linkChanged = nextState != state_ || next.internet != snapshot_.internet ||
+                             next.wifiConnected != snapshot_.wifiConnected ||
+                             next.ethernetConnected != snapshot_.ethernetConnected;
+    const bool connectionChanged =
+        previous.phase != connection_.phase || previous.ssid != connection_.ssid;
 
     snapshot_ = next;
     state_ = nextState;
-    return changed;
+    return linkChanged || connectionChanged;
+}
+
+void Network::SetPhase(core::ConnectionPhase phase, const std::wstring& ssid) {
+    connection_.phase = phase;
+    connection_.ssid = ssid;
+    connection_.detail.clear();
+}
+
+// Runs on the UI thread. Notification order is preserved so a burst that
+// contains both start and complete ends in the final phase, not the first.
+void Network::DrainNotifications() {
+    WlanEvent events[kMaxPendingEvents];
+    std::size_t count = 0;
+    {
+        std::lock_guard<std::mutex> lock(notificationMutex_);
+        count = pendingCount_;
+        for (std::size_t i = 0; i < count; ++i) events[i] = pending_[i];
+        pendingCount_ = 0;
+    }
+    for (std::size_t i = 0; i < count; ++i) ApplyEvent(events[i]);
+}
+
+void Network::ApplyEvent(const WlanEvent& event) {
+    std::wstring ssid = SsidText(event.ssid);
+    if (ssid.empty()) ssid = connection_.ssid;
+
+    // A failed attempt is usually torn down with a disconnect right after it.
+    // The failure is what the user needs to see, so only a live connection
+    // moves to Idle; a failure stays until the next connect or disconnect.
+    const bool disconnected =
+        (event.source == WLAN_NOTIFICATION_SOURCE_ACM &&
+         event.code == wlan_notification_acm_disconnected) ||
+        (event.source == WLAN_NOTIFICATION_SOURCE_MSM &&
+         event.code == wlan_notification_msm_disconnected);
+    if (disconnected) {
+        if (!IsFailure(connection_.phase)) SetPhase(core::ConnectionPhase::Idle, L"");
+        return;
+    }
+
+    if (event.source == WLAN_NOTIFICATION_SOURCE_ACM) {
+        switch (event.code) {
+        case wlan_notification_acm_connection_start:
+            SetPhase(core::ConnectionPhase::Connecting, ssid);
+            break;
+        case wlan_notification_acm_connection_complete:
+            SetPhase(core::ConnectionPhase::Connected, ssid);
+            break;
+        case wlan_notification_acm_connection_attempt_fail:
+            SetPhase(core::ClassifyReason(event.reason), ssid);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+
+    if (event.source == WLAN_NOTIFICATION_SOURCE_MSM) {
+        switch (event.code) {
+        case wlan_notification_msm_associating:
+        case wlan_notification_msm_authenticating:
+            SetPhase(core::ConnectionPhase::Authenticating, ssid);
+            break;
+        case wlan_notification_msm_connected:
+            SetPhase(core::ConnectionPhase::Connected, ssid);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void WINAPI Network::OnNotification(PWLAN_NOTIFICATION_DATA data, PVOID context) {
+    auto* self = static_cast<Network*>(context);
+    if (!data || !self) return;
+
+    WlanEvent event;
+    event.source = data->NotificationSource;
+    event.code = data->NotificationCode;
+
+    if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM) {
+        // The trailing profile XML makes the struct variable length: only the
+        // fixed part has to be present.
+        constexpr DWORD kFixedSize =
+            static_cast<DWORD>(offsetof(WLAN_CONNECTION_NOTIFICATION_DATA, strProfileXml));
+        if (data->pData && data->dwDataSize >= kFixedSize) {
+            const auto* connection =
+                static_cast<const WLAN_CONNECTION_NOTIFICATION_DATA*>(data->pData);
+            event.ssid = connection->dot11Ssid;
+            event.reason = connection->wlanReasonCode;
+        }
+    } else if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_MSM) {
+        if (data->pData && data->dwDataSize >= sizeof(WLAN_MSM_NOTIFICATION_DATA)) {
+            const auto* msm = static_cast<const WLAN_MSM_NOTIFICATION_DATA*>(data->pData);
+            event.ssid = msm->dot11Ssid;
+            event.reason = msm->wlanReasonCode;
+        }
+    } else {
+        // Only the two subscribed sources are understood; everything else is
+        // dropped without touching the queue.
+        return;
+    }
+
+    // WLAN service thread: no COM, no window calls. Copy the POD fields only.
+    std::lock_guard<std::mutex> lock(self->notificationMutex_);
+    if (self->pendingCount_ == kMaxPendingEvents) {
+        for (std::size_t i = 1; i < kMaxPendingEvents; ++i) {
+            self->pending_[i - 1] = self->pending_[i];
+        }
+        --self->pendingCount_;
+    }
+    self->pending_[self->pendingCount_] = event;
+    ++self->pendingCount_;
+}
+
+bool Network::ConnectSaved(const std::wstring& ssid) {
+    if (!wlan_ || ssid.empty()) return false;
+
+    PWLAN_INTERFACE_INFO_LIST interfaces = nullptr;
+    if (WlanEnumInterfaces(wlan_, nullptr, &interfaces) != ERROR_SUCCESS || !interfaces) {
+        return false;
+    }
+
+    bool started = false;
+    for (DWORD i = 0; i < interfaces->dwNumberOfItems && !started; ++i) {
+        const GUID& id = interfaces->InterfaceInfo[i].InterfaceGuid;
+
+        // Profiles are per adapter; connect on the one that actually has it.
+        bool hasProfile = false;
+        PWLAN_PROFILE_INFO_LIST profiles = nullptr;
+        if (WlanGetProfileList(wlan_, &id, nullptr, &profiles) == ERROR_SUCCESS && profiles) {
+            for (DWORD p = 0; p < profiles->dwNumberOfItems; ++p) {
+                if (ssid == profiles->ProfileInfo[p].strProfileName) {
+                    hasProfile = true;
+                    break;
+                }
+            }
+        }
+        FreeWlan(profiles);
+        if (!hasProfile) continue;
+
+        WLAN_CONNECTION_PARAMETERS parameters{};
+        parameters.wlanConnectionMode = wlan_connection_mode_profile;
+        parameters.strProfile = ssid.c_str();
+        parameters.pDot11Ssid = nullptr;
+        parameters.pDesiredBssidList = nullptr;
+        parameters.dot11BssType = dot11_BSS_type_any;
+        parameters.dwFlags = 0;
+
+        started = WlanConnect(wlan_, &id, &parameters, nullptr) == ERROR_SUCCESS;
+    }
+
+    FreeWlan(interfaces);
+
+    // Progress from here comes from the notification thread; this only makes
+    // the strip react on the same tick as the click.
+    SetPhase(started ? core::ConnectionPhase::Connecting : core::ConnectionPhase::FailedOther,
+             ssid);
+    return started;
+}
+
+bool Network::DisconnectCurrent() {
+    if (!wlan_) return false;
+
+    PWLAN_INTERFACE_INFO_LIST interfaces = nullptr;
+    if (WlanEnumInterfaces(wlan_, nullptr, &interfaces) != ERROR_SUCCESS || !interfaces) {
+        return false;
+    }
+
+    bool disconnecting = false;
+    for (DWORD i = 0; i < interfaces->dwNumberOfItems; ++i) {
+        const GUID& id = interfaces->InterfaceInfo[i].InterfaceGuid;
+
+        DWORD querySize = 0;
+        void* data = nullptr;
+        if (WlanQueryInterface(wlan_, &id, wlan_intf_opcode_current_connection, nullptr,
+                               &querySize, &data, nullptr) != ERROR_SUCCESS ||
+            !data) {
+            continue;
+        }
+
+        const auto* connection = static_cast<const WLAN_CONNECTION_ATTRIBUTES*>(data);
+        const bool live = connection->isState == wlan_interface_state_connected ||
+                          connection->isState == wlan_interface_state_associating ||
+                          connection->isState == wlan_interface_state_authenticating;
+        FreeWlan(data);
+
+        if (live && WlanDisconnect(wlan_, &id, nullptr) == ERROR_SUCCESS) disconnecting = true;
+    }
+
+    FreeWlan(interfaces);
+
+    if (disconnecting) SetPhase(core::ConnectionPhase::Idle, L"");
+    return disconnecting;
 }
 
 std::vector<core::WifiNetwork> Network::Networks() const {
