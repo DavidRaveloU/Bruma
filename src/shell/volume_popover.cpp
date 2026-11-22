@@ -76,6 +76,12 @@ float VolumePopover::Dpi() const {
     return dpi ? static_cast<float>(dpi) : 96.0f;
 }
 
+float VolumePopover::VisibleLevel() const {
+    // Muting must read as silence: the stored level stays hidden while muted.
+    if (!audio_ || audio_->Muted()) return 0.0f;
+    return audio_->Level();
+}
+
 bool VolumePopover::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     if (!hwnd_ || !device_) return false;
 
@@ -143,7 +149,7 @@ void VolumePopover::Tick() {
         }
     }
 
-    if (audio_ && std::fabs(audio_->Level() - paintLevel_) > kLevelEpsilon) Paint();
+    if (audio_ && std::fabs(VisibleLevel() - paintLevel_) > kLevelEpsilon) Paint();
 }
 
 void VolumePopover::SetLevelAt(float xDip, float widthDip) {
@@ -153,9 +159,16 @@ void VolumePopover::SetLevelAt(float xDip, float widthDip) {
     const float span = track.right - track.left;
     if (span <= 0.0f) return;
 
+    // Picking a level is an explicit request for sound, so a muted endpoint unmutes
+    // even when the picked level matches the stored one.
+    bool repaint = false;
+    if (audio_->Muted()) repaint = audio_->SetMuted(false);
+
     const float level = std::clamp((xDip - track.left) / span, 0.0f, 1.0f);
-    if (std::fabs(level - audio_->Level()) <= kLevelEpsilon) return;
-    if (audio_->SetLevel(level)) Paint();
+    if (std::fabs(level - audio_->Level()) > kLevelEpsilon) {
+        if (audio_->SetLevel(level)) repaint = true;
+    }
+    if (repaint) Paint();
 }
 
 void VolumePopover::Paint() {
@@ -171,7 +184,7 @@ void VolumePopover::Paint() {
         return;
     }
 
-    const float level = audio_ ? audio_->Level() : 0.0f;
+    const float level = VisibleLevel();
 
     const bool drawn =
         surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
@@ -273,7 +286,11 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         if (audio_) {
             const float notches = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) /
                                   static_cast<float>(WHEEL_DELTA);
-            if (audio_->SetLevel(audio_->Level() + notches * kWheelStep)) Paint();
+            // Wheeling asks for sound as well, so it unmutes like the track does.
+            bool repaint = false;
+            if (audio_->Muted()) repaint = audio_->SetMuted(false);
+            if (audio_->SetLevel(audio_->Level() + notches * kWheelStep)) repaint = true;
+            if (repaint) Paint();
         }
         return 0;
     case WM_DPICHANGED: {

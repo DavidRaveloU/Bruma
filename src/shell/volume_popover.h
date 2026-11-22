@@ -29,6 +29,8 @@ private:
 
     void Paint();
     void SetLevelAt(float xDip, float widthDip);
+    // What the panel paints: the stored level, or 0 while the endpoint is muted.
+    float VisibleLevel() const;
     bool PointInside(const POINT& point) const;
     float Dpi() const;
 

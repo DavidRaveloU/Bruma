@@ -14,6 +14,9 @@ public:
     bool Muted() const { return muted_; }
     bool ToggleMute();
 
+    // Explicit mute state, e.g. to unmute when the user asks for sound elsewhere.
+    bool SetMuted(bool muted);
+
     // Master volume, 0..1. Cached; refreshed by Poll().
     float Level() const { return level_; }
     bool SetLevel(float scalar);

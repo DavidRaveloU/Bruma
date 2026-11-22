@@ -42,13 +42,17 @@ bool Audio::Init() {
 
 bool Audio::ToggleMute() {
     if (!valid_) return false;
+    return SetMuted(!muted_);
+}
 
-    const BOOL next = muted_ ? FALSE : TRUE;
-    if (FAILED(endpoint_->SetMute(next, nullptr))) {
+bool Audio::SetMuted(bool muted) {
+    if (!valid_) return false;
+
+    if (FAILED(endpoint_->SetMute(muted ? TRUE : FALSE, nullptr))) {
         core::Log(L"audio: SetMute failed");
         return false;
     }
-    muted_ = next != FALSE;
+    muted_ = muted;
     return true;
 }
 
