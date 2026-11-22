@@ -18,8 +18,21 @@ struct IconRow {
     }
 };
 
+// What the bar can afford to show at a given width. Elements are dropped by
+// priority as space shrinks, never squeezed or overlapped.
+struct BarContent {
+    bool media = true;
+    bool workspaceDots = true;
+    bool clipboard = true;
+    bool clockDate = true;
+    int systemIcons = 4;
+};
+
 // Every rect the bar paints, in DIPs. Pure math: no device, no window.
+// Hidden elements are left at {0,0,0,0}: check `content` before painting.
 struct BarLayout {
+    BarContent content{};
+
     D2D1_RECT_F bar{};
     D2D1_RECT_F leftPill{};
     D2D1_RECT_F systemPill{};
@@ -48,6 +61,9 @@ struct BarLayout {
     float pillTop = 0.0f;
     float pillBottom = 0.0f;
 };
+
+// Breakpoints are in DIPs, so they behave the same at 100% and 300% scaling.
+BarContent ContentForWidth(float widthDip);
 
 // `widthDip` / `heightDip` are the surface size in DIPs.
 BarLayout ComputeBarLayout(float widthDip, float heightDip);

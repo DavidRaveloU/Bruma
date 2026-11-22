@@ -1,16 +1,16 @@
 #include "ui/layout.h"
 
-#include <algorithm>
-
 #include "ui/theme.h"
 
 namespace bruma::ui {
 
 namespace {
 
-// Left cluster: accent dot + clipboard + two workspace dots.
+// Left cluster pieces.
 constexpr float kAccentDotRadius = 4.0f;
 constexpr float kWorkspaceDotRadius = 3.0f;
+
+// Center media block.
 constexpr float kArtSize = 20.0f;
 constexpr float kDotsWidth = 96.0f;
 constexpr float kDotsStep = 8.0f;
@@ -18,11 +18,32 @@ constexpr int kDotsCount = 12;
 constexpr int kAccentDotIndex = 8;
 constexpr float kPauseSize = 22.0f;
 constexpr float kPlayWidth = 18.0f;
+
+// Clock widths: with and without the date.
+constexpr float kClockFullWidth = 150.0f;
+constexpr float kClockShortWidth = 90.0f;
+
+// Space between the system pill and the clock, in gaps.
 constexpr float kRightGapCount = 2.0f;
 
-float LeftPillWidth() {
-    return theme::PadX * 2.0f + 8.0f + theme::Gap + theme::IconSize + theme::Gap +
-           kWorkspaceDotRadius * 2.0f + 3.0f + theme::Gap + kWorkspaceDotRadius * 2.0f;
+// Breakpoints in DIPs. 820 is where the media block starts colliding with the
+// clock, computed from the fixed widths rather than picked by eye.
+constexpr float kBreakMedia = 820.0f;
+constexpr float kBreakClockDate = 640.0f;
+constexpr float kBreakClipboard = 480.0f;
+constexpr float kBreakSystemIcons = 360.0f;
+
+float LeftContentWidth(const BarContent& content) {
+    float width = kAccentDotRadius * 2.0f + theme::Gap;
+    if (content.clipboard) width += theme::IconSize + theme::Gap;
+    if (content.workspaceDots) {
+        width += kWorkspaceDotRadius * 2.0f + 3.0f + theme::Gap + kWorkspaceDotRadius * 2.0f;
+    }
+    return width;
+}
+
+float LeftPillWidth(const BarContent& content) {
+    return theme::PadX * 2.0f + LeftContentWidth(content);
 }
 
 float SystemPillWidth(int iconCount) {
@@ -35,12 +56,32 @@ float MediaWidth() {
            kPlayWidth;
 }
 
+float ClockWidth(const BarContent& content) {
+    return content.clockDate ? kClockFullWidth : kClockShortWidth;
+}
+
 } // namespace
+
+BarContent ContentForWidth(float widthDip) {
+    BarContent content{};
+
+    if (widthDip < kBreakMedia) {
+        content.media = false;
+        content.workspaceDots = false;
+    }
+    if (widthDip < kBreakClockDate) content.clockDate = false;
+    if (widthDip < kBreakClipboard) content.clipboard = false;
+    if (widthDip < kBreakSystemIcons) content.systemIcons = 2;
+    else if (widthDip < kBreakClipboard) content.systemIcons = 3;
+
+    return content;
+}
 
 BarLayout ComputeBarLayout(float widthDip, float heightDip) {
     (void)heightDip;
 
     BarLayout out{};
+    out.content = ContentForWidth(widthDip);
 
     out.bar = D2D1::RectF(theme::BarMarginX, theme::BarMarginY,
                           widthDip - theme::BarMarginX, theme::BarMarginY + theme::BarHeight);
@@ -51,20 +92,25 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip) {
     // ---- Left cluster ----
     {
         const float left = out.bar.left + theme::ClusterInset;
-        out.leftPill = D2D1::RectF(left, out.pillTop, left + LeftPillWidth(), out.pillBottom);
+        out.leftPill =
+            D2D1::RectF(left, out.pillTop, left + LeftPillWidth(out.content), out.pillBottom);
 
         float cursor = out.leftPill.left + theme::PadX;
         out.accentDot = D2D1::Point2F(cursor + kAccentDotRadius, out.midY);
         cursor += kAccentDotRadius * 2.0f + theme::Gap;
 
-        out.clipboard =
-            D2D1::RectF(cursor, out.midY - theme::IconSize * 0.5f, cursor + theme::IconSize,
-                        out.midY + theme::IconSize * 0.5f);
-        cursor += theme::IconSize + theme::Gap;
+        if (out.content.clipboard) {
+            out.clipboard =
+                D2D1::RectF(cursor, out.midY - theme::IconSize * 0.5f, cursor + theme::IconSize,
+                            out.midY + theme::IconSize * 0.5f);
+            cursor += theme::IconSize + theme::Gap;
+        }
 
-        out.workspaceDot[0] = D2D1::Point2F(cursor + kWorkspaceDotRadius, out.midY);
-        cursor += kWorkspaceDotRadius * 2.0f + 3.0f + theme::Gap;
-        out.workspaceDot[1] = D2D1::Point2F(cursor + kWorkspaceDotRadius, out.midY);
+        if (out.content.workspaceDots) {
+            out.workspaceDot[0] = D2D1::Point2F(cursor + kWorkspaceDotRadius, out.midY);
+            cursor += kWorkspaceDotRadius * 2.0f + 3.0f + theme::Gap;
+            out.workspaceDot[1] = D2D1::Point2F(cursor + kWorkspaceDotRadius, out.midY);
+        }
     }
 
     // ---- Right cluster ----
@@ -75,23 +121,23 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip) {
                                 right, out.midY + theme::PowerWidth * 0.5f);
         right -= theme::PowerWidth + theme::Gap;
 
-        constexpr int kSystemIconCount = 4;
-        const float pillLeft = right - SystemPillWidth(kSystemIconCount);
+        const int icons = out.content.systemIcons;
+        const float pillLeft = right - SystemPillWidth(icons);
         out.systemPill = D2D1::RectF(pillLeft, out.pillTop, right, out.pillBottom);
 
         out.systemIcons.x = pillLeft + theme::PadX;
         out.systemIcons.y = out.midY - theme::IconSize * 0.5f;
         out.systemIcons.size = theme::IconSize;
         out.systemIcons.gap = theme::Gap;
-        out.systemIcons.count = kSystemIconCount;
+        out.systemIcons.count = icons;
 
         right = pillLeft - theme::Gap * kRightGapCount;
-        out.clock = D2D1::RectF(right - theme::ClockWidth, out.midY - 10.0f, right,
+        out.clock = D2D1::RectF(right - ClockWidth(out.content), out.midY - 10.0f, right,
                                 out.midY + 10.0f);
     }
 
     // ---- Center: media ----
-    {
+    if (out.content.media) {
         float x = (widthDip - MediaWidth()) * 0.5f;
 
         out.albumArt = D2D1::RectF(x, out.midY - kArtSize * 0.5f, x + kArtSize,

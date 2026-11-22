@@ -15,6 +15,7 @@ namespace {
 
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Settings,
                                         th::glyph::Bluetooth, th::glyph::Network};
+constexpr int kSystemGlyphCount = 4;
 
 } // namespace
 
@@ -53,11 +54,13 @@ bool Bar::Tick() {
     GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &now, nullptr, time, 64);
     GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"ddd, MM/dd", date, 64, nullptr);
 
-    wchar_t next[128] = L"";
-    swprintf_s(next, L"%s  \u00B7  %s", time, date);
+    wchar_t full[128] = L"";
+    swprintf_s(full, L"%s  \u00B7  %s", time, date);
 
-    if (wcscmp(next, clockText_) == 0) return false;
-    wcscpy_s(clockText_, next);
+    if (wcscmp(full, clockFull_) == 0 && wcscmp(time, clockShort_) == 0) return false;
+
+    wcscpy_s(clockFull_, full);
+    wcscpy_s(clockShort_, time);
     return true;
 }
 
@@ -82,37 +85,47 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         // Left cluster.
         ui::FillPill(context, group.Get(), ui::RoundedRect(layout.leftPill, th::GroupRadius));
         ui::DrawDot(context, accent.Get(), layout.accentDot, 4.0f);
-        ui::DrawGlyph(context, th::glyph::Clipboard, icons_.Get(), text.Get(), layout.clipboard);
-        for (const auto& dot : layout.workspaceDot) {
-            ui::DrawDot(context, dim.Get(), dot, 3.0f);
+        if (layout.content.clipboard) {
+            ui::DrawGlyph(context, th::glyph::Clipboard, icons_.Get(), text.Get(),
+                          layout.clipboard);
+        }
+        if (layout.content.workspaceDots) {
+            for (const auto& dot : layout.workspaceDot) {
+                ui::DrawDot(context, dim.Get(), dot, 3.0f);
+            }
         }
 
         // Right cluster: clock, system pill, power.
         ui::FillPill(context, group.Get(), ui::RoundedRect(layout.systemPill, th::GroupRadius));
-        for (int i = 0; i < layout.systemIcons.count; ++i) {
+        for (int i = 0; i < layout.systemIcons.count && i < kSystemGlyphCount; ++i) {
             ui::DrawGlyph(context, kSystemGlyphs[i], icons_.Get(), text.Get(),
                           layout.systemIcons.At(i));
         }
         ui::DrawGlyph(context, th::glyph::Power, icons_.Get(), dim.Get(), layout.power);
-        ui::DrawGlyph(context, clockText_, clock_.Get(), text.Get(), layout.clock);
+        ui::DrawGlyph(context, layout.content.clockDate ? clockFull_ : clockShort_, clock_.Get(),
+                      text.Get(), layout.clock);
 
         // Center: media placeholder.
-        context->FillRoundedRectangle(ui::RoundedRect(layout.albumArt, 4.0f), accentSoft.Get());
-        for (int i = 0; i < layout.dotsCount; ++i) {
-            const float x = layout.dotsX0 + static_cast<float>(i) * layout.dotsStep;
-            const bool active = i >= layout.dotsAccentIndex;
-            ui::DrawDot(context, active ? accent.Get() : dim.Get(), D2D1::Point2F(x, layout.dotsY),
-                        active ? layout.dotsRadiusAccent : layout.dotsRadius);
-        }
+        if (layout.content.media) {
+            context->FillRoundedRectangle(ui::RoundedRect(layout.albumArt, 4.0f),
+                                          accentSoft.Get());
+            for (int i = 0; i < layout.dotsCount; ++i) {
+                const float x = layout.dotsX0 + static_cast<float>(i) * layout.dotsStep;
+                const bool active = i >= layout.dotsAccentIndex;
+                ui::DrawDot(context, active ? accent.Get() : dim.Get(),
+                            D2D1::Point2F(x, layout.dotsY),
+                            active ? layout.dotsRadiusAccent : layout.dotsRadius);
+            }
 
-        const float radius = (layout.pauseButton.right - layout.pauseButton.left) * 0.5f;
-        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(layout.pauseButton.left + radius,
-                                                         layout.midY),
-                                           radius, radius),
-                             accent.Get());
-        ui::DrawGlyph(context, th::glyph::Pause, icons_.Get(), background.Get(),
-                      layout.pauseButton);
-        ui::DrawGlyph(context, th::glyph::Play, icons_.Get(), dim.Get(), layout.play);
+            const float radius = (layout.pauseButton.right - layout.pauseButton.left) * 0.5f;
+            context->FillEllipse(
+                D2D1::Ellipse(D2D1::Point2F(layout.pauseButton.left + radius, layout.midY),
+                              radius, radius),
+                accent.Get());
+            ui::DrawGlyph(context, th::glyph::Pause, icons_.Get(), background.Get(),
+                          layout.pauseButton);
+            ui::DrawGlyph(context, th::glyph::Play, icons_.Get(), dim.Get(), layout.play);
+        }
     });
 }
 
