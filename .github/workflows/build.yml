@@ -1,0 +1,22 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset windows-x64
+        env:
+          CI: "true"
+      - name: Build
+        run: cmake --build --preset windows-x64
+        env:
+          CI: "true"
+      - name: Test
+        run: ctest --preset windows-x64

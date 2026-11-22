@@ -1,0 +1,119 @@
+#include "shell/bar/bar.h"
+
+#include <cwchar>
+
+#include "ui/layout.h"
+#include "ui/primitives.h"
+#include "ui/theme.h"
+
+namespace bruma::shell {
+
+using Microsoft::WRL::ComPtr;
+namespace th = ui::theme;
+
+namespace {
+
+const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Settings,
+                                        th::glyph::Bluetooth, th::glyph::Network};
+
+} // namespace
+
+bool Bar::Init(gfx::Device& device) {
+    (void)device;
+
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                   reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf())))) {
+        return false;
+    }
+
+    auto make = [&](const wchar_t* family, float size, DWRITE_TEXT_ALIGNMENT align,
+                    ComPtr<IDWriteTextFormat>& out) {
+        return SUCCEEDED(dwrite_->CreateTextFormat(family, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                                   DWRITE_FONT_STYLE_NORMAL,
+                                                   DWRITE_FONT_STRETCH_NORMAL, size, L"en-us",
+                                                   out.GetAddressOf())) &&
+               SUCCEEDED(out->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) &&
+               SUCCEEDED(out->SetTextAlignment(align));
+    };
+
+    if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_LEADING, ui_)) return false;
+    if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_TRAILING, clock_)) return false;
+    if (!make(th::IconFont, th::IconSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
+
+    Tick();
+    return true;
+}
+
+bool Bar::Tick() {
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+
+    wchar_t time[64] = L"";
+    wchar_t date[64] = L"";
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &now, nullptr, time, 64);
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"ddd, MM/dd", date, 64, nullptr);
+
+    wchar_t next[128] = L"";
+    swprintf_s(next, L"%s  \u00B7  %s", time, date);
+
+    if (wcscmp(next, clockText_) == 0) return false;
+    wcscpy_s(clockText_, next);
+    return true;
+}
+
+bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
+    return surface.Draw(device, [&](ID2D1DeviceContext* context, float width, float height) {
+        const ui::BarLayout layout = ui::ComputeBarLayout(width, height);
+
+        ComPtr<ID2D1SolidColorBrush> background, border, group, accent, accentSoft, text, dim;
+        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
+        context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
+        context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
+        context->CreateSolidColorBrush(th::AccentSoft, accentSoft.GetAddressOf());
+        context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
+        context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
+
+        // Floating container.
+        const auto barShape = ui::RoundedRect(layout.bar, th::BarRadius);
+        ui::FillPill(context, background.Get(), barShape);
+        ui::StrokePill(context, border.Get(), barShape, 1.0f);
+
+        // Left cluster.
+        ui::FillPill(context, group.Get(), ui::RoundedRect(layout.leftPill, th::GroupRadius));
+        ui::DrawDot(context, accent.Get(), layout.accentDot, 4.0f);
+        ui::DrawGlyph(context, th::glyph::Clipboard, icons_.Get(), text.Get(), layout.clipboard);
+        for (const auto& dot : layout.workspaceDot) {
+            ui::DrawDot(context, dim.Get(), dot, 3.0f);
+        }
+
+        // Right cluster: clock, system pill, power.
+        ui::FillPill(context, group.Get(), ui::RoundedRect(layout.systemPill, th::GroupRadius));
+        for (int i = 0; i < layout.systemIcons.count; ++i) {
+            ui::DrawGlyph(context, kSystemGlyphs[i], icons_.Get(), text.Get(),
+                          layout.systemIcons.At(i));
+        }
+        ui::DrawGlyph(context, th::glyph::Power, icons_.Get(), dim.Get(), layout.power);
+        ui::DrawGlyph(context, clockText_, clock_.Get(), text.Get(), layout.clock);
+
+        // Center: media placeholder.
+        context->FillRoundedRectangle(ui::RoundedRect(layout.albumArt, 4.0f), accentSoft.Get());
+        for (int i = 0; i < layout.dotsCount; ++i) {
+            const float x = layout.dotsX0 + static_cast<float>(i) * layout.dotsStep;
+            const bool active = i >= layout.dotsAccentIndex;
+            ui::DrawDot(context, active ? accent.Get() : dim.Get(), D2D1::Point2F(x, layout.dotsY),
+                        active ? layout.dotsRadiusAccent : layout.dotsRadius);
+        }
+
+        const float radius = (layout.pauseButton.right - layout.pauseButton.left) * 0.5f;
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(layout.pauseButton.left + radius,
+                                                         layout.midY),
+                                           radius, radius),
+                             accent.Get());
+        ui::DrawGlyph(context, th::glyph::Pause, icons_.Get(), background.Get(),
+                      layout.pauseButton);
+        ui::DrawGlyph(context, th::glyph::Play, icons_.Get(), dim.Get(), layout.play);
+    });
+}
+
+} // namespace bruma::shell

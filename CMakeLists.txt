@@ -1,27 +1,66 @@
 cmake_minimum_required(VERSION 3.20)
-project(Bruma LANGUAGES CXX)
+project(Bruma VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(cmake/BrumaWarnings.cmake)
+
+# Layered static libraries. Dependency direction is one-way:
+#   core <- platform <- gfx <- ui <- shell <- app
+# A layer that links the wrong target fails to build, which keeps the
+# boundary honest without conventions.
+
+add_library(bruma_core STATIC
+    src/core/log.cpp
+    src/core/paths.cpp
+)
+
+add_library(bruma_platform STATIC
+    src/platform/appbar.cpp
+    src/platform/display.cpp
+)
+
+add_library(bruma_gfx STATIC
+    src/gfx/device.cpp
+    src/gfx/surface.cpp
+)
+
+add_library(bruma_ui STATIC
+    src/ui/layout.cpp
+    src/ui/primitives.cpp
+)
+
+add_library(bruma_shell STATIC
+    src/shell/bar/bar.cpp
+)
 
 add_executable(Bruma WIN32
-    src/main.cpp
-    src/gfx/surface.cpp
-    src/bar/bar.cpp
+    src/app/main.cpp
 )
 
-target_compile_definitions(Bruma PRIVATE
-    UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma)
+    target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(${target} PRIVATE bruma_warnings)
+endforeach()
+
+target_link_libraries(bruma_core PRIVATE shell32 ole32)
+target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32)
+target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
+target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
+target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
+target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_ui bruma_core
+                                      user32 shell32)
+
+# Tests: layout math only. No GPU, no windows.
+enable_testing()
+add_executable(bruma_tests
+    tests/test_main.cpp
+    tests/layout_tests.cpp
 )
-
-target_compile_options(Bruma PRIVATE /W4 /utf-8 /permissive-)
-
-target_link_libraries(Bruma PRIVATE
-    d3d11 dxgi dcomp d2d1 dwrite dwmapi user32 gdi32 ole32 shell32
-)
-
-if (MSVC)
-    target_compile_options(Bruma PRIVATE /EHsc)
-endif()
+target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_warnings)
+add_test(NAME layout COMMAND bruma_tests)
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Bruma)

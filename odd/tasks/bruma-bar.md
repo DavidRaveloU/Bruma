@@ -15,6 +15,7 @@ S6. Render por DirectComposition sobre ventana `WS_EX_NOREDIRECTIONBITMAP` con a
 S7. Click derecho sobre la barra cierra la app (herramienta de desarrollo, se quita antes de empaquetar).
 S8. La barra reserva su franja superior en el work area con `SHAppBarMessage` (`ABM_NEW` / `ABM_SETPOS`), de modo que una ventana maximizada nunca queda debajo de ella.
 S9. Cuando la ventana en primer plano cubre el monitor completo, la barra se oculta; al salir del fullscreen vuelve a mostrarse, siempre por encima de las demás ventanas.
+S10. El repo está dividido en librerías estáticas por capa (`core`, `platform`, `gfx`, `ui`, `shell`, `app`) con dependencias en un solo sentido; la geometría es matemática pura cubierta por tests sin GPU; el log escribe en `%LOCALAPPDATA%\Bruma\logs`.
 
 ## Tasks
 
@@ -26,6 +27,8 @@ S9. Cuando la ventana en primer plano cubre el monitor completo, la barra se ocu
 | T4 | S7 | inline | done | cmake build OK |
 | T5 | S8 | inline | done | work area 0,50 1920x982 tras ABM_SETPOS |
 | T6 | S9 | inline | done | barra oculta con ventana fullscreen y restaurada al cerrarla |
+| T7 | S10 | inline | done | 6 targets + presets; `cmake --preset` + build limpio |
+| T8 | S10 | inline | done | `bruma_tests`: 24 checks, 0 failures |
 
 ## Log
 
@@ -38,6 +41,10 @@ L3: "Mira por ejemplo esta bar [Image 1] me gusta mucho, la podemos copiar tal c
 L4: "Listo, el repo está vacio y es este: https://github.com/DavidRaveloU/Bruma"
 
 L5: "Vale, lo primero es hacer es: 1. Que esté siempre por encima y cuando haya full screen desaparezca. 2. Que tenga su espacio, justo como hace las barras de los SO, es decir, no tape las ventanas maximizadas"
+
+L6: "Una pregunta antes de seguir. Si tienes la estructura bien de carpetas, verdad? que infraestructura vas a usar? Tiene que ser sólida, reutilizable y organizada"
+
+L7: "Dale"
 
 Decisiones:
 - Nada de inyección de DLL en fase 1. Para consistencia visual de ventanas ajenas se usa `DwmSetWindowAttribute` cross-process (pendiente spike).

@@ -1,22 +1,23 @@
 #pragma once
-#include <windows.h>
 #include <dwrite.h>
 #include <wrl/client.h>
-#include "../gfx/surface.h"
 
-namespace bar {
+#include "gfx/surface.h"
 
-// Draws the floating top bar. Owns its text formats and the cached clock string.
+namespace bruma::shell {
+
+// The floating top bar. Owns its text formats and the cached clock string;
+// all geometry comes from ui::ComputeBarLayout.
 class Bar {
 public:
-    bool Init(gfx::Device& dev);
-    bool Paint(gfx::Device& dev, gfx::Surface& surface);
+    bool Init(gfx::Device& device);
+    bool Paint(gfx::Device& device, gfx::Surface& surface);
 
     // Updates the clock; returns true when the rendered text changed.
     bool Tick();
 
 private:
-    Microsoft::WRL::ComPtr<IDWriteFactory>    dw_;
+    Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> ui_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> clock_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
@@ -24,4 +25,4 @@ private:
     wchar_t clockText_[128] = L"";
 };
 
-} // namespace bar
+} // namespace bruma::shell
