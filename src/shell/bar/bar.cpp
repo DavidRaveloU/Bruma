@@ -2,7 +2,6 @@
 
 #include <cwchar>
 
-#include "ui/layout.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
 
@@ -13,16 +12,18 @@ namespace th = ui::theme;
 
 namespace {
 
-// Status first: when the bar has to drop icons, connectivity survives and
-// the settings shortcut is the first to go.
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
                                         th::glyph::Bluetooth, th::glyph::Settings};
 constexpr int kSystemGlyphCount = 4;
+constexpr int kVolumeIndex = 0;
+constexpr float kHitSize = 26.0f;
+constexpr float kHoverRadius = 8.0f;
 
 } // namespace
 
-bool Bar::Init(gfx::Device& device) {
+bool Bar::Init(gfx::Device& device, platform::Audio& audio) {
     (void)device;
+    audio_ = &audio;
 
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf())))) {
@@ -56,6 +57,36 @@ bool Bar::Init(gfx::Device& device) {
     return true;
 }
 
+ui::BarLayout Bar::Layout() const { return ui::ComputeBarLayout(widthDip_, heightDip_); }
+
+int Bar::IndexAt(float xDip, float yDip) const {
+    const ui::BarLayout layout = Layout();
+    return layout.systemIcons.IndexAt(D2D1::Point2F(xDip, yDip), kHitSize);
+}
+
+bool Bar::OnMouseMove(float xDip, float yDip) {
+    const int next = IndexAt(xDip, yDip);
+    if (next == hoverIndex_) return false;
+    hoverIndex_ = next;
+    return true;
+}
+
+bool Bar::OnMouseLeave() {
+    if (hoverIndex_ < 0) return false;
+    hoverIndex_ = -1;
+    return true;
+}
+
+bool Bar::OnClick(float xDip, float yDip) {
+    const int index = IndexAt(xDip, yDip);
+    if (index != kVolumeIndex || !audio_) return false;
+    return audio_->ToggleMute();
+}
+
+bool Bar::RefreshSystemState() {
+    return audio_ ? audio_->Poll() : false;
+}
+
 bool Bar::Tick() {
     SYSTEMTIME now{};
     GetLocalTime(&now);
@@ -77,12 +108,17 @@ bool Bar::Tick() {
 
 bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
     return surface.Draw(device, [&](ID2D1DeviceContext* context, float width, float height) {
+        widthDip_ = width;
+        heightDip_ = height;
+
         const ui::BarLayout layout = ui::ComputeBarLayout(width, height);
 
-        ComPtr<ID2D1SolidColorBrush> background, border, group, accent, accentSoft, text, dim;
+        ComPtr<ID2D1SolidColorBrush> background, border, group, hover, accent, accentSoft, text,
+            dim;
         context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
+        context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::AccentSoft, accentSoft.GetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
@@ -108,9 +144,17 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
 
         // Right cluster: clock, system pill, power.
         ui::FillPill(context, group.Get(), ui::RoundedRect(layout.systemPill, th::GroupRadius));
+
+        if (hoverIndex_ >= 0 && hoverIndex_ < layout.systemIcons.count) {
+            const D2D1_RECT_F hit = layout.systemIcons.HitAt(hoverIndex_, kHitSize);
+            ui::FillPill(context, hover.Get(), ui::RoundedRect(hit, kHoverRadius));
+        }
+
+        const bool muted = audio_ && audio_->Muted();
         for (int i = 0; i < layout.systemIcons.count && i < kSystemGlyphCount; ++i) {
-            ui::DrawGlyph(context, kSystemGlyphs[i], icons_.Get(), text.Get(),
-                          layout.systemIcons.At(i));
+            const wchar_t* glyph = (i == kVolumeIndex && muted) ? th::glyph::Mute
+                                                               : kSystemGlyphs[i];
+            ui::DrawGlyph(context, glyph, icons_.Get(), text.Get(), layout.systemIcons.At(i));
         }
         ui::DrawGlyph(context, th::glyph::Power, icons_.Get(), dim.Get(), layout.power);
         ui::DrawGlyph(context, layout.content.clockDate ? clockFull_ : clockShort_, clock_.Get(),

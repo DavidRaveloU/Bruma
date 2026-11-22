@@ -122,10 +122,28 @@ void MediaStaysCentred() {
     }
 }
 
+void HitTargets() {
+    const BarLayout layout = ComputeBarLayout(1920.0f, kWindowHeight);
+
+    for (int i = 0; i < layout.systemIcons.count; ++i) {
+        const D2D1_RECT_F slot = layout.systemIcons.At(i);
+        const D2D1_POINT_2F centre{(slot.left + slot.right) * 0.5f,
+                                   (slot.top + slot.bottom) * 0.5f};
+        CHECK(layout.systemIcons.IndexAt(centre, 26.0f) == i);
+
+        const D2D1_RECT_F hit = layout.systemIcons.HitAt(i, 26.0f);
+        CHECK(hit.right - hit.left >= 23.0f);
+        CHECK(hit.bottom - hit.top >= 23.0f);
+    }
+
+    CHECK(layout.systemIcons.IndexAt(D2D1::Point2F(1.0f, 1.0f), 26.0f) == -1);
+}
+
 } // namespace
 
 void RunLayoutTests() {
     PropertyAcrossAllWidths();
     Breakpoints();
     MediaStaysCentred();
+    HitTargets();
 }

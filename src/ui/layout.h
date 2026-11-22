@@ -16,6 +16,27 @@ struct IconRow {
         const float left = x + static_cast<float>(index) * (size + gap);
         return D2D1::RectF(left, y, left + size, y + size);
     }
+
+    // Hit-testing uses a target larger than the glyph (Microsoft's 23 epx
+    // minimum), centred on each slot so the extra area comes from the gaps.
+    D2D1_RECT_F HitAt(int index, float hitSize) const {
+        const D2D1_RECT_F slot = At(index);
+        const float cx = (slot.left + slot.right) * 0.5f;
+        const float cy = (slot.top + slot.bottom) * 0.5f;
+        const float half = hitSize * 0.5f;
+        return D2D1::RectF(cx - half, cy - half, cx + half, cy + half);
+    }
+
+    int IndexAt(D2D1_POINT_2F point, float hitSize) const {
+        for (int i = 0; i < count; ++i) {
+            const D2D1_RECT_F hit = HitAt(i, hitSize);
+            if (point.x >= hit.left && point.x <= hit.right && point.y >= hit.top &&
+                point.y <= hit.bottom) {
+                return i;
+            }
+        }
+        return -1;
+    }
 };
 
 // What the bar can afford to show at a given width. Elements are dropped by

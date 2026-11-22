@@ -19,6 +19,12 @@ S10. El repo está dividido en librerías estáticas por capa (`core`, `platform
 S11. Los breakpoints se derivan de las anchuras reales de los elementos, no se eligen a ojo, y cada elemento tiene su propio punto de caída: media 700, fecha 820, dots 520, clipboard 320, iconos 4→3→2 en 480/320. Un test barre de 320 a 4096 DIP verificando que nada se solape ni se salga.
 S12. La barra se mantiene legible sin depender del fondo: el borde tiene contraste 4.6:1 contra el fondo de la barra. El reloj recorta con elipsis (`NO_WRAP` + trimming) en vez de partirse en dos líneas.
 
+S13. Zona izquierda = **workspaces** (escritorios virtuales de Windows): un indicador por escritorio, el activo con el color de acento, click para cambiar de escritorio.
+S14. Zona central = **Dynamic Island**: colapsada muestra el reproductor; al hacer click se expande a un panel con más contenido; se colapsa al perder foco o con Escape.
+S15. Zona derecha = **controles de sistema** (wifi, sonido, ajustes, etc.), **botón de apagado con menú** (apagar, reiniciar, hibernar, suspender, cerrar sesión), **hora y fecha**, y **system tray**.
+S16. El system tray muestra los iconos de notificación de las aplicaciones, con overflow cuando no entran.
+S17. La plomería de puntero existe: hover con feedback visual y click con hit-testing de 26 DIP (por encima del mínimo de 23 epx de Microsoft). El icono de volumen refleja el estado real del endpoint y alterna mute al hacer click.
+
 ## Tasks
 
 | ID | Spec | Route | Status | Evidence |
@@ -33,7 +39,13 @@ S12. La barra se mantiene legible sin depender del fondo: el borde tiene contras
 | T8 | S10 | inline | done | `bruma_tests`: 24 checks, 0 failures |
 | T9 | S11 | inline | done | `bruma_tests`: 12.049 checks, 0 failures |
 | T10 | S12 | inline | done | borde 4.6:1, reloj con trimming |
-
+| T11 | S13 | inline | pending | requiere proveedor de escritorios virtuales |
+| T12 | S15 | inline | pending | menú de apagado + privilegio SeShutdownPrivilege |
+| T13 | S15 | inline | pending | toggles reales: WlanAPI, Core Audio, Radios |
+| T14 | S14 | inline | pending | máquina de estados colapsada/expandida + animación |
+| T15 | S16 | inline | pending | depende de la decisión sobre Shell_TrayWnd |
+| T16 | S11,S13,S16 | inline | pending | layout por zona: workspaces limitados, isla, tray |
+| T17 | S17 | inline | done | click real alterna mute; captura antes/después |
 ## Log
 
 L1 (original): "okey, quiero hacer un proyecto de una shell para windows estilo linux con toda la apreciencia, con su file explorer, etc. En qué lenguaje me recomiendas hacerlo"
@@ -51,6 +63,10 @@ L6: "Una pregunta antes de seguir. Si tienes la estructura bien de carpetas, ver
 L7: "Dale"
 
 L8: "Vale, otra cosa que debes tener en cuenta: Maneja siempre que se vea bien para cualquier pantalla. Okey? Por otro lado, usa las skills de ecc, son buenas, delega subagentes. Te quedó todo claro?"
+
+L9: "Vale, ahora quiero explicarte cada parte del bar: lado izquierdo: Son los workspaces (desktops). Centro: Es un dynamic island, tiene reproductor, pero la idea es hacerlo completo con muchas cosas al hacer click. Lado derecho: Controles de sistemas (wifi, settings, sounds, etc); adempas tiene botón de apagado donde tendrá opciones de apagar, hibernar, reiniciar, etc; por otro lado hora y fecha; y tambien debe tener system tray"
+
+L10: "Vale, por cual parte de la bar quiere empezar a hacer cosas reales, actualmente todo es estático y no funciona. Qué lado es mas facil de momento"
 
 Auditoría delegada (skill `impeccable`), hallazgos pendientes:
 - Escalado de texto de accesibilidad ("hacer el texto más grande") no implementado: fuentes fijas en DIP, sin leer `TextScaleFactor` ni `WM_SETTINGCHANGE`.

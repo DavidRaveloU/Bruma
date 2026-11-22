@@ -12,6 +12,7 @@ inline const D2D1_COLOR_F Accent = D2D1::ColorF(0x5C9FAD, 1.0f);
 inline const D2D1_COLOR_F AccentSoft = D2D1::ColorF(0x2E5560, 1.0f);
 inline const D2D1_COLOR_F Text = D2D1::ColorF(0xC3D1D8, 1.0f);
 inline const D2D1_COLOR_F TextDim = D2D1::ColorF(0x7C8E97, 1.0f);
+inline const D2D1_COLOR_F HoverBg = D2D1::ColorF(0x1E3440, 1.0f);
 inline const D2D1_COLOR_F Danger = D2D1::ColorF(0xE05A5A, 1.0f);
 
 // Geometry in DIPs, on a 4/8 rhythm.
@@ -35,6 +36,7 @@ inline constexpr wchar_t IconFont[] = L"Segoe Fluent Icons";
 namespace glyph {
 inline constexpr wchar_t Clipboard[] = L"\uE8C8";
 inline constexpr wchar_t Volume[] = L"\uE767";
+inline constexpr wchar_t Mute[] = L"\uE74F";
 inline constexpr wchar_t Settings[] = L"\uE713";
 inline constexpr wchar_t Bluetooth[] = L"\uE702";
 inline constexpr wchar_t Network[] = L"\uE774";

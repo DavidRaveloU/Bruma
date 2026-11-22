@@ -19,6 +19,7 @@ add_library(bruma_core STATIC
 
 add_library(bruma_platform STATIC
     src/platform/appbar.cpp
+    src/platform/audio.cpp
     src/platform/display.cpp
 )
 

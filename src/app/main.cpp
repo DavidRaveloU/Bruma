@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "gfx/device.h"
 #include "platform/appbar.h"
+#include "platform/audio.h"
 #include "platform/display.h"
 #include "shell/bar/bar.h"
 #include "ui/theme.h"
@@ -13,6 +14,7 @@ namespace {
 bruma::gfx::Device gDevice;
 bruma::gfx::Surface gSurface;
 bruma::shell::Bar gBar;
+bruma::platform::Audio gAudio;
 
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
@@ -21,6 +23,17 @@ constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
 bool gHiddenForFullscreen = false;
+bool gTrackingMouse = false;
+
+// Pointer position in DIPs, from window-relative pixel coordinates.
+D2D1_POINT_2F ToDip(HWND hwnd, LPARAM lParam) {
+    UINT dpi = GetDpiForWindow(hwnd);
+    if (dpi == 0) dpi = 96;
+    const float scale = 96.0f / static_cast<float>(dpi);
+    const int x = static_cast<short>(LOWORD(lParam));
+    const int y = static_cast<short>(HIWORD(lParam));
+    return D2D1::Point2F(x * scale, y * scale);
+}
 
 int WindowHeightPx(HWND hwnd) {
     UINT dpi = GetDpiForWindow(hwnd);
@@ -89,10 +102,33 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             break;
         }
         return 0;
-    case WM_TIMER:
-        if (gBar.Tick()) Paint(hwnd);
+    case WM_TIMER: {
+        bool dirty = gBar.Tick();
+        if (gBar.RefreshSystemState()) dirty = true;
+        if (dirty) Paint(hwnd);
         UpdateForFullscreen(hwnd);
         return 0;
+    }
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_MOUSEMOVE: {
+        if (!gTrackingMouse) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, 0};
+            gTrackingMouse = TrackMouseEvent(&track) != FALSE;
+        }
+        const D2D1_POINT_2F point = ToDip(hwnd, lParam);
+        if (gBar.OnMouseMove(point.x, point.y)) Paint(hwnd);
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        gTrackingMouse = false;
+        if (gBar.OnMouseLeave()) Paint(hwnd);
+        return 0;
+    case WM_LBUTTONUP: {
+        const D2D1_POINT_2F point = ToDip(hwnd, lParam);
+        if (gBar.OnClick(point.x, point.y)) Paint(hwnd);
+        return 0;
+    }
     case WM_DISPLAYCHANGE:
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
         Paint(hwnd);
@@ -127,12 +163,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     core::Log(L"app: start, log at %s", core::LogPath());
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    // Core Audio needs an apartment; the bar runs on the UI thread.
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+        core::Log(L"app: CoInitializeEx failed");
+        return 1;
+    }
+
     if (!gDevice.Create()) {
         MessageBoxW(nullptr, L"Failed to create the Direct3D/DirectComposition device.", L"Bruma",
                     MB_ICONERROR);
         return 1;
     }
-    if (!gBar.Init(gDevice)) {
+    gAudio.Init();
+    if (!gBar.Init(gDevice, gAudio)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
     }
@@ -170,5 +213,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    CoUninitialize();
     return 0;
 }
