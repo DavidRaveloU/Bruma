@@ -8,24 +8,31 @@
 
 #include "gfx/surface.h"
 #include "platform/network.h"
+#include "platform/radio.h"
 
 namespace bruma::shell {
 
 // Floating Wi-Fi list, shown while the pointer rests on the bar's network slot.
 // Same shape as VolumePopover: a topmost no-activate window with its own
 // per-pixel-alpha surface, every rect inside in DIPs, only the window placement
-// in pixels. This round it only lists; it cannot connect, forget or toggle.
+// in pixels. The header carries a radio switch; the rows themselves cannot
+// connect, forget or disconnect yet.
 // Every network is listed: the window height stays at six rows and the list
 // scrolls inside that area, by wheel or by dragging the slim scrollbar.
 class NetworkPanel {
 public:
-    bool Create(gfx::Device& device, HINSTANCE instance, platform::Network& network);
+    bool Create(gfx::Device& device, HINSTANCE instance, platform::Network& network,
+                platform::Radio& radio);
 
     // `dpi` and both rects are screen pixels: the network slot's pointer target
     // and the bar window. The panel is centred on the slot, just below the bar.
     bool Show(float dpi, const RECT& iconPx, const RECT& barPx);
     void Hide();
     bool Visible() const { return visible_; }
+
+    // Re-reads the radio and the list after the radio changed outside the
+    // panel, so the header and the rows never disagree with Windows.
+    void Refresh();
 
     // Driven by the bar's existing 250 ms timer: hides the panel once the pointer
     // left the icon, the panel and the gap between them.
@@ -38,6 +45,7 @@ private:
     void Paint();
     void Reload();
     bool PointInside(const POINT& point) const;
+    bool RadioOff() const;
     float Dpi() const;
 
     // Layout in DIPs, derived from the cached network count. Row rects already
@@ -47,6 +55,8 @@ private:
     float MaxScrollDip() const;
     D2D1_RECT_F ListRectDip(float widthDip) const;
     D2D1_RECT_F RowRectDip(int index, float widthDip) const;
+    D2D1_RECT_F SwitchRectDip(float widthDip) const;
+    D2D1_RECT_F SwitchHitRectDip(float widthDip) const;
     D2D1_RECT_F ScrollTrackRectDip(float widthDip) const;
     D2D1_RECT_F ScrollHitRectDip(float widthDip) const;
     D2D1_RECT_F ThumbRectDip(float widthDip, float trackHeightDip) const;
@@ -57,19 +67,21 @@ private:
 
     gfx::Device* device_ = nullptr;
     platform::Network* network_ = nullptr;
+    platform::Radio* radio_ = nullptr;
     gfx::Surface surface_;
     HWND hwnd_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> title_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> count_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> message_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> row_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
     Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsis_;
 
     RECT iconPx_{};
     RECT barPx_{};
-    std::vector<platform::WifiNetwork> networks_;
+    std::vector<core::WifiNetwork> networks_;
     wchar_t countText_[32] = L"";
     int hoverRow_ = -1;
     float scrollDip_ = 0.0f;

@@ -68,6 +68,8 @@ S20. El icono de red abre un panel flotante con las redes Wi-Fi disponibles y pe
 S21. Todos los paneles flotantes comparten el mismo comportamiento: se abren por hover con retardo, toleran que el puntero viaje del icono al panel sin cerrarse, y se cierran al salir de ambos.
 S22. Panel de red **completo**: listar redes con SSID, señal y seguridad; conectar a una red guardada; conectar a una red nueva (SSID + contraseña para WPA2/WPA3, o abierta); olvidar una red; desconectar; apagar y encender el Wi-Fi; glifo y estado del panel actualizados en vivo por los eventos del servicio WLAN.
 S23. El panel de red **nunca oculta redes**: muestra todas las disponibles y el alto de la ventana queda fijo, con scroll interno (rueda + barra arrastrable). Prohibido un renglón sintético tipo "N more networks".
+S24. El orden de la lista es el de Windows: **conectada primero**, después **señal descendente**, y empate resuelto por SSID para que el orden no baile entre refrescos.
+S25. El panel permite **encender y apagar el Wi-Fi** desde la cabecera; con el radio apagado no se listan redes y se muestra "Wi-Fi is off".
 
 ## Tasks
 
@@ -96,11 +98,11 @@ S23. El panel de red **nunca oculta redes**: muestra todas las disponibles y el 
 | T21 | S22 | delegated | done | panel con 6 filas, barras de señal, candado y overflow; 8 redes reales || T22 | S22 | inline | pending | conectar a red guardada (`WlanConnect`) |
 | T23 | S22 | inline | pending | red nueva: perfil XML (`WlanSetProfile`) + campo de contraseña |
 | T24 | S22 | inline | pending | olvidar (`WlanDeleteProfile`) y desconectar |
-| T25 | S22 | inline | pending | Wi-Fi on/off — spike de API: `Windows.Devices.Radios` vs opcode de radio de WlanAPI |
-| T26 | S22 | pending | pending | redes empresariales 802.1X — decisión de alcance |
+| T25 | S25 | delegated | in progress | spike: `WlanSetInterface` da 87; WinRT `Radio` funciona || T26 | S22 | pending | pending | redes empresariales 802.1X — decisión de alcance |
 | T27 | S22 | blocked | blocked | el campo de contraseña exige input de texto: la shell no tiene ninguno |
 | T28 | S23 | delegated | done | 9 redes, alto fijo, scroll por rueda verificado en pantalla |
 | T29 | S19 | delegated | done | mute → slider en 0; verificado en pantalla |
+| T30 | S24 | delegated | in progress | orden conectada primero + señal descendente, con test |
 | T21 | S18 | inline | pending | centro de control con toggles |
 | T22 | S18 | inline | blocked | notificaciones: `UserNotificationListener` exige app empaquetada |
 ## Log

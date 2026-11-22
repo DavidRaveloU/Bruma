@@ -142,8 +142,8 @@ bool Network::Poll() {
     return changed;
 }
 
-std::vector<WifiNetwork> Network::Networks() const {
-    std::vector<WifiNetwork> networks;
+std::vector<core::WifiNetwork> Network::Networks() const {
+    std::vector<core::WifiNetwork> networks;
     if (!wlan_) return networks;
 
     PWLAN_INTERFACE_INFO_LIST interfaces = nullptr;
@@ -197,7 +197,7 @@ std::vector<WifiNetwork> Network::Networks() const {
         for (DWORD n = 0; n < available->dwNumberOfItems; ++n) {
             const WLAN_AVAILABLE_NETWORK& entry = available->Network[n];
 
-            WifiNetwork network;
+            core::WifiNetwork network;
             network.ssid = SsidText(entry.dot11Ssid);
             // Hidden networks publish no SSID; there is nothing to list or name.
             if (network.ssid.empty()) continue;
@@ -217,7 +217,7 @@ std::vector<WifiNetwork> Network::Networks() const {
 
             // Keep the strongest signal, but never lose a flag that only the
             // weaker duplicate carried.
-            WifiNetwork& kept = networks[found->second];
+            core::WifiNetwork& kept = networks[found->second];
             kept.signalQuality = std::max(kept.signalQuality, network.signalQuality);
             kept.secure = kept.secure || network.secure;
             kept.connected = kept.connected || network.connected;
@@ -227,6 +227,9 @@ std::vector<WifiNetwork> Network::Networks() const {
     }
 
     FreeWlan(interfaces);
+
+    // Driver order changes between scans; Windows' order does not.
+    core::OrderNetworks(networks);
     return networks;
 }
 

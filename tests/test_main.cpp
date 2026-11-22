@@ -28,10 +28,12 @@ void ReportNear(const char* expression, const char* file, int line, double actua
 
 void RunLayoutTests();
 void RunLinkStateTests();
+void RunWifiOrderTests();
 
 int main() {
     RunLayoutTests();
     RunLinkStateTests();
+    RunWifiOrderTests();
 
     std::printf("%d checks, %d failures\n", testing::g_checks, testing::g_failures);
     return testing::g_failures == 0 ? 0 : 1;

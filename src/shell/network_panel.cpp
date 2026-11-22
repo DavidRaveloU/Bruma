@@ -49,6 +49,16 @@ constexpr float kLockSize = 12.0f;
 constexpr float kDotRadius = 3.0f;
 constexpr float kDotGap = 8.0f;
 
+// Radio switch in the header: 36x20 track, 8 DIP knob inset 2 DIP, on the right.
+// The hit target is taller than the track so it clears the 26 DIP minimum.
+constexpr float kSwitchWidth = 36.0f;
+constexpr float kSwitchHeight = 20.0f;
+constexpr float kSwitchRadius = kSwitchHeight * 0.5f;
+constexpr float kSwitchKnobRadius = 8.0f;
+constexpr float kSwitchInset = 2.0f;
+constexpr float kSwitchGap = 10.0f;
+constexpr float kSwitchHitHeight = 26.0f;
+
 bool Contains(const RECT& rect, const POINT& point) {
     return point.x >= rect.left && point.x < rect.right && point.y >= rect.top &&
            point.y < rect.bottom;
@@ -65,7 +75,7 @@ struct StateCluster {
 };
 
 // Padlock first, then the accent dot on the trailing edge, both inset by kRowInset.
-StateCluster ClusterAt(const D2D1_RECT_F& row, const platform::WifiNetwork& network) {
+StateCluster ClusterAt(const D2D1_RECT_F& row, const core::WifiNetwork& network) {
     StateCluster cluster;
     const float midY = (row.top + row.bottom) * 0.5f;
     float right = row.right - kRowInset;
@@ -93,9 +103,10 @@ float ClusterLeft(const D2D1_RECT_F& row, const StateCluster& cluster) {
 } // namespace
 
 bool NetworkPanel::Create(gfx::Device& device, HINSTANCE instance,
-                          platform::Network& network) {
+                          platform::Network& network, platform::Radio& radio) {
     device_ = &device;
     network_ = &network;
+    radio_ = &radio;
 
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf())))) {
@@ -114,6 +125,7 @@ bool NetworkPanel::Create(gfx::Device& device, HINSTANCE instance,
 
     if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_LEADING, title_)) return false;
     if (!make(th::UiFont, 11.0f, DWRITE_TEXT_ALIGNMENT_TRAILING, count_)) return false;
+    if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_CENTER, message_)) return false;
     if (!make(th::UiFont, 13.0f, DWRITE_TEXT_ALIGNMENT_LEADING, row_)) return false;
     if (!make(th::IconFont, kLockSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
 
@@ -149,10 +161,25 @@ void NetworkPanel::Reload() {
     networks_.clear();
     hoverRow_ = -1;
     scrollDip_ = 0.0f;
-    if (network_) networks_ = network_->Networks();
+    // A switched-off radio has no scan results; asking WLAN would only return
+    // stale entries the panel is not allowed to show.
+    if (network_ && !RadioOff()) networks_ = network_->Networks();
 
     const int total = static_cast<int>(networks_.size());
     swprintf_s(countText_, total == 1 ? L"%d network" : L"%d networks", total);
+}
+
+// Only a radio that exists and is off blocks the list: when WinRT could not
+// reach the radio, WLAN may still enumerate networks and hiding them would be
+// worse than a switch that does nothing.
+bool NetworkPanel::RadioOff() const {
+    return radio_ && radio_->Available() && !radio_->IsOn();
+}
+
+void NetworkPanel::Refresh() {
+    if (!visible_) return;
+    Reload();
+    Paint();
 }
 
 float NetworkPanel::WidthDip() const {
@@ -179,6 +206,20 @@ D2D1_RECT_F NetworkPanel::ListRectDip(float widthDip) const {
 D2D1_RECT_F NetworkPanel::RowRectDip(int index, float widthDip) const {
     const float top = kHeaderDip + static_cast<float>(index) * kRowDip - scrollDip_;
     return D2D1::RectF(kPadding, top, widthDip - kPadding, top + kRowDip);
+}
+
+// Right-aligned with the rows, vertically centred in the header.
+D2D1_RECT_F NetworkPanel::SwitchRectDip(float widthDip) const {
+    const float right = widthDip - kPadding - kRowInset;
+    const float top = (kHeaderDip - kSwitchHeight) * 0.5f;
+    return D2D1::RectF(right - kSwitchWidth, top, right, top + kSwitchHeight);
+}
+
+D2D1_RECT_F NetworkPanel::SwitchHitRectDip(float widthDip) const {
+    const D2D1_RECT_F track = SwitchRectDip(widthDip);
+    const float midY = (track.top + track.bottom) * 0.5f;
+    const float half = kSwitchHitHeight * 0.5f;
+    return D2D1::RectF(track.left, midY - half, track.right, midY + half);
 }
 
 D2D1_RECT_F NetworkPanel::ScrollTrackRectDip(float widthDip) const {
@@ -342,13 +383,29 @@ void NetworkPanel::Paint() {
         const D2D1_RECT_F header = D2D1::RectF(kPadding + kRowInset, 0.0f,
                                                width - kPadding - kRowInset, kHeaderDip);
         ui::DrawGlyph(context, L"Wi-Fi", title_.Get(), text.Get(), header);
-        ui::DrawGlyph(context, countText_, count_.Get(), dim.Get(), header);
+
+        // The count stops before the switch instead of running under it.
+        const D2D1_RECT_F track = SwitchRectDip(width);
+        const bool radioOn = radio_ && radio_->IsOn();
+        ui::DrawGlyph(context, countText_, count_.Get(), dim.Get(),
+                      D2D1::RectF(header.left, header.top, track.left - kSwitchGap,
+                                  header.bottom));
+
+        ui::FillPill(context, radioOn ? accent.Get() : group.Get(),
+                     ui::RoundedRect(track, kSwitchRadius));
+        const float knobInset = kSwitchInset + kSwitchKnobRadius;
+        const float knobX = radioOn ? track.right - knobInset : track.left + knobInset;
+        ui::DrawDot(context, text.Get(), D2D1::Point2F(knobX, (track.top + track.bottom) * 0.5f),
+                    kSwitchKnobRadius);
 
         // Rows scroll under the header and past the bottom padding, so the list
         // is clipped: a partly visible row is cut, never bled outside.
         const D2D1_RECT_F list = ListRectDip(width);
         const int count = static_cast<int>(networks_.size());
         context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+        if (RadioOff()) {
+            ui::DrawGlyph(context, L"Wi-Fi is off", message_.Get(), dim.Get(), list);
+        }
         for (int i = 0; i < count; ++i) {
             const D2D1_RECT_F row = RowRectDip(i, width);
             if (row.bottom <= list.top || row.top >= list.bottom) continue;
@@ -356,7 +413,7 @@ void NetworkPanel::Paint() {
                 ui::FillPill(context, hover.Get(), ui::RoundedRect(row, kRowRadius));
             }
 
-            const platform::WifiNetwork& network = networks_[static_cast<size_t>(i)];
+            const core::WifiNetwork& network = networks_[static_cast<size_t>(i)];
             const float midY = (row.top + row.bottom) * 0.5f;
 
             // Signal: the tallest bar is centred, the rest grow from its baseline.
@@ -451,14 +508,26 @@ LRESULT NetworkPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_LBUTTONDOWN: {
         const float dpi = Dpi();
         const float widthDip = WidthDip();
+        const float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / dpi;
+        const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / dpi;
+
+        // The switch sits in the header, above the list, so it wins any overlap.
+        const D2D1_RECT_F switchHit = SwitchHitRectDip(widthDip);
+        if (xDip >= switchHit.left && xDip <= switchHit.right && yDip >= switchHit.top &&
+            yDip <= switchHit.bottom) {
+            if (radio_) radio_->SetOn(!radio_->IsOn());
+            // Whatever Windows decided, the list follows the radio state.
+            Reload();
+            Paint();
+            return 0;
+        }
+
         const D2D1_RECT_F track = ScrollTrackRectDip(widthDip);
         const D2D1_RECT_F thumb = ThumbRectDip(widthDip, track.bottom - track.top);
         if (thumb.right <= thumb.left) break;
 
         // Grab the thumb anywhere in the wider band, not only its 3 DIP width.
         const D2D1_RECT_F hit = ScrollHitRectDip(widthDip);
-        const float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / dpi;
-        const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / dpi;
         if (xDip < hit.left || xDip > hit.right || yDip < thumb.top || yDip > thumb.bottom) {
             break;
         }

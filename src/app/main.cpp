@@ -7,6 +7,7 @@
 #include "platform/audio.h"
 #include "platform/display.h"
 #include "platform/network.h"
+#include "platform/radio.h"
 #include "shell/bar/bar.h"
 #include "shell/network_panel.h"
 #include "shell/volume_popover.h"
@@ -21,6 +22,7 @@ bruma::shell::VolumePopover gVolumePopover;
 bruma::shell::NetworkPanel gNetworkPanel;
 bruma::platform::Audio gAudio;
 bruma::platform::Network gNetwork;
+bruma::platform::Radio gRadio;
 
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
@@ -207,6 +209,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (dirty) Paint(hwnd);
         gVolumePopover.Tick();
         gNetworkPanel.Tick();
+        // The radio can also be switched from Windows itself; the panel is
+        // repainted only when the cached state actually moved.
+        if (gRadio.Poll()) gNetworkPanel.Refresh();
         UpdateForFullscreen(hwnd);
         return 0;
     }
@@ -283,6 +288,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     gAudio.Init();
     gNetwork.Init();
+    // Needs the apartment CoInitializeEx already set up; no winrt::init_apartment.
+    gRadio.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
@@ -290,7 +297,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!gVolumePopover.Create(gDevice, instance, gAudio)) {
         core::Log(L"app: volume popover create failed");
     }
-    if (!gNetworkPanel.Create(gDevice, instance, gNetwork)) {
+    if (!gNetworkPanel.Create(gDevice, instance, gNetwork, gRadio)) {
         core::Log(L"app: network panel create failed");
     }
 
@@ -328,6 +335,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         DispatchMessageW(&message);
     }
     gNetwork.Shutdown();
+    // Release the WinRT radio before the apartment goes away.
+    gRadio.Shutdown();
     CoUninitialize();
     return 0;
 }
