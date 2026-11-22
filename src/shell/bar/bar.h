@@ -4,6 +4,7 @@
 
 #include "gfx/surface.h"
 #include "platform/audio.h"
+#include "platform/network.h"
 #include "ui/layout.h"
 
 namespace bruma::shell {
@@ -12,7 +13,7 @@ namespace bruma::shell {
 // the pointer state; all geometry comes from ui::ComputeBarLayout.
 class Bar {
 public:
-    bool Init(gfx::Device& device, platform::Audio& audio);
+    bool Init(gfx::Device& device, platform::Audio& audio, platform::Network& network);
     bool Paint(gfx::Device& device, gfx::Surface& surface);
 
     // Updates the clock; returns true when any rendered text changed.
@@ -31,11 +32,16 @@ public:
     bool HoveringVolume() const;
     D2D1_RECT_F VolumeHitRectDip() const;
 
+    // The network slot, for the Wi-Fi list panel.
+    bool HoveringNetwork() const;
+    D2D1_RECT_F NetworkHitRectDip() const;
+
 private:
     ui::BarLayout Layout() const;
     int IndexAt(float xDip, float yDip) const;
 
     platform::Audio* audio_ = nullptr;
+    platform::Network* network_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> ui_;

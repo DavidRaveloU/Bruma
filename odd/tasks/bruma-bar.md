@@ -4,6 +4,44 @@ Objetivo: shell flotante para Windows con acabado premium (sin tiling), empezand
 Stack: C++20, Win32, Direct2D, DirectComposition (`IDCompositionSurface`).
 Build: CMake + MSVC (Visual Studio 18 2026), x64. Repo: github.com/DavidRaveloU/Bruma
 
+## Definición de "barra terminada"
+
+Nada de esto cuenta como hecho hasta que compila sin warnings, pasa `bruma_tests` y se ve funcionando.
+
+**Izquierda — Workspaces**
+- [ ] Leer escritorios reales y cuál está activo
+- [ ] Un indicador por escritorio, activo con acento
+- [ ] Click para cambiar; teclado `Ctrl+Win+←/→` como camino sin APIs internas
+- [ ] Overflow cuando no entran
+
+**Centro — Dynamic Island**
+- [ ] Colapsada: reproductor real vía SMTC (título, artista, play/pausa, siguiente)
+- [ ] Expandida al click: ventana flotante anclada, no reflow de la barra
+- [ ] Animación en DirectComposition (transform/opacidad, no repintado)
+- [ ] Widget media completo
+- [ ] Widget calendario
+- [ ] Tercera columna (contenido a definir: `TBD`)
+- [ ] Cerrar con Escape y al perder foco
+
+**Derecha — Sistema**
+- [ ] Volumen: click mute, hover slider *(hecho)*
+- [ ] Red: glifo con 4 estados reales
+- [ ] Red: panel con lista, señal, seguridad
+- [ ] Red: conectar guardada, conectar nueva con contraseña, olvidar, desconectar
+- [ ] Red: apagar/encender Wi-Fi
+- [ ] Red: 802.1X empresarial
+- [ ] Power: menú con apagar, reiniciar, hibernar, suspender, cerrar sesión + confirmación
+- [ ] Centro de control: toggles reales
+- [ ] Centro de control: notificaciones (requiere empaquetado MSIX)
+- [ ] System tray: iconos de terceros con overflow
+- [ ] Reloj con formato local correcto
+
+**Transversal**
+- [ ] Escalado de texto de accesibilidad
+- [ ] Una barra por monitor en multi-monitor
+- [ ] Hit targets ≥ 23 epx en todo lo clickeable
+- [ ] Sin datos falsos: si algo no se puede leer, se muestra el estado honesto
+
 ## Specs
 
 S1. La barra es flotante: no reserva work area, se dibuja por encima del contenido, con márgenes respecto al borde superior y esquinas redondeadas, fondo oscuro translúcido y borde de 1px.
@@ -52,9 +90,9 @@ S22. Panel de red **completo**: listar redes con SSID, señal y seguridad; conec
 | T16 | S11,S13,S16 | inline | pending | layout por zona: workspaces limitados, isla, tray |
 | T17 | S17 | inline | done | click real alterna mute; captura antes/después |
 | T18 | S19,S21 | delegated | done | panel visible bajo el icono con el nivel real; build limpio, 12.062 checks |
-| T19 | S20 | inline | pending | estados del glifo: ethernet/wifi/offline/sin internet |
+| T19 | S20 | inline | done | glifo ethernet/wifi/offline/sin internet; verificado en pantalla |
 | T20 | S22 | inline | pending | `NetworkState` + `WlanRegisterNotification` (una sola fuente de verdad) |
-| T21 | S22 | inline | pending | panel: lista con SSID, señal y seguridad |
+| T21 | S22 | delegated | done | panel con 6 filas, barras de señal, candado y overflow; 8 redes reales |
 | T22 | S22 | inline | pending | conectar a red guardada (`WlanConnect`) |
 | T23 | S22 | inline | pending | red nueva: perfil XML (`WlanSetProfile`) + campo de contraseña |
 | T24 | S22 | inline | pending | olvidar (`WlanDeleteProfile`) y desconectar |

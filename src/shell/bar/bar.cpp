@@ -16,14 +16,30 @@ const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
                                         th::glyph::Bluetooth, th::glyph::Settings};
 constexpr int kSystemGlyphCount = 4;
 constexpr int kVolumeIndex = 0;
+constexpr int kNetworkIndex = 1;
 constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
+constexpr float kStateDotRadius = 2.5f;
+
+const wchar_t* NetworkGlyph(core::LinkState state) {
+    switch (state) {
+    case core::LinkState::Ethernet:
+        return th::glyph::Ethernet;
+    case core::LinkState::Wifi:
+        return th::glyph::Wifi;
+    case core::LinkState::NoInternet:
+    case core::LinkState::Disconnected:
+        break;
+    }
+    return th::glyph::Network;
+}
 
 } // namespace
 
-bool Bar::Init(gfx::Device& device, platform::Audio& audio) {
+bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& network) {
     (void)device;
     audio_ = &audio;
+    network_ = &network;
 
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf())))) {
@@ -84,7 +100,10 @@ bool Bar::OnClick(float xDip, float yDip) {
 }
 
 bool Bar::RefreshSystemState() {
-    return audio_ ? audio_->Poll() : false;
+    bool changed = false;
+    if (audio_ && audio_->Poll()) changed = true;
+    if (network_ && network_->Poll()) changed = true;
+    return changed;
 }
 
 bool Bar::HoveringVolume() const { return hoverIndex_ == kVolumeIndex; }
@@ -93,6 +112,14 @@ D2D1_RECT_F Bar::VolumeHitRectDip() const {
     const ui::BarLayout layout = Layout();
     if (layout.systemIcons.count <= kVolumeIndex) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
     return layout.systemIcons.HitAt(kVolumeIndex, kHitSize);
+}
+
+bool Bar::HoveringNetwork() const { return hoverIndex_ == kNetworkIndex; }
+
+D2D1_RECT_F Bar::NetworkHitRectDip() const {
+    const ui::BarLayout layout = Layout();
+    if (layout.systemIcons.count <= kNetworkIndex) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+    return layout.systemIcons.HitAt(kNetworkIndex, kHitSize);
 }
 
 bool Bar::Tick() {
@@ -122,7 +149,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         const ui::BarLayout layout = ui::ComputeBarLayout(width, height);
 
         ComPtr<ID2D1SolidColorBrush> background, border, group, hover, accent, accentSoft, text,
-            dim;
+            dim, danger;
         context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
@@ -131,6 +158,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         context->CreateSolidColorBrush(th::AccentSoft, accentSoft.GetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
         context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
+        context->CreateSolidColorBrush(th::Danger, danger.GetAddressOf());
 
         // Floating container.
         const auto barShape = ui::RoundedRect(layout.bar, th::BarRadius);
@@ -162,7 +190,18 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         for (int i = 0; i < layout.systemIcons.count && i < kSystemGlyphCount; ++i) {
             const wchar_t* glyph = (i == kVolumeIndex && muted) ? th::glyph::Mute
                                                                : kSystemGlyphs[i];
+            if (i == kNetworkIndex && network_) glyph = NetworkGlyph(network_->State());
             ui::DrawGlyph(context, glyph, icons_.Get(), text.Get(), layout.systemIcons.At(i));
+
+            // Linked but no internet: same glyph plus a problem marker, so the
+            // state stays readable at a glance.
+            if (i == kNetworkIndex && network_ &&
+                network_->State() == core::LinkState::NoInternet) {
+                const D2D1_RECT_F slot = layout.systemIcons.At(i);
+                ui::DrawDot(context, danger.Get(),
+                            D2D1::Point2F(slot.right - kStateDotRadius, slot.top + kStateDotRadius),
+                            kStateDotRadius);
+            }
         }
         ui::DrawGlyph(context, th::glyph::Power, icons_.Get(), dim.Get(), layout.power);
         ui::DrawGlyph(context, layout.content.clockDate ? clockFull_ : clockShort_, clock_.Get(),

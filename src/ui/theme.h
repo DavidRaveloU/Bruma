@@ -40,9 +40,12 @@ inline constexpr wchar_t Mute[] = L"\uE74F";
 inline constexpr wchar_t Settings[] = L"\uE713";
 inline constexpr wchar_t Bluetooth[] = L"\uE702";
 inline constexpr wchar_t Network[] = L"\uE774";
+inline constexpr wchar_t Wifi[] = L"\uE701";
+inline constexpr wchar_t Ethernet[] = L"\uE839";
 inline constexpr wchar_t Power[] = L"\uE7E8";
 inline constexpr wchar_t Play[] = L"\uE768";
 inline constexpr wchar_t Pause[] = L"\uE769";
+inline constexpr wchar_t Lock[] = L"\uE72E";
 } // namespace glyph
 
 } // namespace bruma::ui::theme

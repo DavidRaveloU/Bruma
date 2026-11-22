@@ -6,7 +6,9 @@
 #include "platform/appbar.h"
 #include "platform/audio.h"
 #include "platform/display.h"
+#include "platform/network.h"
 #include "shell/bar/bar.h"
+#include "shell/network_panel.h"
 #include "shell/volume_popover.h"
 #include "ui/theme.h"
 
@@ -16,12 +18,15 @@ bruma::gfx::Device gDevice;
 bruma::gfx::Surface gSurface;
 bruma::shell::Bar gBar;
 bruma::shell::VolumePopover gVolumePopover;
+bruma::shell::NetworkPanel gNetworkPanel;
 bruma::platform::Audio gAudio;
+bruma::platform::Network gNetwork;
 
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
 constexpr UINT kTimerMs = 250;
 constexpr UINT_PTR kShowTimerId = 2;
+constexpr UINT_PTR kNetworkShowTimerId = 3;
 constexpr UINT kShowDelayMs = 200;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
@@ -29,6 +34,7 @@ constexpr float kWindowHeightDip =
 bool gHiddenForFullscreen = false;
 bool gTrackingMouse = false;
 bool gShowPending = false;
+bool gNetworkShowPending = false;
 
 // Pointer position in DIPs, from window-relative pixel coordinates.
 D2D1_POINT_2F ToDip(HWND hwnd, LPARAM lParam) {
@@ -59,12 +65,35 @@ RECT VolumeIconRectPx(HWND hwnd, UINT dpi) {
                 bar.top + px(icon.bottom)};
 }
 
+// Same as the volume slot, one icon to the right.
+RECT NetworkIconRectPx(HWND hwnd, UINT dpi) {
+    RECT bar{};
+    GetWindowRect(hwnd, &bar);
+    const D2D1_RECT_F icon = gBar.NetworkHitRectDip();
+    const auto px = [dpi](float dip) {
+        return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
+    };
+    return RECT{bar.left + px(icon.left), bar.top + px(icon.top), bar.left + px(icon.right),
+                bar.top + px(icon.bottom)};
+}
+
 void ShowVolumePopover(HWND hwnd) {
     UINT dpi = GetDpiForWindow(hwnd);
     if (dpi == 0) dpi = 96;
     RECT bar{};
     GetWindowRect(hwnd, &bar);
+    // One floating panel at a time: the two slots are neighbours.
+    gNetworkPanel.Hide();
     gVolumePopover.Show(static_cast<float>(dpi), VolumeIconRectPx(hwnd, dpi), bar);
+}
+
+void ShowNetworkPopover(HWND hwnd) {
+    UINT dpi = GetDpiForWindow(hwnd);
+    if (dpi == 0) dpi = 96;
+    RECT bar{};
+    GetWindowRect(hwnd, &bar);
+    gVolumePopover.Hide();
+    gNetworkPanel.Show(static_cast<float>(dpi), NetworkIconRectPx(hwnd, dpi), bar);
 }
 
 // Arms the one-shot show delay while the pointer rests on the volume slot, and
@@ -79,6 +108,22 @@ void SyncVolumePopover(HWND hwnd) {
     if (gShowPending) {
         KillTimer(hwnd, kShowTimerId);
         gShowPending = false;
+    }
+}
+
+// Same delay for the network slot, on its own timer so both can be armed without
+// one cancelling the other.
+void SyncNetworkPopover(HWND hwnd) {
+    if (gBar.HoveringNetwork()) {
+        if (!gNetworkPanel.Visible() && !gNetworkShowPending) {
+            gNetworkShowPending =
+                SetTimer(hwnd, kNetworkShowTimerId, kShowDelayMs, nullptr) != 0;
+        }
+        return;
+    }
+    if (gNetworkShowPending) {
+        KillTimer(hwnd, kNetworkShowTimerId);
+        gNetworkShowPending = false;
     }
 }
 
@@ -151,10 +196,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (IsWindowVisible(hwnd) && gBar.HoveringVolume()) ShowVolumePopover(hwnd);
             return 0;
         }
+        if (wParam == kNetworkShowTimerId) {
+            KillTimer(hwnd, kNetworkShowTimerId);
+            gNetworkShowPending = false;
+            if (IsWindowVisible(hwnd) && gBar.HoveringNetwork()) ShowNetworkPopover(hwnd);
+            return 0;
+        }
         bool dirty = gBar.Tick();
         if (gBar.RefreshSystemState()) dirty = true;
         if (dirty) Paint(hwnd);
         gVolumePopover.Tick();
+        gNetworkPanel.Tick();
         UpdateForFullscreen(hwnd);
         return 0;
     }
@@ -168,12 +220,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
         if (gBar.OnMouseMove(point.x, point.y)) Paint(hwnd);
         SyncVolumePopover(hwnd);
+        SyncNetworkPopover(hwnd);
         return 0;
     }
     case WM_MOUSELEAVE:
         gTrackingMouse = false;
         if (gBar.OnMouseLeave()) Paint(hwnd);
         SyncVolumePopover(hwnd);
+        SyncNetworkPopover(hwnd);
         return 0;
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
@@ -190,6 +244,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                      target->bottom - target->top, SWP_NOZORDER | SWP_NOACTIVATE);
         gSurface.Detach(gDevice);
         gVolumePopover.Hide();
+        gNetworkPanel.Hide();
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
         Paint(hwnd);
         return 0;
@@ -227,12 +282,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 1;
     }
     gAudio.Init();
-    if (!gBar.Init(gDevice, gAudio)) {
+    gNetwork.Init();
+    if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
     }
     if (!gVolumePopover.Create(gDevice, instance, gAudio)) {
         core::Log(L"app: volume popover create failed");
+    }
+    if (!gNetworkPanel.Create(gDevice, instance, gNetwork)) {
+        core::Log(L"app: network panel create failed");
     }
 
     WNDCLASSEXW windowClass{};
@@ -268,6 +327,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    gNetwork.Shutdown();
     CoUninitialize();
     return 0;
 }

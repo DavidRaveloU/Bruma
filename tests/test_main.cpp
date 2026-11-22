@@ -27,9 +27,11 @@ void ReportNear(const char* expression, const char* file, int line, double actua
 } // namespace testing
 
 void RunLayoutTests();
+void RunLinkStateTests();
 
 int main() {
     RunLayoutTests();
+    RunLinkStateTests();
 
     std::printf("%d checks, %d failures\n", testing::g_checks, testing::g_failures);
     return testing::g_failures == 0 ? 0 : 1;

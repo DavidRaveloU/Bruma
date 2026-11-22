@@ -13,6 +13,7 @@ include(cmake/BrumaWarnings.cmake)
 # boundary honest without conventions.
 
 add_library(bruma_core STATIC
+    src/core/link_state.cpp
     src/core/log.cpp
     src/core/paths.cpp
 )
@@ -21,6 +22,7 @@ add_library(bruma_platform STATIC
     src/platform/appbar.cpp
     src/platform/audio.cpp
     src/platform/display.cpp
+    src/platform/network.cpp
 )
 
 add_library(bruma_gfx STATIC
@@ -35,6 +37,7 @@ add_library(bruma_ui STATIC
 
 add_library(bruma_shell STATIC
     src/shell/bar/bar.cpp
+    src/shell/network_panel.cpp
     src/shell/volume_popover.cpp
 )
 
@@ -49,7 +52,7 @@ foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma)
 endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
-target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32)
+target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 wlanapi iphlpapi)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -61,6 +64,7 @@ enable_testing()
 add_executable(bruma_tests
     tests/test_main.cpp
     tests/layout_tests.cpp
+    tests/link_state_tests.cpp
 )
 target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_warnings)
 add_test(NAME layout COMMAND bruma_tests)
