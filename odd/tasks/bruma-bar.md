@@ -16,6 +16,8 @@ S7. Click derecho sobre la barra cierra la app (herramienta de desarrollo, se qu
 S8. La barra reserva su franja superior en el work area con `SHAppBarMessage` (`ABM_NEW` / `ABM_SETPOS`), de modo que una ventana maximizada nunca queda debajo de ella.
 S9. Cuando la ventana en primer plano cubre el monitor completo, la barra se oculta; al salir del fullscreen vuelve a mostrarse, siempre por encima de las demás ventanas.
 S10. El repo está dividido en librerías estáticas por capa (`core`, `platform`, `gfx`, `ui`, `shell`, `app`) con dependencias en un solo sentido; la geometría es matemática pura cubierta por tests sin GPU; el log escribe en `%LOCALAPPDATA%\Bruma\logs`.
+S11. Los breakpoints se derivan de las anchuras reales de los elementos, no se eligen a ojo, y cada elemento tiene su propio punto de caída: media 700, fecha 820, dots 520, clipboard 320, iconos 4→3→2 en 480/320. Un test barre de 320 a 4096 DIP verificando que nada se solape ni se salga.
+S12. La barra se mantiene legible sin depender del fondo: el borde tiene contraste 4.6:1 contra el fondo de la barra. El reloj recorta con elipsis (`NO_WRAP` + trimming) en vez de partirse en dos líneas.
 
 ## Tasks
 
@@ -29,6 +31,8 @@ S10. El repo está dividido en librerías estáticas por capa (`core`, `platform
 | T6 | S9 | inline | done | barra oculta con ventana fullscreen y restaurada al cerrarla |
 | T7 | S10 | inline | done | 6 targets + presets; `cmake --preset` + build limpio |
 | T8 | S10 | inline | done | `bruma_tests`: 24 checks, 0 failures |
+| T9 | S11 | inline | done | `bruma_tests`: 12.049 checks, 0 failures |
+| T10 | S12 | inline | done | borde 4.6:1, reloj con trimming |
 
 ## Log
 
@@ -45,6 +49,15 @@ L5: "Vale, lo primero es hacer es: 1. Que esté siempre por encima y cuando haya
 L6: "Una pregunta antes de seguir. Si tienes la estructura bien de carpetas, verdad? que infraestructura vas a usar? Tiene que ser sólida, reutilizable y organizada"
 
 L7: "Dale"
+
+L8: "Vale, otra cosa que debes tener en cuenta: Maneja siempre que se vea bien para cualquier pantalla. Okey? Por otro lado, usa las skills de ecc, son buenas, delega subagentes. Te quedó todo claro?"
+
+Auditoría delegada (skill `impeccable`), hallazgos pendientes:
+- Escalado de texto de accesibilidad ("hacer el texto más grande") no implementado: fuentes fijas en DIP, sin leer `TextScaleFactor` ni `WM_SETTINGCHANGE`.
+- Targets táctiles de 14 DIP = 14 epx, por debajo del mínimo de 23 epx de Microsoft. No hay click handler todavía, así que no rompe nada hoy.
+- Ultrawide deja 3.037 DIP vacíos entre la pill izquierda y el reloj; falta un rail con ancho máximo.
+- Fecha con orden MM/dd hardcodeado; el ancho del reloj es un presupuesto fijo de 150 DIP con elipsis como respaldo.
+- Alto de barra fijo: 50 DIP reservados son 13,9% de la pantalla a 300% de escalado.
 
 Decisiones:
 - Nada de inyección de DLL en fase 1. Para consistencia visual de ventanas ajenas se usa `DwmSetWindowAttribute` cross-process (pendiente spike).

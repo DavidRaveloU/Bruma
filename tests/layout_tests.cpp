@@ -83,34 +83,35 @@ void Breakpoints() {
     CHECK(wide.clockDate);
     CHECK(wide.systemIcons == 4);
 
-    // Laptop 1366: still everything.
-    CHECK(ContentForWidth(1366.0f).media);
+    // 1366x768 at 150% is 911 DIP: still everything.
+    CHECK(ContentForWidth(911.0f).media);
+    CHECK(ContentForWidth(911.0f).clockDate);
 
-    // Small laptop 1024: media still fits (breakpoint is 820).
-    CHECK(ContentForWidth(1024.0f).media);
+    // 1366x768 at 175% is 781 DIP: media survives, the date does not.
+    CHECK(ContentForWidth(781.0f).media);
+    CHECK(!ContentForWidth(781.0f).clockDate);
 
-    // Narrow tablet-ish 800: media out, clock keeps the date.
-    const BarContent compact = ContentForWidth(800.0f);
-    CHECK(!compact.media);
-    CHECK(!compact.workspaceDots);
-    CHECK(compact.clockDate);
+    // Thinnest full layout.
+    CHECK(ContentForWidth(853.0f).media);
+    CHECK(ContentForWidth(853.0f).clockDate);
 
-    // Window snapped to half of a 1080p screen.
-    const BarContent half = ContentForWidth(600.0f);
-    CHECK(!half.clockDate);
-    CHECK(half.clipboard);
+    // Media survives down to 700 with the short clock; the date is gone.
+    CHECK(ContentForWidth(700.0f).media);
+    CHECK(!ContentForWidth(700.0f).clockDate);
+    CHECK(!ContentForWidth(699.0f).media);
 
-    // Breakpoint boundaries are inclusive at the top.
-    CHECK(!ContentForWidth(639.0f).clockDate);
-    CHECK(ContentForWidth(640.0f).clockDate);
+    // Workspace dots have their own, much lower breakpoint.
+    CHECK(ContentForWidth(600.0f).workspaceDots);
+    CHECK(!ContentForWidth(519.0f).workspaceDots);
 
-    // Very narrow: clipboard out, fewer icons.
-    const BarContent tiny = ContentForWidth(400.0f);
-    CHECK(!tiny.clipboard);
-    CHECK(tiny.systemIcons == 3);
-
-    const BarContent micro = ContentForWidth(320.0f);
-    CHECK(micro.systemIcons == 2);
+    // The clipboard never collides, so it survives almost to the end.
+    CHECK(ContentForWidth(500.0f).systemIcons == 4);
+    CHECK(ContentForWidth(400.0f).clipboard);
+    CHECK(ContentForWidth(400.0f).systemIcons == 3);
+    CHECK(ContentForWidth(340.0f).systemIcons == 3);
+    CHECK(ContentForWidth(340.0f).clipboard);
+    CHECK(ContentForWidth(319.0f).systemIcons == 2);
+    CHECK(!ContentForWidth(319.0f).clipboard);
 }
 
 void MediaStaysCentred() {

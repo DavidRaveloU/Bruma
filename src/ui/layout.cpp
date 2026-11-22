@@ -26,12 +26,15 @@ constexpr float kClockShortWidth = 90.0f;
 // Space between the system pill and the clock, in gaps.
 constexpr float kRightGapCount = 2.0f;
 
-// Breakpoints in DIPs. 820 is where the media block starts colliding with the
-// clock, computed from the fixed widths rather than picked by eye.
-constexpr float kBreakMedia = 820.0f;
-constexpr float kBreakClockDate = 640.0f;
-constexpr float kBreakClipboard = 480.0f;
-constexpr float kBreakSystemIcons = 360.0f;
+// Breakpoints in DIPs, derived from the fixed widths rather than picked by eye.
+// Media plus the short clock needs 672; 700 keeps a cushion. Media plus the full
+// clock needs 792; 820 does. Workspace dots cost 23 DIP inside the left pill and
+// collide with nothing, so they get their own low breakpoint.
+constexpr float kBreakMedia = 700.0f;
+constexpr float kBreakClockDate = 820.0f;
+constexpr float kBreakWorkspaceDots = 520.0f;
+constexpr float kBreakClipboard = 320.0f;
+constexpr float kBreakIconDrops = 480.0f;
 
 float LeftContentWidth(const BarContent& content) {
     float width = kAccentDotRadius * 2.0f + theme::Gap;
@@ -65,14 +68,12 @@ float ClockWidth(const BarContent& content) {
 BarContent ContentForWidth(float widthDip) {
     BarContent content{};
 
-    if (widthDip < kBreakMedia) {
-        content.media = false;
-        content.workspaceDots = false;
-    }
+    if (widthDip < kBreakMedia) content.media = false;
+    if (widthDip < kBreakWorkspaceDots) content.workspaceDots = false;
     if (widthDip < kBreakClockDate) content.clockDate = false;
     if (widthDip < kBreakClipboard) content.clipboard = false;
-    if (widthDip < kBreakSystemIcons) content.systemIcons = 2;
-    else if (widthDip < kBreakClipboard) content.systemIcons = 3;
+    if (widthDip < kBreakClipboard) content.systemIcons = 2;
+    else if (widthDip < kBreakIconDrops) content.systemIcons = 3;
 
     return content;
 }

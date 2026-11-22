@@ -6,7 +6,7 @@
 namespace bruma::ui::theme {
 
 inline const D2D1_COLOR_F BarBg = D2D1::ColorF(0x0E1A22, 1.0f);
-inline const D2D1_COLOR_F BarBorder = D2D1::ColorF(0x22343E, 1.0f);
+inline const D2D1_COLOR_F BarBorder = D2D1::ColorF(0x4A6673, 1.0f);
 inline const D2D1_COLOR_F GroupBg = D2D1::ColorF(0x162731, 1.0f);
 inline const D2D1_COLOR_F Accent = D2D1::ColorF(0x5C9FAD, 1.0f);
 inline const D2D1_COLOR_F AccentSoft = D2D1::ColorF(0x2E5560, 1.0f);

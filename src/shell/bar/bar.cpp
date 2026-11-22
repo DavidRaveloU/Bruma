@@ -13,8 +13,10 @@ namespace th = ui::theme;
 
 namespace {
 
-const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Settings,
-                                        th::glyph::Bluetooth, th::glyph::Network};
+// Status first: when the bar has to drop icons, connectivity survives and
+// the settings shortcut is the first to go.
+const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
+                                        th::glyph::Bluetooth, th::glyph::Settings};
 constexpr int kSystemGlyphCount = 4;
 
 } // namespace
@@ -40,6 +42,15 @@ bool Bar::Init(gfx::Device& device) {
     if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_LEADING, ui_)) return false;
     if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_TRAILING, clock_)) return false;
     if (!make(th::IconFont, th::IconSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
+
+    // The clock must trim with an ellipsis instead of wrapping into a second line
+    // (and getting cut) when a locale produces a longer string.
+    clock_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+    ComPtr<IDWriteInlineObject> ellipsis;
+    if (SUCCEEDED(dwrite_->CreateEllipsisTrimmingSign(clock_.Get(), ellipsis.GetAddressOf()))) {
+        clock_->SetTrimming(&trimming, ellipsis.Get());
+    }
 
     Tick();
     return true;
