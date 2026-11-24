@@ -169,13 +169,12 @@ void VolumePopover::SetLevelAt(float xDip, float widthDip) {
     // Picking a level is an explicit request for sound, so a muted endpoint unmutes
     // even when the picked level matches the stored one.
     bool repaint = false;
-    if (audio_->Silent()) {
-            audio_->SetMuted(false);
-            if (audio_->Level() <= platform::Audio::kSilentLevel) audio_->SetLevel(lastAudible_);
-            repaint = true;
-        } else {
-            repaint = audio_->SetMuted(true);
-        }
+    if (audio_->Muted()) {
+        // Picking a level is an explicit request for sound; the level itself is
+        // applied from the pointer below, so no restore belongs here.
+        audio_->SetMuted(false);
+        repaint = true;
+    }
 
     const float level = std::clamp((xDip - track.left) / span, 0.0f, 1.0f);
     if (std::fabs(level - audio_->Level()) > kLevelEpsilon) {
