@@ -149,6 +149,9 @@ void VolumePopover::Hide() {
 void VolumePopover::Tick() {
     if (!visible_) return;
 
+    if (audio_ && audio_->Level() > platform::Audio::kSilentLevel) {
+        lastAudible_ = audio_->Level();
+    }
     if (audio_ && std::fabs(VisibleLevel() - paintLevel_) > kLevelEpsilon) Paint();
 }
 
@@ -166,7 +169,13 @@ void VolumePopover::SetLevelAt(float xDip, float widthDip) {
     // Picking a level is an explicit request for sound, so a muted endpoint unmutes
     // even when the picked level matches the stored one.
     bool repaint = false;
-    if (audio_->Muted()) repaint = audio_->SetMuted(false);
+    if (audio_->Silent()) {
+            audio_->SetMuted(false);
+            if (audio_->Level() <= platform::Audio::kSilentLevel) audio_->SetLevel(lastAudible_);
+            repaint = true;
+        } else {
+            repaint = audio_->SetMuted(true);
+        }
 
     const float level = std::clamp((xDip - track.left) / span, 0.0f, 1.0f);
     if (std::fabs(level - audio_->Level()) > kLevelEpsilon) {
@@ -312,7 +321,13 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
                                   static_cast<float>(WHEEL_DELTA);
             // Wheeling asks for sound as well, so it unmutes like the track does.
             bool repaint = false;
-            if (audio_->Muted()) repaint = audio_->SetMuted(false);
+            if (audio_->Silent()) {
+            audio_->SetMuted(false);
+            if (audio_->Level() <= platform::Audio::kSilentLevel) audio_->SetLevel(lastAudible_);
+            repaint = true;
+        } else {
+            repaint = audio_->SetMuted(true);
+        }
             if (audio_->SetLevel(audio_->Level() + notches * kWheelStep)) repaint = true;
             if (repaint) Paint();
         }

@@ -48,6 +48,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
 
     float paintLevel_ = 0.0f;
+    float lastAudible_ = 0.5f;
     bool visible_ = false;
     bool dragging_ = false;
 };
