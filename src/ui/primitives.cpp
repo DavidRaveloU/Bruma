@@ -28,4 +28,11 @@ void DrawDot(ID2D1DeviceContext* context, ID2D1Brush* brush, D2D1_POINT_2F cente
     context->FillEllipse(D2D1::Ellipse(center, radius, radius), brush);
 }
 
+void DrawSlash(ID2D1DeviceContext* context, ID2D1Brush* brush, const D2D1_RECT_F& rect,
+               float width, float inset) {
+    if (!context || !brush) return;
+    context->DrawLine(D2D1::Point2F(rect.left + inset, rect.bottom - inset),
+                      D2D1::Point2F(rect.right - inset, rect.top + inset), brush, width);
+}
+
 } // namespace bruma::ui

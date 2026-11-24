@@ -23,6 +23,14 @@ constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
 constexpr float kStateDotRadius = 2.5f;
 
+// Muted-microphone slash: 1.5 DIP wide, inset from the glyph slot so it clears
+// the microphone outline instead of running into the slot edges.
+constexpr float kMicSlashWidth = 1.5f;
+constexpr float kMicSlashInset = 2.0f;
+
+// A level this close to zero is silence, so the icon matches a muted endpoint.
+constexpr float kSilentLevel = 0.005f;
+
 const wchar_t* NetworkGlyph(core::LinkState state) {
     switch (state) {
     case core::LinkState::Ethernet:
@@ -193,23 +201,31 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
 
         const bool muted = audio_ && audio_->Muted();
         const bool micMuted = audio_ && audio_->MicMuted();
+        // The mute glyph means silence, so a real zero level uses it too.
+        const bool silent = muted || (audio_ && audio_->Level() < kSilentLevel);
         for (int i = 0; i < layout.systemIcons.count && i < kSystemGlyphCount; ++i) {
             const wchar_t* glyph = kSystemGlyphs[i];
-            if (i == kVolumeIndex && muted) glyph = th::glyph::Mute;
-            if (i == kMicIndex && micMuted) glyph = th::glyph::Mute;
+            if (i == kVolumeIndex && silent) glyph = th::glyph::Mute;
             if (i == kNetworkIndex && network_) glyph = NetworkGlyph(network_->State());
 
-            // The microphone is the only glyph whose own colour carries state.
+            // Volume and microphone carry their state in colour; the rest stay neutral.
             ID2D1Brush* brush = text.Get();
-            if (i == kMicIndex) brush = micMuted ? danger.Get() : dim.Get();
+            if (i == kVolumeIndex) brush = silent ? danger.Get() : dim.Get();
+            else if (i == kMicIndex) brush = micMuted ? danger.Get() : text.Get();
 
-            ui::DrawGlyph(context, glyph, icons_.Get(), brush, layout.systemIcons.At(i));
+            const D2D1_RECT_F slot = layout.systemIcons.At(i);
+            ui::DrawGlyph(context, glyph, icons_.Get(), brush, slot);
+
+            // A muted microphone keeps its own glyph and gets a slash, so it never
+            // reads as "sound off".
+            if (i == kMicIndex && micMuted) {
+                ui::DrawSlash(context, danger.Get(), slot, kMicSlashWidth, kMicSlashInset);
+            }
 
             // Linked but no internet: same glyph plus a problem marker, so the
             // state stays readable at a glance.
             if (i == kNetworkIndex && network_ &&
                 network_->State() == core::LinkState::NoInternet) {
-                const D2D1_RECT_F slot = layout.systemIcons.At(i);
                 ui::DrawDot(context, danger.Get(),
                             D2D1::Point2F(slot.right - kStateDotRadius, slot.top + kStateDotRadius),
                             kStateDotRadius);

@@ -17,4 +17,9 @@ void DrawGlyph(ID2D1DeviceContext* context, const wchar_t* text, IDWriteTextForm
 
 void DrawDot(ID2D1DeviceContext* context, ID2D1Brush* brush, D2D1_POINT_2F center, float radius);
 
+// Draws a diagonal slash from the bottom-left to the top-right of `rect`, inset by
+// `inset` on every side so it stays clear of whatever the rect contains.
+void DrawSlash(ID2D1DeviceContext* context, ID2D1Brush* brush, const D2D1_RECT_F& rect,
+               float width, float inset);
+
 } // namespace bruma::ui

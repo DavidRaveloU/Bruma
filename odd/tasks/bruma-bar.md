@@ -75,6 +75,9 @@ S27. Red **nueva**: al hacer click en una red sin perfil se abre un formulario e
 S28. **Los paneles se abren con click, no con hover.** Un panel abierto se activa y queda abierto hasta que se hace click fuera o se presiona Escape; click en el icono de un panel abierto lo cierra. El icono de volumen ya **no** silencia: el mute se mueve adentro del panel, junto al slider. Se elimina toda la maquinaria de hover: sin temporizadores de apertura, sin rectángulo puente, sin tolerancia de viaje del puntero.
 S29. **La validación de la contraseña ocurre en el formulario.** Si falla, el usuario **se queda ahí** con el texto que escribió, el motivo visible adentro del formulario, y el contenido seleccionado para reemplazarlo. Solo se vuelve a la lista cuando la conexión se logra. Nunca se le hace buscar la red otra vez.
 S30. **Una conexión fallida nunca puede reportarse como conectada.** El estado `Connected` solo se acepta si la notificación corresponde al SSID del intento en curso y el sondeo posterior confirma la interfaz conectada; tras borrar un perfil creado por el formulario, cualquier `connection_complete` tardío de ese SSID se ignora.
+S31. **El micrófono silenciado se dibuja como micrófono**: mismo glifo en rojo con una diagonal encima. Nunca el glifo de altavoz, que significa otra cosa.
+S32. **El glifo de altavoz con cruz representa volumen cero o silencio real**: se usa cuando el endpoint está muteado o cuando el nivel maestro es 0.
+S33. **Bluetooth, panel completo y profesional.** Alcance de la v1, explícito: encendido/apagado del radio; lista de dispositivos **emparejados** con su estado real de conexión; emparejar un dispositivo nuevo con progreso y errores visibles; quitar un emparejamiento. Fuera de la v1 y delegado explícitamente a la página de Windows: perfiles de servicio avanzados, códecs, y emparejamiento que requiera interacción del dispositivo. Nada de listas falsas ni botones inertes.
 
 ## Tasks
 
