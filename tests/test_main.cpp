@@ -26,12 +26,18 @@ void ReportNear(const char* expression, const char* file, int line, double actua
 
 } // namespace testing
 
+void RunBluetoothDeviceTests();
+void RunBluetoothPanelLayoutTests();
+void RunBluetoothPanelTests();
 void RunLayoutTests();
 void RunLinkStateTests();
 void RunWifiOrderTests();
 void RunWifiConnectionTests();
 
 int main() {
+    RunBluetoothDeviceTests();
+    RunBluetoothPanelTests();
+    RunBluetoothPanelLayoutTests();
     RunLayoutTests();
     RunLinkStateTests();
     RunWifiOrderTests();

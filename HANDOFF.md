@@ -45,7 +45,7 @@ core <- platform <- gfx <- ui <- shell <- app
 | `bruma_platform` | Win32/COM: `appbar`, `display`, `audio`, `network`, `focus` |
 | `bruma_gfx` | `device` (D3D11+D2D+DComp), `surface` (DComp surface per HWND) |
 | `bruma_ui` | `theme` tokens, `layout` (pure geometry), `primitives` |
-| `bruma_shell` | `bar`, `volume_popover`, `network_panel` |
+| `bruma_shell` | `bar`, `volume_popover`, `network_panel`, `bluetooth_panel` |
 | `app` | `main.cpp`: bootstrap, message loop, timers, wiring |
 
 Rules that matter:
@@ -72,7 +72,31 @@ Rules that matter:
 - Right-click on a saved network → Connect / Properties / Forget.
 - Ethernet wins the network glyph over Wi-Fi.
 - Microphone icon, click toggles capture mute.
-- `13.094 checks, 0 failures`.
+- Bluetooth (S33) **phase 1 and 2 — panel**: click on the Bluetooth slot opens a 300x260 DIP
+  flyout under the icon with the adapter switch in the header, the paired devices (name plus
+  the real `Connected`/`Paired` state, accent dot on the connected one), an empty-state line
+  per situation ("No Bluetooth adapter" / "Bluetooth is off" / "No paired devices"), and a
+  "Pair new device" footer button. The footer opens the scan view: nearby unpaired devices
+  from Windows, "Searching for devices…" while it scans, click a row to pair (spinner on the
+  title, list inert, Cancel the only live control), the translated failure reason under the
+  title on error, and Cancel back to the list. A right click on a paired row opens a
+  one-item menu, "Remove device", which unpairs on a worker thread and reports refusal in a
+  line above the rows. The switch drives `Windows.Devices.Radios`; with the radio off the
+  list is not shown and Pair is inert. Verified on screen: panel renders, scan view opens,
+  radio off/on with the notice and the disabled button, Escape closes, an outside click
+  closes, reopening resets to the paired list.
+  Rules live in `core::PairingSession` and `core::NoticeFor` (tests), geometry in
+  `ui::ComputeBluetoothPanelLayout` (tests), Windows in `platform::Bluetooth`
+  (`StartScan`/`Pair`/`Unpair`, scan and pair on worker threads — see ADR 0006 and 0007).
+- Bluetooth LE devices are part of the list (ADR 0007). Verified against hardware: an Xbox
+  Wireless Controller paired over BLE shows as `Xbox Wireless Controller / Connected` with the
+  accent dot and `1 device` in the header, and the scan view does not offer it as "Ready to
+  pair". Windows files a device under the radio it speaks, so every enumeration asks twice
+  (classic + LE); the connection state comes from `BluetoothLEDevice::ConnectionStatus`, and
+  `paired` is `IsPaired || connected` because Windows reports `IsPaired == false` for the
+  controller while it is connected (`core::IsPairedState`).
+- `17.613 checks, 0 failures` — the Bluetooth panel model and layout suites add 4.440 checks,
+  the LE / dual-radio rules add 23, and the previous 13.137 still pass.
 
 ### Known broken / unfinished
 1. **The connection attempt never fails.** Notifications log `msm code=8 → ignored` forever, so
@@ -95,6 +119,18 @@ Rules that matter:
 8. Mic glyph unmuted uses `TextDim` while neighbours use `Text` — visual inconsistency, one line.
 9. `odd/tasks/bruma-bar.md` S11 still documents media 700 / date 820 / 4→3→2; the code uses
    740 / 860 / 5→4→3→2. Update the spec.
+10. **Bluetooth pairing and removal are still unexercised against hardware**: the machine now has
+    a real device, an Xbox Wireless Controller on BLE, and the list shows it as
+    `Xbox Wireless Controller / Connected` (`bluetooth: adapter on, 1 paired device(s)`). What
+    remains unobserved is a *successful pair* and a *removal*: unpairing the controller would
+    leave the user without it, so nobody has clicked "Remove device" on real hardware. The empty,
+    off, scanning and failed-to-start paths were verified on screen. First task on a spare device:
+    pair a headset and remove it, and check the log for `bluetooth: pairing succeeded` /
+    `bluetooth: pairing failed`.
+11. **"Remove device" on an LE device is unverified and may be refused.** Windows reports
+    `Pairing.IsPaired() == false` for the Xbox controller even while connected, so
+    `UnpairAsync` on it probably answers `NotPaired`, which the panel currently renders as
+    `Pairing failed; try again` — the wrong sentence for a removal. Do not assume it works.
 
 ### Not committed
 Everything after commit `b3fefbb` is **uncommitted on purpose**: the click redesign, spinner,
@@ -119,6 +155,9 @@ These each cost hours. They are the reason several decisions look odd.
 | Wrong Wi-Fi state (globe while online) | `NLM` connectivity flags say whether traffic flows, not whether the link is wired or wireless | use `GetAdaptersAddresses` (`IfType`) for the medium, NLM only for internet |
 | `WlanSetInterface(radio_state)` fails with `87` | not a settable opcode on this build (verified with 1 and with all 3 PHYs) | use `Windows.Devices.Radios` (C++/WinRT, `windowsapp.lib`) |
 | `WlanUIEditProfile` shows "requires a newer version of Windows" | wrong `dwClientVersion` | pass `1`, not `2` |
+| Bluetooth panel says `0 paired device(s)` with an Xbox controller connected | the classic selector (`Aep.ProtocolId {E0CBF06C-…}`) never returns LE devices; the pad pairs as `BluetoothLE#…` | enumerate **both** selectors and read the link with `BluetoothLEDevice::ConnectionStatus` |
+| That controller then shows as unpaired | Windows answers `Pairing.IsPaired() == false` for it while it is connected | `paired = IsPaired \|\| connected` (`core::IsPairedState`, tests) |
+| Opening the Bluetooth scan freezes the bar for a minute | a nearby enumeration *is* a Bluetooth inquiry: 30.013 ms classic + 30.015 ms LE, measured, on the UI thread | run the inquiry on a worker thread; `Poll()` folds the result in (ADR 0007) |
 
 ## 6. Interaction model (settled, do not change silently)
 
@@ -138,6 +177,10 @@ Read `docs/adr/`:
 - `0003-motion-strategy.md` — seams now, springs later; state repaints, movement uses transforms
 - `0004-radio-via-winrt.md` — the measured radio API comparison
 - `0005-click-panels.md` — click instead of hover, and why hover fought focus
+- `0006-bluetooth-pairing.md` - why pairing runs on a worker thread, and the panel's split
+  between `core::PairingSession`, `ui::ComputeBluetoothPanelLayout` and `platform::Bluetooth`
+- `0007-bluetooth-le-and-inquiry-worker.md` - why the list and the scan ask two selectors, why a
+  connected device counts as paired, and why the inquiry moved off the UI thread
 
 `odd/tasks/bruma-bar.md` holds: the definition of "bar finished" (a checklist), the numbered
 specs `S#`, the task table `T#` with state and evidence, and the log `L#` with the user's own
@@ -160,8 +203,10 @@ words. Append changes there; never rewrite history in it.
 1. Fix the `Authenticating` loop so failures surface (read the notification log first).
 2. Commit the pending work as coherent units once the above is verified.
 3. Workspaces in the left cluster (WacOS `mesas.cpp` as reference), then the Dynamic Island.
-4. Bluetooth panel, then the system tray (hardest).
-5. Update `S11` and the mic glyph colour.
+4. Exercise Bluetooth pair and removal on a spare device (see Known #10, #11); the paired list and
+   the scan are now verified against the controller.
+5. System tray (hardest).
+6. Update `S11` and the mic glyph colour.
 
 ## 10. Handy facts
 

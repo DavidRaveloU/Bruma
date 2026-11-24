@@ -1,0 +1,106 @@
+#pragma once
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/bluetooth_device.h"
+#include "core/bluetooth_panel.h"
+
+namespace bruma::platform {
+
+// A pairing or un-pairing attempt. One runs at a time, on a worker thread,
+// because Windows takes seconds to answer and the bar must keep painting.
+enum class DeviceOperation { None, Pairing, Unpairing };
+enum class OperationState { Idle, Running, Succeeded, Failed };
+
+struct DeviceOperationStatus {
+    DeviceOperation operation = DeviceOperation::None;
+    OperationState state = OperationState::Idle;
+    core::PairFailure failure = core::PairFailure::None;
+    std::wstring id;
+};
+
+// Bluetooth adapter power and the paired-device list. The radio comes from
+// Windows.Devices.Radios, the list from a DeviceWatcher over
+// Windows.Devices.Enumeration, both through C++/WinRT.
+//
+// Windows files a device under the radio it speaks and no selector crosses the
+// line, so every enumeration here asks twice: classic (BR/EDR) devices are
+// BluetoothDevice, Bluetooth LE ones are BluetoothLEDevice. An Xbox controller is
+// LE, and a panel that only asks the classic question does not see it at all.
+//
+// Init needs the UI thread's apartment-threaded COM, like Radio: the app calls
+// CoInitializeEx in wWinMain, so this never initialises an apartment itself.
+// The watcher reports on an SDK-owned thread; its callbacks only queue ids, and
+// Poll() turns them into a list on the UI thread.
+//
+// Every failure is logged and leaves the model empty instead of throwing: a
+// machine without a Bluetooth radio is a normal state, not an error.
+class Bluetooth {
+public:
+    Bluetooth();
+    ~Bluetooth();
+    Bluetooth(const Bluetooth&) = delete;
+    Bluetooth& operator=(const Bluetooth&) = delete;
+
+    // Called once, after the network. False when neither a radio nor the device
+    // watcher could be obtained; the object stays usable and reports no devices.
+    bool Init();
+
+    // Stops the watcher and releases every handle; call it before CoUninitialize.
+    void Shutdown();
+
+    // Drains what the watcher reported and re-reads the paired list when
+    // something arrived. True when the adapter state or the list changed.
+    bool Poll();
+
+    // UI thread only: the watcher thread never writes either of these.
+    core::BluetoothAdapterState Adapter() const { return adapter_; }
+    const std::vector<core::BluetoothDeviceInfo>& Devices() const { return devices_; }
+
+    // Asks Windows for a new adapter state. False when there is no radio or
+    // Windows refuses the change (policy, or the user's own radio switch).
+    bool SetAdapterOn(bool on);
+
+    // Nearby devices that are not paired, as Windows can see them right now.
+    // A scan is a Bluetooth inquiry and Windows takes about thirty seconds to
+    // answer one, so it runs on a worker thread and the bar keeps painting:
+    // StartScan begins one, Scanning() says whether one is in flight, and
+    // Discovered() is what the last finished scan found. Poll() reports when a
+    // result lands. Only meaningful with the adapter on.
+    bool StartScan();
+    bool Scanning() const;
+    const std::vector<core::BluetoothDeviceInfo>& Discovered() const { return discovered_; }
+
+    // Starts one attempt. False when the id is empty, another attempt runs, or
+    // the adapter is off. The result arrives through Operation(); Poll() is what
+    // folds it into the device list.
+    bool Pair(const std::wstring& id);
+    bool Unpair(const std::wstring& id);
+
+    // Snapshot of the last attempt: the UI thread reads it every tick.
+    DeviceOperationStatus Operation() const;
+
+    // The panel acknowledges a finished attempt so it is not applied twice.
+    void ClearOperation();
+
+private:
+    bool StartOperation(const std::wstring& id, DeviceOperation operation);
+    void ResolveRadio();
+    core::BluetoothAdapterState CurrentState();
+    bool RefreshDevices();
+    void StartWatcher();
+    void StopWatcher();
+
+    // Runs on the watcher's thread: appends one id and marks the list dirty.
+    void NoteChange(const wchar_t* id);
+
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+
+    core::BluetoothAdapterState adapter_ = core::BluetoothAdapterState::Unavailable;
+    std::vector<core::BluetoothDeviceInfo> devices_;
+    std::vector<core::BluetoothDeviceInfo> discovered_;
+};
+
+} // namespace bruma::platform

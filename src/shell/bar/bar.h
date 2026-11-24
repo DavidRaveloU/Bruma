@@ -13,9 +13,9 @@ namespace bruma::shell {
 // the pointer state; all geometry comes from ui::ComputeBarLayout.
 class Bar {
 public:
-    // What a click on the system pill lands on. The two panel slots toggle their
-    // panel; Mic has no panel and toggles capture mute instead.
-    enum class Slot { None, Volume, Network, Mic };
+    // What a click on the system pill lands on. The three panel slots toggle
+    // their panel; Mic has no panel and toggles capture mute instead.
+    enum class Slot { None, Volume, Network, Mic, Bluetooth };
 
     bool Init(gfx::Device& device, platform::Audio& audio, platform::Network& network);
     bool Paint(gfx::Device& device, gfx::Surface& surface);
@@ -40,6 +40,9 @@ public:
 
     // The network slot, for the Wi-Fi list panel.
     D2D1_RECT_F NetworkHitRectDip() const;
+
+    // The Bluetooth slot, for the Bluetooth panel.
+    D2D1_RECT_F BluetoothHitRectDip() const;
 
 private:
     ui::BarLayout Layout() const;

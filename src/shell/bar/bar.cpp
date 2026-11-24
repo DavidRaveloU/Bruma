@@ -19,6 +19,7 @@ constexpr int kSystemGlyphCount = 5;
 constexpr int kVolumeIndex = 0;
 constexpr int kNetworkIndex = 1;
 constexpr int kMicIndex = 2;
+constexpr int kBluetoothIndex = 3;
 constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
 constexpr float kStateDotRadius = 2.5f;
@@ -111,6 +112,8 @@ Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
         return Slot::Network;
     case kMicIndex:
         return Slot::Mic;
+    case kBluetoothIndex:
+        return Slot::Bluetooth;
     default:
         return Slot::None;
     }
@@ -133,6 +136,14 @@ D2D1_RECT_F Bar::NetworkHitRectDip() const {
     const ui::BarLayout layout = Layout();
     if (layout.systemIcons.count <= kNetworkIndex) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
     return layout.systemIcons.HitAt(kNetworkIndex, kHitSize);
+}
+
+D2D1_RECT_F Bar::BluetoothHitRectDip() const {
+    const ui::BarLayout layout = Layout();
+    if (layout.systemIcons.count <= kBluetoothIndex) {
+        return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    return layout.systemIcons.HitAt(kBluetoothIndex, kHitSize);
 }
 
 bool Bar::Tick() {

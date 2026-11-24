@@ -13,8 +13,11 @@ include(cmake/BrumaWarnings.cmake)
 # boundary honest without conventions.
 
 add_library(bruma_core STATIC
+    src/core/bluetooth_device.cpp
+    src/core/bluetooth_panel.cpp
     src/core/link_state.cpp
     src/core/log.cpp
+    src/core/ordinal.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
     src/core/wifi_network.cpp
@@ -23,6 +26,7 @@ add_library(bruma_core STATIC
 add_library(bruma_platform STATIC
     src/platform/appbar.cpp
     src/platform/audio.cpp
+    src/platform/bluetooth.cpp
     src/platform/display.cpp
     src/platform/focus.cpp
     src/platform/network.cpp
@@ -35,12 +39,14 @@ add_library(bruma_gfx STATIC
 )
 
 add_library(bruma_ui STATIC
+    src/ui/bluetooth_panel_layout.cpp
     src/ui/layout.cpp
     src/ui/primitives.cpp
 )
 
 add_library(bruma_shell STATIC
     src/shell/bar/bar.cpp
+    src/shell/bluetooth_panel.cpp
     src/shell/network_panel.cpp
     src/shell/volume_popover.cpp
 )
@@ -68,6 +74,9 @@ target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_u
 enable_testing()
 add_executable(bruma_tests
     tests/test_main.cpp
+    tests/bluetooth_device_tests.cpp
+    tests/bluetooth_panel_layout_tests.cpp
+    tests/bluetooth_panel_tests.cpp
     tests/layout_tests.cpp
     tests/link_state_tests.cpp
     tests/wifi_connection_tests.cpp

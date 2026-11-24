@@ -5,10 +5,12 @@
 #include "gfx/device.h"
 #include "platform/appbar.h"
 #include "platform/audio.h"
+#include "platform/bluetooth.h"
 #include "platform/display.h"
 #include "platform/network.h"
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
+#include "shell/bluetooth_panel.h"
 #include "shell/network_panel.h"
 #include "shell/volume_popover.h"
 #include "ui/theme.h"
@@ -20,8 +22,10 @@ bruma::gfx::Surface gSurface;
 bruma::shell::Bar gBar;
 bruma::shell::VolumePopover gVolumePopover;
 bruma::shell::NetworkPanel gNetworkPanel;
+bruma::shell::BluetoothPanel gBluetoothPanel;
 bruma::platform::Audio gAudio;
 bruma::platform::Network gNetwork;
+bruma::platform::Bluetooth gBluetooth;
 bruma::platform::Radio gRadio;
 
 constexpr wchar_t kClassName[] = L"BrumaBar";
@@ -83,13 +87,26 @@ RECT NetworkIconRectPx(HWND hwnd, UINT dpi) {
                 bar.top + px(icon.bottom)};
 }
 
+// Same again for Bluetooth, two icons past the network one.
+RECT BluetoothIconRectPx(HWND hwnd, UINT dpi) {
+    RECT bar{};
+    GetWindowRect(hwnd, &bar);
+    const D2D1_RECT_F icon = gBar.BluetoothHitRectDip();
+    const auto px = [dpi](float dip) {
+        return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
+    };
+    return RECT{bar.left + px(icon.left), bar.top + px(icon.top), bar.left + px(icon.right),
+                bar.top + px(icon.bottom)};
+}
+
 void ShowVolumePopover(HWND hwnd) {
     UINT dpi = GetDpiForWindow(hwnd);
     if (dpi == 0) dpi = 96;
     RECT bar{};
     GetWindowRect(hwnd, &bar);
-    // One floating panel at a time: the two slots are neighbours.
+    // One floating panel at a time: the slots are neighbours.
     gNetworkPanel.Hide();
+    gBluetoothPanel.Hide();
     gVolumePopover.Show(static_cast<float>(dpi), VolumeIconRectPx(hwnd, dpi), bar);
 }
 
@@ -99,7 +116,18 @@ void ShowNetworkPopover(HWND hwnd) {
     RECT bar{};
     GetWindowRect(hwnd, &bar);
     gVolumePopover.Hide();
+    gBluetoothPanel.Hide();
     gNetworkPanel.Show(static_cast<float>(dpi), NetworkIconRectPx(hwnd, dpi), bar);
+}
+
+void ShowBluetoothPopover(HWND hwnd) {
+    UINT dpi = GetDpiForWindow(hwnd);
+    if (dpi == 0) dpi = 96;
+    RECT bar{};
+    GetWindowRect(hwnd, &bar);
+    gVolumePopover.Hide();
+    gNetworkPanel.Hide();
+    gBluetoothPanel.Show(static_cast<float>(dpi), BluetoothIconRectPx(hwnd, dpi), bar);
 }
 
 // Whether the panel owned by `slot` is on screen.
@@ -109,6 +137,8 @@ bool PanelVisible(Slot slot) {
         return ::IsWindowVisible(gVolumePopover.Handle()) != FALSE;
     case Slot::Network:
         return ::IsWindowVisible(gNetworkPanel.Handle()) != FALSE;
+    case Slot::Bluetooth:
+        return ::IsWindowVisible(gBluetoothPanel.Handle()) != FALSE;
     case Slot::Mic:
     case Slot::None:
         break;
@@ -120,6 +150,7 @@ bool PanelVisible(Slot slot) {
 Slot OpenPanel() {
     if (PanelVisible(Slot::Volume)) return Slot::Volume;
     if (PanelVisible(Slot::Network)) return Slot::Network;
+    if (PanelVisible(Slot::Bluetooth)) return Slot::Bluetooth;
     return Slot::None;
 }
 
@@ -187,9 +218,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case WM_TIMER: {
         bool dirty = gBar.Tick();
         if (gBar.RefreshSystemState()) dirty = true;
+        // The Bluetooth model stays live whether or not its panel is open. The
+        // panel is a window of its own, so a change repaints it and never the
+        // bar: nothing in the bar renders Bluetooth yet.
+        if (gBluetooth.Poll()) gBluetoothPanel.Refresh();
         if (dirty) Paint(hwnd);
         gVolumePopover.Tick();
         gNetworkPanel.Tick();
+        gBluetoothPanel.Tick();
         // The radio can also be switched from Windows itself; the panel is
         // repainted only when the cached state actually moved.
         if (gRadio.Poll()) gNetworkPanel.Refresh();
@@ -264,6 +300,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             // bar repaints only when the endpoint accepted the change.
             if (gAudio.ToggleMic()) Paint(hwnd);
             break;
+        case Slot::Bluetooth:
+            if (closing) {
+                gBluetoothPanel.Hide();
+            } else {
+                ShowBluetoothPopover(hwnd);
+            }
+            break;
         case Slot::None:
             break;
         }
@@ -280,6 +323,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         gSurface.Detach(gDevice);
         gVolumePopover.Hide();
         gNetworkPanel.Hide();
+        gBluetoothPanel.Hide();
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
         Paint(hwnd);
         return 0;
@@ -320,6 +364,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     gAudio.InitCapture();
     gNetwork.Init();
     // Needs the apartment CoInitializeEx already set up; no winrt::init_apartment.
+    gBluetooth.Init();
     gRadio.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
@@ -330,6 +375,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     if (!gNetworkPanel.Create(gDevice, instance, gNetwork, gRadio)) {
         core::Log(L"app: network panel create failed");
+    }
+    if (!gBluetoothPanel.Create(gDevice, instance, gBluetooth)) {
+        core::Log(L"app: bluetooth panel create failed");
     }
 
     WNDCLASSEXW windowClass{};
@@ -371,7 +419,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         DispatchMessageW(&message);
     }
     gNetwork.Shutdown();
-    // Release the WinRT radio before the apartment goes away.
+    // Release the watcher before the apartment goes away.
+    gBluetooth.Shutdown();
     gRadio.Shutdown();
     CoUninitialize();
     return 0;
