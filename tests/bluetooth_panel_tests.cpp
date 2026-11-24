@@ -9,13 +9,22 @@
 using bruma::core::BluetoothAdapterState;
 using bruma::core::BluetoothDeviceInfo;
 using bruma::core::BluetoothNotice;
+using bruma::core::DecideRemoval;
 using bruma::core::DeviceStateText;
+using bruma::core::IsPairedRow;
+using bruma::core::KeepOnlyPaired;
 using bruma::core::NoticeFor;
 using bruma::core::NoticeText;
 using bruma::core::PairFailure;
 using bruma::core::PairFailureText;
 using bruma::core::PairingPhase;
 using bruma::core::PairingSession;
+using bruma::core::RemovalOutcome;
+using bruma::core::RemovalSentence;
+using bruma::core::ShouldRetryPair;
+using bruma::core::UnpairTargets;
+using bruma::core::WithoutInquiry;
+using bruma::core::WithoutPaired;
 
 namespace {
 
@@ -323,6 +332,72 @@ void CancelOnThePairedListIsANoOp() {
     CHECK(!session.ScanOpen());
 }
 
+// --- PairFailure: a ceremony the panel cannot collect -----------------------
+//
+// The panel registers exactly one ceremony (confirm only). A device that wants a
+// PIN gets RequiredHandlerNotRegistered, which is not a denial and not "keep it
+// close": the sentence has to say that Windows Settings is the place to finish it,
+// or the user retries a pairing that can never work from here.
+
+void PinCeremonyIsItsOwnSentence() {
+    CHECK(!Same(PairFailureText(PairFailure::NeedsPin), L""));
+    CHECK(!Same(PairFailureText(PairFailure::NeedsPin), PairFailureText(PairFailure::Denied)));
+    CHECK(!Same(PairFailureText(PairFailure::NeedsPin), PairFailureText(PairFailure::NotReady)));
+    CHECK(
+        !Same(PairFailureText(PairFailure::NeedsPin), PairFailureText(PairFailure::ConnectionFailed)));
+    CHECK(
+        !Same(PairFailureText(PairFailure::NeedsPin), PairFailureText(PairFailure::AlreadyPaired)));
+}
+
+// --- DecideRemoval / RemovalSentence ----------------------------------------
+//
+// "Remove device" answered AlreadyUnpaired for the controller, the panel said
+// nothing because that status mapped to success, and the row stayed. Windows not
+// complaining is not evidence the device is gone: the outcome is decided from the
+// attempt *and* from what Windows still reports afterwards.
+
+void RemovalNeedsWindowsToAgreeTheDeviceIsGone() {
+    CHECK(DecideRemoval(false, false) == RemovalOutcome::Removed);
+    CHECK(DecideRemoval(false, true) == RemovalOutcome::StillPaired);
+    // A refusal is the more actionable thing to say: it is not "look again", it is
+    // "Windows said no".
+    CHECK(DecideRemoval(true, true) == RemovalOutcome::Refused);
+    CHECK(DecideRemoval(true, false) == RemovalOutcome::Refused);
+}
+
+void RemovalSentenceSpeaksAboutTheDevice() {
+    const std::wstring name = L"Xbox Wireless Controller";
+
+    // A removal that worked leaves nothing to report.
+    CHECK(RemovalSentence(RemovalOutcome::Removed, name).empty());
+
+    CHECK(RemovalSentence(RemovalOutcome::Refused, name).find(name) != std::wstring::npos);
+    CHECK(RemovalSentence(RemovalOutcome::StillPaired, name).find(name) != std::wstring::npos);
+    CHECK(RemovalSentence(RemovalOutcome::Refused, name) !=
+          RemovalSentence(RemovalOutcome::StillPaired, name));
+
+    // A row without a name still gets a sentence that reads.
+    CHECK(!RemovalSentence(RemovalOutcome::StillPaired, L"").empty());
+    CHECK(!RemovalSentence(RemovalOutcome::Refused, L"").empty());
+}
+
+// --- ShouldRetryPair --------------------------------------------------------
+//
+// Windows answers NotReadyToPair for the first attempt on a device it has only
+// just seen, and the second one works. A denial or a PIN request never improves by
+// trying again, and three attempts is where the panel stops.
+
+void PairRetriesAreBoundedToTransientFailures() {
+    CHECK(ShouldRetryPair(1, true));
+    CHECK(ShouldRetryPair(2, true));
+    CHECK(ShouldRetryPair(3, true) == false);
+    CHECK(ShouldRetryPair(4, true) == false);
+    CHECK(ShouldRetryPair(1, false) == false);
+
+    // An attempt that never ran is not a retry.
+    CHECK(ShouldRetryPair(0, true) == false);
+}
+
 } // namespace
 
 void RunBluetoothPanelTests() {
@@ -343,4 +418,8 @@ void RunBluetoothPanelTests() {
     ACompletedAttemptWithNoFailureIsSuccess();
     CancelFromFailureReturnsToTheList();
     CancelOnThePairedListIsANoOp();
+    PinCeremonyIsItsOwnSentence();
+    RemovalNeedsWindowsToAgreeTheDeviceIsGone();
+    RemovalSentenceSpeaksAboutTheDevice();
+    PairRetriesAreBoundedToTransientFailures();
 }

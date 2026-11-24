@@ -8,9 +8,14 @@
 using bruma::core::BluetoothDeviceInfo;
 using bruma::core::DeviceKeyFromId;
 using bruma::core::IsPairCandidate;
+using bruma::core::IsPairedRow;
 using bruma::core::IsPairedState;
+using bruma::core::KeepOnlyPaired;
 using bruma::core::NormalizeDevices;
 using bruma::core::SameDevices;
+using bruma::core::UnpairTargets;
+using bruma::core::WithoutInquiry;
+using bruma::core::WithoutPaired;
 
 namespace {
 
@@ -29,6 +34,17 @@ std::vector<std::wstring> Ids(const std::vector<BluetoothDeviceInfo>& devices) {
     order.reserve(devices.size());
     for (const BluetoothDeviceInfo& device : devices) order.push_back(device.id);
     return order;
+}
+
+// Indexing a list the code under test built is only safe once it is right, and a
+// suite that indexes a short list crashes the whole run instead of reporting.
+// These read a missing entry as a value no expectation matches.
+std::wstring IdAt(const std::vector<std::wstring>& ids, std::size_t index) {
+    return index < ids.size() ? ids[index] : std::wstring(L"<no such id>");
+}
+
+std::wstring NameAt(const std::vector<BluetoothDeviceInfo>& devices, std::size_t index) {
+    return index < devices.size() ? devices[index].name : std::wstring(L"<no such device>");
 }
 
 // --- NormalizeDevices: order -------------------------------------------------
@@ -443,6 +459,192 @@ void ContainsDeviceRejectsOthers() {
     CHECK(bruma::core::ContainsDevice(none, L"anything") == false);
 }
 
+// --- IsPairedRow / KeepOnlyPaired -------------------------------------------
+//
+// The selector behind the paired list is not a paired filter. Its LE form is
+//
+//   (System.Devices.Aep.IsPaired:=...#True OR
+//    System.Devices.Aep.Bluetooth.IssueInquiry:=...#False)
+//
+// and the second half of that OR answers with every device Windows has cached.
+// Measured on this machine: after a removal the controller came straight back
+// from the same query, so the row survived and "Remove device" looked like it did
+// nothing. The row's own reading decides what the list shows, not the query that
+// produced it.
+
+void PairedRowFollowsTheReading() {
+    CHECK(IsPairedRow(Make(L"id-1", L"Buds", false, true)));
+    // A live link is proof of a pairing: Windows says IsPaired == false for a
+    // connected controller.
+    CHECK(IsPairedRow(Make(L"id-1", L"Pad", true, false)));
+    CHECK(IsPairedRow(Make(L"id-1", L"Pad", true, true)));
+    // Cached, unpaired, not connected: the phantom row the selector hands back.
+    CHECK(IsPairedRow(Make(L"id-1", L"Ghost", false, false)) == false);
+}
+
+void KeepOnlyPairedDropsWhatWindowsCallsUnpaired() {
+    std::vector<BluetoothDeviceInfo> devices{
+        Make(L"id-keep", L"Buds", false, true),
+        Make(L"id-drop", L"Ghost", false, false),
+        Make(L"id-link", L"Pad", true, false),
+    };
+    KeepOnlyPaired(devices);
+
+    CHECK(devices.size() == 2);
+    // The order the list already had is kept: this filters, it does not sort.
+    CHECK(IdAt(Ids(devices), 0) == L"id-keep");
+    CHECK(IdAt(Ids(devices), 1) == L"id-link");
+
+    std::vector<BluetoothDeviceInfo> all{
+        Make(L"id-a", L"A", false, false),
+        Make(L"id-b", L"B", false, false),
+    };
+    KeepOnlyPaired(all);
+    CHECK(all.empty());
+
+    std::vector<BluetoothDeviceInfo> none;
+    KeepOnlyPaired(none);
+    CHECK(none.empty());
+}
+
+// --- UnpairTargets ----------------------------------------------------------
+//
+// Removal asks every association endpoint the device has, because Windows keeps
+// the pairing on whichever one it likes. The controller on this machine answers
+// AlreadyUnpaired on its LE id while Windows still lists it as paired, and that
+// is the attempt that reported "succeeded" while removing nothing.
+
+void UnpairTargetsStartsWithTheGivenId() {
+    const std::vector<BluetoothDeviceInfo> known{
+        Make(L"Bluetooth#Bluetooth8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb", L"Pad"),
+        Make(L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb", L"Pad"),
+    };
+
+    const std::vector<std::wstring> targets = UnpairTargets(
+        L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb", known);
+
+    CHECK(targets.size() == 2);
+    // The row the user right-clicked is the first thing asked.
+    CHECK(IdAt(targets, 0) == L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb");
+    CHECK(IdAt(targets, 1) == L"Bluetooth#Bluetooth8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb");
+}
+
+void UnpairTargetsOnlyCarriesTheSameDevice() {
+    const std::vector<BluetoothDeviceInfo> known{
+        Make(L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb", L"Pad"),
+        Make(L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ff:00:11:22:33:44", L"Other pad"),
+        Make(L"id-other", L"Mouse"),
+    };
+
+    const std::vector<std::wstring> targets = UnpairTargets(
+        L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb", known);
+
+    CHECK(targets.size() == 1);
+    CHECK(IdAt(targets, 0) == L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb");
+}
+
+void UnpairTargetsWithoutAKnownListIsTheId() {
+    // A row the list lost still has to be removable.
+    const std::vector<std::wstring> only = UnpairTargets(L"id-1", {});
+    CHECK(only.size() == 1);
+    CHECK(IdAt(only, 0) == L"id-1");
+
+    // No id, nothing to ask.
+    CHECK(UnpairTargets(L"", {Make(L"id-1", L"Buds")}).empty());
+    CHECK(UnpairTargets(L"", {}).empty());
+}
+
+void UnpairTargetsHasNoDuplicates() {
+    const std::wstring id = L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb";
+    const std::vector<BluetoothDeviceInfo> known{Make(id.c_str(), L"Pad"),
+                                                 Make(id.c_str(), L"Pad")};
+
+    const std::vector<std::wstring> targets = UnpairTargets(id, known);
+    CHECK(targets.size() == 1);
+    CHECK(IdAt(targets, 0) == id);
+}
+
+// --- WithoutPaired ----------------------------------------------------------
+//
+// The scan view offers devices to pair, and the paired list is the authority on
+// what is already paired. It also changes while a scan runs: an inquiry takes half
+// a minute, and a device paired from Windows' own notification in the meantime
+// must not stay on offer.
+
+void WithoutPairedDropsTheDeviceOnBothRadios() {
+    const std::vector<BluetoothDeviceInfo> paired{
+        Make(L"Bluetooth#Bluetooth8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb", L"Pad")};
+    const std::vector<BluetoothDeviceInfo> found{
+        Make(L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ec:83:50:f3:98:eb", L"Pad", false,
+             false),
+        Make(L"BluetoothLE#BluetoothLE8c:68:8b:e0:33:b1-ff:00:11:22:33:44", L"Mouse", false,
+             false),
+    };
+
+    const std::vector<BluetoothDeviceInfo> rows = WithoutPaired(found, paired);
+    CHECK(rows.size() == 1);
+    CHECK(NameAt(rows, 0) == L"Mouse");
+
+    // Nothing paired means nothing to drop, and the order is the scan's.
+    const std::vector<BluetoothDeviceInfo> untouched = WithoutPaired(found, {});
+    CHECK(untouched.size() == 2);
+    CHECK(NameAt(untouched, 0) == L"Pad");
+
+    CHECK(WithoutPaired({}, paired).empty());
+    CHECK(WithoutPaired({}, {}).empty());
+}
+
+// --- WithoutInquiry ---------------------------------------------------------
+//
+// A nearby enumeration is a Bluetooth inquiry, and an inquiry is bounded by the
+// spec's ~30 s window: measured here at 30.013 s for the classic selector and
+// 30.015 s for LE. The OR on IssueInquiry is what asks for it. Turning it into an
+// AND on IssueInquiry:=False is the cached answer Windows already has — the device
+// the user was just notified about included — in milliseconds.
+
+const std::wstring kClassicNearby =
+    L"System.Devices.DevObjectType:=5 AND "
+    L"System.Devices.Aep.ProtocolId:=\"{E0CBF06C-CD8B-4647-BB8A-263B43F0F974}\" AND "
+    L"(System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#False OR "
+    L"System.Devices.Aep.Bluetooth.IssueInquiry:=System.StructuredQueryType.Boolean#True)";
+
+void WithoutInquiryTurnsTheOrIntoAnAnd() {
+    const std::wstring cached = WithoutInquiry(kClassicNearby);
+
+    // Nothing asks for an inquiry any more.
+    CHECK(cached.find(L"#True") == std::wstring::npos);
+    CHECK(cached.find(L"OR System.Devices.Aep.Bluetooth.IssueInquiry") == std::wstring::npos);
+    CHECK(cached.find(L"AND "
+                      L"System.Devices.Aep.Bluetooth.IssueInquiry:=System.StructuredQueryType."
+                      L"Boolean#False") != std::wstring::npos);
+
+    // Everything that makes it the nearby list is preserved.
+    CHECK(cached.find(L"System.Devices.DevObjectType:=5") != std::wstring::npos);
+    CHECK(cached.find(L"{E0CBF06C-CD8B-4647-BB8A-263B43F0F974}") != std::wstring::npos);
+    CHECK(cached.find(L"System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#False") !=
+          std::wstring::npos);
+}
+
+void WithoutInquiryIsIdempotent() {
+    const std::wstring once = WithoutInquiry(kClassicNearby);
+    CHECK(WithoutInquiry(once) == once);
+}
+
+void WithoutInquiryLeavesOtherSelectorsAlone() {
+    // The paired selector already answers from the cache; rewriting it would be a
+    // change with no reason behind it.
+    const std::wstring paired =
+        L"System.Devices.DevObjectType:=5 AND "
+        L"System.Devices.Aep.ProtocolId:=\"{BB7BB05E-5972-42B5-94FC-76EAA7084D49}\" AND "
+        L"(System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True OR "
+        L"System.Devices.Aep.Bluetooth.IssueInquiry:=System.StructuredQueryType.Boolean#False)";
+    CHECK(WithoutInquiry(paired) == paired);
+
+    const std::wstring unrelated = L"System.Devices.InterfaceClassGuid:=\"{1234}\"";
+    CHECK(WithoutInquiry(unrelated) == unrelated);
+    CHECK(WithoutInquiry(L"").empty());
+}
+
 } // namespace
 
 void RunBluetoothDeviceTests() {
@@ -478,4 +680,14 @@ void RunBluetoothDeviceTests() {
     ContainsDeviceByExactId();
     ContainsDeviceAcrossRadios();
     ContainsDeviceRejectsOthers();
+    PairedRowFollowsTheReading();
+    KeepOnlyPairedDropsWhatWindowsCallsUnpaired();
+    UnpairTargetsStartsWithTheGivenId();
+    UnpairTargetsOnlyCarriesTheSameDevice();
+    UnpairTargetsWithoutAKnownListIsTheId();
+    UnpairTargetsHasNoDuplicates();
+    WithoutPairedDropsTheDeviceOnBothRadios();
+    WithoutInquiryTurnsTheOrIntoAnAnd();
+    WithoutInquiryIsIdempotent();
+    WithoutInquiryLeavesOtherSelectorsAlone();
 }

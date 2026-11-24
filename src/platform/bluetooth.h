@@ -17,6 +17,9 @@ struct DeviceOperationStatus {
     DeviceOperation operation = DeviceOperation::None;
     OperationState state = OperationState::Idle;
     core::PairFailure failure = core::PairFailure::None;
+    // Only meaningful for Unpairing: how the removal ended once Windows was asked
+    // again whether the device is still there. `failure` is not used for it.
+    core::RemovalOutcome removal = core::RemovalOutcome::Removed;
     std::wstring id;
 };
 
@@ -63,18 +66,37 @@ public:
     bool SetAdapterOn(bool on);
 
     // Nearby devices that are not paired, as Windows can see them right now.
-    // A scan is a Bluetooth inquiry and Windows takes about thirty seconds to
-    // answer one, so it runs on a worker thread and the bar keeps painting:
-    // StartScan begins one, Scanning() says whether one is in flight, and
-    // Discovered() is what the last finished scan found. Poll() reports when a
-    // result lands. Only meaningful with the adapter on.
+    //
+    // A scan is three reads, none of them on the UI thread and all folded into one
+    // list:
+    //  - BLE advertisements, which is the fast path: measured here, a controller's
+    //    advertisement arrives ~165 ms into a scan and resolves to its device id in
+    //    39 ms, while an association-endpoint inquiry reports nothing before its
+    //    window closes thirty seconds later.
+    //  - The AEP inquiry, watched rather than waited on, for classic (BR/EDR)
+    //    devices and for LE ones that do not advertise while unpaired. It bounds
+    //    the scan at its ~30 s window.
+    //  - A cached AEP read with the inquiry turned off (core::WithoutInquiry):
+    //    cheap, and empty in practice, so it is never relied on.
+    // Results land as they arrive: StartScan begins a scan, StopScan abandons it,
+    // Scanning() says whether one is in flight, Discovered() is the newest answer,
+    // and Poll() reports when one lands. Only meaningful with the adapter on.
     bool StartScan();
+    // Abandons the scan in flight and forgets its rows: the answers stop being
+    // anyone's, and the worker closes its watchers on its next tick. What the
+    // panel does when its scan view closes, so a radio is not left searching for
+    // devices nobody is looking at.
+    void StopScan();
     bool Scanning() const;
     const std::vector<core::BluetoothDeviceInfo>& Discovered() const { return discovered_; }
 
     // Starts one attempt. False when the id is empty, another attempt runs, or
-    // the adapter is off. The result arrives through Operation(); Poll() is what
-    // folds it into the device list.
+    // the adapter is off. Pairing registers the confirm-only ceremony, which the
+    // parameterless PairAsync cannot do and which every device that asks to be
+    // confirmed needs, and retries a transient refusal (core::ShouldRetryPair).
+    // Unpairing asks every endpoint of the device (core::UnpairTargets) and then
+    // Windows, because AlreadyUnpaired is not a removal. The result arrives
+    // through Operation(); Poll() is what folds it into the device list.
     bool Pair(const std::wstring& id);
     bool Unpair(const std::wstring& id);
 

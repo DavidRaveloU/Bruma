@@ -77,6 +77,10 @@ private:
     // One scan. Replaces the session's list, so a device that walked out of range
     // leaves the panel instead of lingering from an earlier scan.
     void ScanNow();
+    // Folds the platform's newest scan answer into the session while the scan
+    // view is open. Called from Refresh() and Tick(), so a cached answer reaches
+    // the screen as soon as it lands instead of on the next scan interval.
+    void SyncScan();
     void BeginScan();
     void CancelScan();
     void ToggleAdapter();

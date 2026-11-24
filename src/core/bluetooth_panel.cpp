@@ -47,10 +47,43 @@ const wchar_t* PairFailureText(PairFailure failure) {
         return L"The device was paired in the meantime";
     case PairFailure::ConnectionFailed:
         return L"Pairing failed; try again";
+    case PairFailure::NeedsPin:
+        return L"This device asks for a PIN; pair it in Windows Settings";
     case PairFailure::None:
         break;
     }
     return L"";
+}
+
+RemovalOutcome DecideRemoval(bool refused, bool stillPaired) {
+    // A refusal is the most actionable thing Windows said: retrying, or looking
+    // again, is not the advice that helps. Without one, the list is the evidence:
+    // a row that came back is a device that is still paired, whatever status the
+    // attempt reported (AlreadyUnpaired is what made this necessary).
+    if (refused) return RemovalOutcome::Refused;
+    return stillPaired ? RemovalOutcome::StillPaired : RemovalOutcome::Removed;
+}
+
+std::wstring RemovalSentence(RemovalOutcome outcome, const std::wstring& name) {
+    // A row can arrive without a name; a sentence with a hole in it reads worse
+    // than one that says "the device".
+    const std::wstring subject = name.empty() ? std::wstring(L"the device") : name;
+
+    switch (outcome) {
+    case RemovalOutcome::Refused:
+        return L"Windows did not allow removing " + subject;
+    case RemovalOutcome::StillPaired:
+        return subject + L" is still paired in Windows";
+    case RemovalOutcome::Removed:
+        break;
+    }
+    return L"";
+}
+
+bool ShouldRetryPair(unsigned attemptsMade, bool transientFailure) {
+    // A transient refusal is often the first attempt on a device Windows has only
+    // just seen; a denial or a PIN request never improves by trying again.
+    return transientFailure && attemptsMade >= 1 && attemptsMade < kPairAttempts;
 }
 
 void PairingSession::BeginScan() {

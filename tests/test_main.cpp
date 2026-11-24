@@ -12,6 +12,9 @@ void Report(const char* expression, const char* file, int line, bool ok) {
     if (ok) return;
     ++g_failures;
     std::printf("FAIL %s:%d  %s\n", file, line, expression);
+    // A failing suite is usually re-run by a human or an agent; a crash later in
+    // the run must not swallow the failures already found.
+    std::fflush(stdout);
 }
 
 void ReportNear(const char* expression, const char* file, int line, double actual,
@@ -22,6 +25,7 @@ void ReportNear(const char* expression, const char* file, int line, double actua
     ++g_failures;
     std::printf("FAIL %s:%d  %s -> actual %.4f, expected %.4f (tol %.4f)\n", file, line,
                 expression, actual, expected, tolerance);
+    std::fflush(stdout);
 }
 
 } // namespace testing

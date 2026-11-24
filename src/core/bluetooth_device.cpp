@@ -156,4 +156,79 @@ bool SameDevices(const std::vector<BluetoothDeviceInfo>& left,
     return true;
 }
 
+bool IsPairedRow(const BluetoothDeviceInfo& device) {
+    // The row's own reading, which already folds in the live link
+    // (core::IsPairedState): Windows calls a connected controller unpaired, and
+    // hiding a device in the user's hands would be worse than showing a pairing
+    // Windows is unsure about.
+    return device.paired || device.connected;
+}
+
+void KeepOnlyPaired(std::vector<BluetoothDeviceInfo>& devices) {
+    // The paired selector answers with every cached device, so the list it built
+    // holds rows Windows does not call paired. Dropping them is what makes a
+    // removed device leave the panel instead of coming straight back.
+    devices.erase(std::remove_if(devices.begin(), devices.end(),
+                                 [](const BluetoothDeviceInfo& device) {
+                                     return !IsPairedRow(device);
+                                 }),
+                  devices.end());
+}
+
+std::vector<std::wstring> UnpairTargets(const std::wstring& id,
+                                        const std::vector<BluetoothDeviceInfo>& known) {
+    std::vector<std::wstring> targets;
+    if (id.empty()) return targets;
+
+    // The row the user acted on is asked first: when it is the endpoint that
+    // holds the pairing, one call is enough.
+    const std::wstring key = DeviceKeyFromId(id);
+    targets.push_back(id);
+
+    // Then every other endpoint of the same physical device. Windows keeps the
+    // pairing on whichever endpoint it likes and answers AlreadyUnpaired for the
+    // rest, so asking one id is how a removal reports success and removes nothing.
+    for (const BluetoothDeviceInfo& device : known) {
+        if (device.id.empty()) continue;
+        if (DeviceKeyFromId(device.id) != key) continue;
+        const bool seen = std::find(targets.begin(), targets.end(), device.id) != targets.end();
+        if (!seen) targets.push_back(device.id);
+    }
+    return targets;
+}
+
+std::vector<BluetoothDeviceInfo> WithoutPaired(std::vector<BluetoothDeviceInfo> discovered,
+                                               const std::vector<BluetoothDeviceInfo>& paired) {
+    std::vector<BluetoothDeviceInfo> candidates;
+    candidates.reserve(discovered.size());
+
+    for (BluetoothDeviceInfo& device : discovered) {
+        // By identity, not by id string: the paired list may carry the classic id
+        // of a device the scan found over LE.
+        if (ContainsDevice(paired, device.id)) continue;
+        candidates.push_back(std::move(device));
+    }
+    return candidates;
+}
+
+std::wstring WithoutInquiry(const std::wstring& selector) {
+    // GetDeviceSelectorFromPairingState(false) asks for paired devices *or* an
+    // inquiry, and the inquiry half is what makes the query take half a minute.
+    // Turning that clause into an AND on IssueInquiry:=False asks Windows for the
+    // answer it already has. Only that exact clause is rewritten; any other
+    // selector is returned untouched, because a rewrite without a reason is a bug
+    // waiting to happen.
+    constexpr std::wstring_view kInquiryOr =
+        L"OR System.Devices.Aep.Bluetooth.IssueInquiry:=System.StructuredQueryType.Boolean#True";
+    constexpr std::wstring_view kInquiryAnd =
+        L"AND System.Devices.Aep.Bluetooth.IssueInquiry:=System.StructuredQueryType.Boolean#False";
+
+    const std::size_t at = selector.find(kInquiryOr);
+    if (at == std::wstring::npos) return selector;
+
+    std::wstring cached = selector;
+    cached.replace(at, kInquiryOr.size(), kInquiryAnd);
+    return cached;
+}
+
 } // namespace bruma::core

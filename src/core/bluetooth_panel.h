@@ -41,9 +41,36 @@ enum class PairFailure {
     NotReady,
     AlreadyPaired,
     ConnectionFailed,
+    // The device asks for a PIN or a code the panel has no way to collect. It is
+    // not a denial and not a "try again": Windows Settings is the only place that
+    // can finish it, and the sentence says so.
+    NeedsPin,
 };
 
 const wchar_t* PairFailureText(PairFailure failure);
+
+// How one removal ended. Windows' own status is not enough: it answers
+// AlreadyUnpaired for a device it still lists as paired, and reporting that as a
+// success is what made "Remove device" look broken. The outcome is decided from
+// what the attempts said *and* from what Windows still reports afterwards.
+enum class RemovalOutcome {
+    Removed,
+    Refused,
+    StillPaired,
+};
+
+RemovalOutcome DecideRemoval(bool refused, bool stillPaired);
+
+// The list's one status line for a removal. Empty when the device is gone.
+std::wstring RemovalSentence(RemovalOutcome outcome, const std::wstring& name);
+
+// Pairing is retried this many times: Windows answers NotReadyToPair for the
+// first attempt on a device it has only just seen, and the second one works.
+constexpr unsigned kPairAttempts = 3;
+
+// True when the attempt that just failed is worth another one: transient
+// refusals only, and never past kPairAttempts.
+bool ShouldRetryPair(unsigned attemptsMade, bool transientFailure);
 
 // The scan view's whole state: which nearby devices Windows has reported, which
 // one is being paired, and why the last attempt failed. Pure data and

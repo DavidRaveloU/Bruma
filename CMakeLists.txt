@@ -86,3 +86,12 @@ target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_warnings)
 add_test(NAME layout COMMAND bruma_tests)
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Bruma)
+
+# A developer tool, not part of the shell: it drives platform::Bluetooth exactly as
+# the bar does and prints timings, so a scan, a pairing and a removal can be
+# measured without a mouse and without the GPU stack. No window, no D2D.
+add_executable(bt_probe tools/bt_probe.cpp)
+target_compile_definitions(bt_probe PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_include_directories(bt_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(bt_probe PRIVATE bruma_platform bruma_core bruma_warnings)
+

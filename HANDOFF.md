@@ -22,6 +22,7 @@ cd C:\Users\David\Projects\Shell\Bruma
 cmake --preset windows-x64
 cmake --build --preset windows-x64
 .\build\windows-x64\Release\bruma_tests.exe     # must print "0 failures"
+.\build\windows-x64\Release\bt_probe.exe        # Bluetooth paths without a mouse
 ```
 
 Toolchain on this machine: Visual Studio 18 (2026), Windows SDK 10.0.26100, CMake with the
@@ -88,15 +89,33 @@ Rules that matter:
   Rules live in `core::PairingSession` and `core::NoticeFor` (tests), geometry in
   `ui::ComputeBluetoothPanelLayout` (tests), Windows in `platform::Bluetooth`
   (`StartScan`/`Pair`/`Unpair`, scan and pair on worker threads — see ADR 0006 and 0007).
-- Bluetooth LE devices are part of the list (ADR 0007). Verified against hardware: an Xbox
+- Bluetooth **pair, remove and scan on real hardware — verified 2026-11-24** (ADR 0008). An Xbox
+  Wireless Controller, unpaired, in pairing mode:
+  - *Scan*: the first row is on screen **326 ms** after the scan starts. It used to be 30 210 ms.
+    The fast path is a `BluetoothLEAdvertisementWatcher` resolved through
+    `BluetoothLEDevice::FromBluetoothAddressAsync` (39 ms, same AEP id); the AEP inquiry still
+    runs beside it for classic devices and still bounds the scan at its ~30 s window. The cached
+    AEP read (`IssueInquiry:=False`) measured 0 devices even seconds after an inquiry had found the
+    controller, so it is a cheap extra, not the fix.
+  - *Pair*: `bluetooth: pairing attempt 1 -> status 0 (paired), confirmed=yes` in 1 439 ms. It
+    failed before because the parameterless `PairAsync()` registers no ceremony and every device
+    that asks to be confirmed answers `RequiredHandlerNotRegistered`. The panel now registers
+    confirm-only, and a PIN-requiring device says so instead of "pairing failed".
+  - *Remove*: `unpaired (0)`, `still paired: no`, one row before, zero after, 259 ms. It "did
+    nothing" before for two reasons: `AlreadyUnpaired` was mapped to success, and the paired
+    selector also returns every cached device, so the row came straight back.
+  - `tools/bt_probe.exe` reproduces all three without a mouse: `bt_probe`, `bt_probe stop`,
+    `bt_probe pair <id>`, `bt_probe unpair <id>`.
+- Bluetooth LE devices are part of the list (ADR 0007, ADR 0008). Verified against hardware: an Xbox
   Wireless Controller paired over BLE shows as `Xbox Wireless Controller / Connected` with the
   accent dot and `1 device` in the header, and the scan view does not offer it as "Ready to
   pair". Windows files a device under the radio it speaks, so every enumeration asks twice
   (classic + LE); the connection state comes from `BluetoothLEDevice::ConnectionStatus`, and
   `paired` is `IsPaired || connected` because Windows reports `IsPaired == false` for the
   controller while it is connected (`core::IsPairedState`).
-- `17.613 checks, 0 failures` — the Bluetooth panel model and layout suites add 4.440 checks,
-  the LE / dual-radio rules add 23, and the previous 13.137 still pass.
+- `17.670 checks, 0 failures` — the Bluetooth panel model and layout suites add 4.440 checks,
+  the LE / dual-radio rules add 23, and the removal / scan / pairing rules (ADR 0008) add 57;
+  the previous 13.137 still pass.
 
 ### Known broken / unfinished
 1. **The connection attempt never fails.** Notifications log `msm code=8 → ignored` forever, so
@@ -119,18 +138,17 @@ Rules that matter:
 8. Mic glyph unmuted uses `TextDim` while neighbours use `Text` — visual inconsistency, one line.
 9. `odd/tasks/bruma-bar.md` S11 still documents media 700 / date 820 / 4→3→2; the code uses
    740 / 860 / 5→4→3→2. Update the spec.
-10. **Bluetooth pairing and removal are still unexercised against hardware**: the machine now has
-    a real device, an Xbox Wireless Controller on BLE, and the list shows it as
-    `Xbox Wireless Controller / Connected` (`bluetooth: adapter on, 1 paired device(s)`). What
-    remains unobserved is a *successful pair* and a *removal*: unpairing the controller would
-    leave the user without it, so nobody has clicked "Remove device" on real hardware. The empty,
-    off, scanning and failed-to-start paths were verified on screen. First task on a spare device:
-    pair a headset and remove it, and check the log for `bluetooth: pairing succeeded` /
-    `bluetooth: pairing failed`.
-11. **"Remove device" on an LE device is unverified and may be refused.** Windows reports
-    `Pairing.IsPaired() == false` for the Xbox controller even while connected, so
-    `UnpairAsync` on it probably answers `NotPaired`, which the panel currently renders as
-    `Pairing failed; try again` — the wrong sentence for a removal. Do not assume it works.
+10. ~~Bluetooth pairing and removal are still unexercised against hardware.~~ **Done 2026-11-24**
+    (ADR 0008): a pair, a removal and a scan were run against the Xbox controller with
+    `tools/bt_probe.exe`, and the log holds `pairing succeeded` / `unpairing succeeded`.
+    What is still unobserved: a *spare* device whose ceremony needs a PIN (the panel reports
+    "needs a PIN" and does not pretend to collect one), and a classic (BR/EDR) device, which is
+    found only by the ~30 s inquiry.
+11. ~~"Remove device" on an LE device is unverified and may be refused.~~ **Answered**: Windows
+    answered `Unpaired` (0) for the controller's endpoint, `still paired: no` after the attempt,
+    and the row left the list. When it does answer `AlreadyUnpaired`, `core::UnpairTargets` has
+    already asked the device's other endpoint and `core::DecideRemoval` re-reads the list instead
+    of trusting the status.
 
 ### Not committed
 Everything after commit `b3fefbb` is **uncommitted on purpose**: the click redesign, spinner,
@@ -158,6 +176,10 @@ These each cost hours. They are the reason several decisions look odd.
 | Bluetooth panel says `0 paired device(s)` with an Xbox controller connected | the classic selector (`Aep.ProtocolId {E0CBF06C-…}`) never returns LE devices; the pad pairs as `BluetoothLE#…` | enumerate **both** selectors and read the link with `BluetoothLEDevice::ConnectionStatus` |
 | That controller then shows as unpaired | Windows answers `Pairing.IsPaired() == false` for it while it is connected | `paired = IsPaired \|\| connected` (`core::IsPairedState`, tests) |
 | Opening the Bluetooth scan freezes the bar for a minute | a nearby enumeration *is* a Bluetooth inquiry: 30.013 ms classic + 30.015 ms LE, measured, on the UI thread | run the inquiry on a worker thread; `Poll()` folds the result in (ADR 0007) |
+| Scanning for a device takes 30 s while Windows' own notification appears at once | `FindAllAsync` and even `DeviceInformation` watchers answer only when the inquiry window closes (first row at 30.210 s) | watch **BLE advertisements** and resolve the address with `BluetoothLEDevice::FromBluetoothAddressAsync` (first row at 326 ms, ADR 0008) |
+| The cached nearby AEP read shows nothing | `IsPaired:=False AND IssueInquiry:=False` returned 0 devices seconds after an inquiry had found the controller — Windows does not keep unpaired devices in that cache | it is a cheap extra, never the fast path (ADR 0008) |
+| "Pair new device" always fails | the parameterless `PairAsync()` registers no ceremony; a device asking to be confirmed answers `RequiredHandlerNotRegistered` (16) | register `PairingRequested`, `Accept()` on `ConfirmOnly`, call `Pairing().Custom().PairAsync(ConfirmOnly)` (ADR 0008) |
+| "Remove device" reports success and the row stays | `AlreadyUnpaired` was mapped to success, and `GetDeviceSelectorFromPairingState(true)` also returns every *cached* device, so the row came back | `core::KeepOnlyPaired`, `core::UnpairTargets`, `core::DecideRemoval` — re-read the list, never trust the status alone (ADR 0008) |
 
 ## 6. Interaction model (settled, do not change silently)
 
@@ -181,6 +203,9 @@ Read `docs/adr/`:
   between `core::PairingSession`, `ui::ComputeBluetoothPanelLayout` and `platform::Bluetooth`
 - `0007-bluetooth-le-and-inquiry-worker.md` - why the list and the scan ask two selectors, why a
   connected device counts as paired, and why the inquiry moved off the UI thread
+- `0008-pair-remove-and-fast-scan.md` - why pairing registers a ceremony, why removal asks every
+  endpoint and then re-reads the list, and why the scan watches advertisements (with the
+  measurements that killed the three beliefs before it)
 
 `odd/tasks/bruma-bar.md` holds: the definition of "bar finished" (a checklist), the numbered
 specs `S#`, the task table `T#` with state and evidence, and the log `L#` with the user's own
@@ -203,8 +228,8 @@ words. Append changes there; never rewrite history in it.
 1. Fix the `Authenticating` loop so failures surface (read the notification log first).
 2. Commit the pending work as coherent units once the above is verified.
 3. Workspaces in the left cluster (WacOS `mesas.cpp` as reference), then the Dynamic Island.
-4. Exercise Bluetooth pair and removal on a spare device (see Known #10, #11); the paired list and
-   the scan are now verified against the controller.
+4. Exercise Bluetooth pair and removal on a spare *classic* (BR/EDR) device: an LE controller is
+   now covered (ADR 0008), a classic one is only ever found by the ~30 s inquiry.
 5. System tray (hardest).
 6. Update `S11` and the mic glyph colour.
 
@@ -212,7 +237,11 @@ words. Append changes there; never rewrite history in it.
 
 - Log: `%LOCALAPPDATA%\Bruma\logs\bruma.log` (append-only, English lines).
 - Settings: `%APPDATA%\Bruma\` (not yet used).
+- Bluetooth without a mouse: `build\windows-x64\Release\bt_probe.exe` — no argument for the
+  paired list and a timed scan, `stop` to abandon a scan, `pair <id>` / `unpair <id>` to run one
+  attempt. It links `bruma_platform` + `bruma_core` only: no window, no GPU.
 - Test binary links only `bruma_ui` + `bruma_core`: **no window or GPU code is unit-tested**.
-  Verification for shell code is build + visual + log.
+  Verification for shell code is build + visual + log, and for the Bluetooth paths the probe
+  above.
 - The bar reserves 50 DIP at the top; at 300 % scaling that is 13.9 % of a 1080p screen — the
   audit flagged it, it is unresolved.

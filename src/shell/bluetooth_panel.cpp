@@ -222,6 +222,10 @@ void BluetoothPanel::Reload() {
 void BluetoothPanel::Refresh() {
     if (!visible_) return;
     SyncAdapter();
+    // A scan answer lands asynchronously and is what the platform reports as a
+    // change, so the scan view follows it here too: the rows appear as soon as
+    // Windows answers instead of every scan interval.
+    SyncScan();
     Reload();
     ResizeToHeight();
     Paint();
@@ -265,7 +269,7 @@ void BluetoothPanel::SyncOperation() {
             }
         }
     } else {
-        std::wstring name = L"the device";
+        std::wstring name;
         for (const core::BluetoothDeviceInfo& device : devices_) {
             if (device.id == status.id) {
                 name = device.name;
@@ -273,13 +277,13 @@ void BluetoothPanel::SyncOperation() {
             }
         }
 
-        if (status.state == platform::OperationState::Failed) {
-            swprintf_s(noticeText_, L"Could not remove %.100s", name.c_str());
-            noticeIsError_ = true;
-        } else {
-            noticeText_[0] = L'\0';
-            noticeIsError_ = false;
-        }
+        // The sentence is Windows' answer, not the attempt's: a removal that ends
+        // with the device still paired says so. AlreadyUnpaired used to map to
+        // success and clear the line while the row stayed, which is exactly the
+        // "Remove device does nothing" the panel was reported for.
+        const std::wstring sentence = core::RemovalSentence(status.removal, name);
+        swprintf_s(noticeText_, L"%s", sentence.c_str());
+        noticeIsError_ = status.removal != core::RemovalOutcome::Removed;
     }
 
     // Acknowledged once: the same result must not be applied on the next tick.
@@ -297,16 +301,17 @@ void BluetoothPanel::Tick() {
 
     SyncAdapter();
     SyncOperation();
+    // A landed scan answer is a change the platform reports, and it is folded in
+    // by Refresh(); this covers the ticks where it arrived between them.
+    SyncScan();
 
     if (session_.phase == core::PairingPhase::Scanning) {
         const ULONGLONG now = GetTickCount64();
-        if (!scanRequested_ && now - lastScanMs_ < kScanIntervalMs) {
-            SyncSpinnerTimer();
-            return;
+        if (scanRequested_ || now - lastScanMs_ >= kScanIntervalMs) {
+            scanRequested_ = false;
+            lastScanMs_ = now;
+            ScanNow();
         }
-        scanRequested_ = false;
-        lastScanMs_ = now;
-        ScanNow();
     }
 
     SyncSpinnerTimer();
@@ -315,27 +320,42 @@ void BluetoothPanel::Tick() {
 void BluetoothPanel::ScanNow() {
     if (!bluetooth_ || !AdapterOn()) return;
 
-    // The inquiry runs on a worker thread (Windows takes about thirty seconds),
-    // so this only asks for one and shows what the last finished scan found;
-    // Poll() is what reports that a new result landed.
+    // The scan runs off the UI thread — advertisements answer in a third of a
+    // second, the inquiry at the end of its half-minute window — so this only asks
+    // for one, and SyncScan puts whatever Windows answered on screen.
     if (!bluetooth_->Scanning()) bluetooth_->StartScan();
+    SyncScan();
+}
 
-    const std::vector<core::BluetoothDeviceInfo>& found = bluetooth_->Discovered();
+void BluetoothPanel::SyncScan() {
+    // Only the scan view has nearby rows, and an attempt owns them until it ends:
+    // replacing the list under a pending device would lose the row the spinner
+    // belongs to.
+    if (!bluetooth_ || !session_.ScanOpen() || Attempting()) return;
 
-    const bool changed = !core::SameDevices(session_.discovered, found);
+    // The paired list is the authority on what is already paired, and it moves
+    // while an inquiry runs (the user can pair from Windows' own notification).
+    std::vector<core::BluetoothDeviceInfo> found =
+        core::WithoutPaired(bluetooth_->Discovered(), devices_);
+    core::NormalizeDevices(found);
+
+    if (core::SameDevices(session_.discovered, found)) return;
+
     // The scan is the truth: replacing what the session holds is what makes a
     // device that left the range disappear.
-    session_.ReplaceDiscovered(found);
+    session_.ReplaceDiscovered(std::move(found));
     if (hoverRow_ >= static_cast<int>(session_.discovered.size())) hoverRow_ = -1;
     scrollDip_ = Layout().ClampScroll(scrollDip_, RowCount());
-    if (changed) {
-        ResizeToHeight();
-        Paint();
-    }
+    ResizeToHeight();
+    Paint();
 }
 
 void BluetoothPanel::BeginScan() {
     if (!AdapterOn()) return;
+
+    // A scan view that opens starts from nothing: what an earlier visit found is
+    // not what is in the air now.
+    if (bluetooth_) bluetooth_->StopScan();
 
     session_.BeginScan();
     scanRequested_ = true;
@@ -350,6 +370,8 @@ void BluetoothPanel::BeginScan() {
 
 void BluetoothPanel::CancelScan() {
     session_.Cancel();
+    // The radio stops searching: a scan nobody is looking at is a radio left busy.
+    if (bluetooth_) bluetooth_->StopScan();
     scrollDip_ = 0.0f;
     hoverRow_ = -1;
     // The attempt itself belongs to Windows and cannot be revoked here; leaving
@@ -482,6 +504,10 @@ void BluetoothPanel::Hide() {
         ReleaseCapture();
         draggingThumb_ = false;
     }
+
+    // A scan view that closes takes its scan with it: the radio must not keep
+    // searching for a panel that is not on screen.
+    if (session_.ScanOpen() && bluetooth_) bluetooth_->StopScan();
 
     ShowWindow(hwnd_, SW_HIDE);
     visible_ = false;
