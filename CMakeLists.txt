@@ -24,6 +24,7 @@ add_library(bruma_platform STATIC
     src/platform/appbar.cpp
     src/platform/audio.cpp
     src/platform/display.cpp
+    src/platform/focus.cpp
     src/platform/network.cpp
     src/platform/radio.cpp
 )

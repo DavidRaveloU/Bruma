@@ -13,10 +13,12 @@ namespace th = ui::theme;
 namespace {
 
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
-                                        th::glyph::Bluetooth, th::glyph::Settings};
-constexpr int kSystemGlyphCount = 4;
+                                        th::glyph::Microphone, th::glyph::Bluetooth,
+                                        th::glyph::Settings};
+constexpr int kSystemGlyphCount = 5;
 constexpr int kVolumeIndex = 0;
 constexpr int kNetworkIndex = 1;
+constexpr int kMicIndex = 2;
 constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
 constexpr float kStateDotRadius = 2.5f;
@@ -93,10 +95,17 @@ bool Bar::OnMouseLeave() {
     return true;
 }
 
-bool Bar::OnClick(float xDip, float yDip) {
-    const int index = IndexAt(xDip, yDip);
-    if (index != kVolumeIndex || !audio_) return false;
-    return audio_->ToggleMute();
+Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
+    switch (IndexAt(xDip, yDip)) {
+    case kVolumeIndex:
+        return Slot::Volume;
+    case kNetworkIndex:
+        return Slot::Network;
+    case kMicIndex:
+        return Slot::Mic;
+    default:
+        return Slot::None;
+    }
 }
 
 bool Bar::RefreshSystemState() {
@@ -106,15 +115,11 @@ bool Bar::RefreshSystemState() {
     return changed;
 }
 
-bool Bar::HoveringVolume() const { return hoverIndex_ == kVolumeIndex; }
-
 D2D1_RECT_F Bar::VolumeHitRectDip() const {
     const ui::BarLayout layout = Layout();
     if (layout.systemIcons.count <= kVolumeIndex) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
     return layout.systemIcons.HitAt(kVolumeIndex, kHitSize);
 }
-
-bool Bar::HoveringNetwork() const { return hoverIndex_ == kNetworkIndex; }
 
 D2D1_RECT_F Bar::NetworkHitRectDip() const {
     const ui::BarLayout layout = Layout();
@@ -187,11 +192,18 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         }
 
         const bool muted = audio_ && audio_->Muted();
+        const bool micMuted = audio_ && audio_->MicMuted();
         for (int i = 0; i < layout.systemIcons.count && i < kSystemGlyphCount; ++i) {
-            const wchar_t* glyph = (i == kVolumeIndex && muted) ? th::glyph::Mute
-                                                               : kSystemGlyphs[i];
+            const wchar_t* glyph = kSystemGlyphs[i];
+            if (i == kVolumeIndex && muted) glyph = th::glyph::Mute;
+            if (i == kMicIndex && micMuted) glyph = th::glyph::Mute;
             if (i == kNetworkIndex && network_) glyph = NetworkGlyph(network_->State());
-            ui::DrawGlyph(context, glyph, icons_.Get(), text.Get(), layout.systemIcons.At(i));
+
+            // The microphone is the only glyph whose own colour carries state.
+            ID2D1Brush* brush = text.Get();
+            if (i == kMicIndex) brush = micMuted ? danger.Get() : dim.Get();
+
+            ui::DrawGlyph(context, glyph, icons_.Get(), brush, layout.systemIcons.At(i));
 
             // Linked but no internet: same glyph plus a problem marker, so the
             // state stays readable at a glance.

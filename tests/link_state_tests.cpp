@@ -21,8 +21,8 @@ void States() {
     CHECK(ClassifyLink(LinkSnapshot{true, false, false}) == LinkState::NoInternet);
     CHECK(ClassifyLink(LinkSnapshot{false, true, false}) == LinkState::NoInternet);
 
-    // Both up: Wi-Fi wins, because it is the link the user inspects from the bar.
-    CHECK(ClassifyLink(LinkSnapshot{true, true, true}) == LinkState::Wifi);
+    // Both up: Ethernet wins, because that is the link the machine routes over.
+    CHECK(ClassifyLink(LinkSnapshot{true, true, true}) == LinkState::Ethernet);
     CHECK(ClassifyLink(LinkSnapshot{true, true, false}) == LinkState::NoInternet);
 }
 

@@ -36,6 +36,7 @@ inline constexpr wchar_t IconFont[] = L"Segoe Fluent Icons";
 namespace glyph {
 inline constexpr wchar_t Clipboard[] = L"\uE8C8";
 inline constexpr wchar_t Volume[] = L"\uE767";
+inline constexpr wchar_t Microphone[] = L"\uE720";
 inline constexpr wchar_t Mute[] = L"\uE74F";
 inline constexpr wchar_t Settings[] = L"\uE713";
 inline constexpr wchar_t Bluetooth[] = L"\uE702";

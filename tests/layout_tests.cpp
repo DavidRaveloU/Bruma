@@ -43,7 +43,7 @@ void CheckInvariants(float width) {
     CHECK(layout.clock.left >= cursor);
     CHECK(layout.clock.right <= layout.systemPill.left);
     CHECK(layout.systemIcons.count >= 2);
-    CHECK(layout.systemIcons.count <= 4);
+    CHECK(layout.systemIcons.count <= 5);
 
     for (int i = 0; i < layout.systemIcons.count; ++i) {
         const D2D1_RECT_F icon = layout.systemIcons.At(i);
@@ -81,7 +81,7 @@ void Breakpoints() {
     CHECK(wide.workspaceDots);
     CHECK(wide.clipboard);
     CHECK(wide.clockDate);
-    CHECK(wide.systemIcons == 4);
+    CHECK(wide.systemIcons == 5);
 
     // 1366x768 at 150% is 911 DIP: still everything.
     CHECK(ContentForWidth(911.0f).media);
@@ -91,18 +91,25 @@ void Breakpoints() {
     CHECK(ContentForWidth(781.0f).media);
     CHECK(!ContentForWidth(781.0f).clockDate);
 
-    // Thinnest full layout.
-    CHECK(ContentForWidth(853.0f).media);
-    CHECK(ContentForWidth(853.0f).clockDate);
+    // Thinnest full layout: the five-icon row pushes the full clock to 860, so
+    // 1280x720 at 150% (853 DIP) keeps the media but loses the date.
+    CHECK(ContentForWidth(860.0f).media);
+    CHECK(ContentForWidth(860.0f).clockDate);
+    CHECK(!ContentForWidth(853.0f).clockDate);
 
-    // Media survives down to 700 with the short clock; the date is gone.
-    CHECK(ContentForWidth(700.0f).media);
-    CHECK(!ContentForWidth(700.0f).clockDate);
-    CHECK(!ContentForWidth(699.0f).media);
+    // Media survives down to 740 with the short clock; the date is gone.
+    CHECK(ContentForWidth(740.0f).media);
+    CHECK(!ContentForWidth(740.0f).clockDate);
+    CHECK(!ContentForWidth(739.0f).media);
 
     // Workspace dots have their own, much lower breakpoint.
     CHECK(ContentForWidth(600.0f).workspaceDots);
     CHECK(!ContentForWidth(519.0f).workspaceDots);
+
+    // The fifth icon costs one icon plus one gap (22 DIP), so the band that keeps
+    // the full row starts 22 DIP above the four-icon one.
+    CHECK(ContentForWidth(502.0f).systemIcons == 5);
+    CHECK(ContentForWidth(501.0f).systemIcons == 4);
 
     // The clipboard never collides, so it survives almost to the end.
     CHECK(ContentForWidth(500.0f).systemIcons == 4);
@@ -123,20 +130,24 @@ void MediaStaysCentred() {
 }
 
 void HitTargets() {
-    const BarLayout layout = ComputeBarLayout(1920.0f, kWindowHeight);
+    // Every visible slot is hit-testable and clears the 23 epx minimum, including
+    // the narrowest bar where the row is down to two icons.
+    for (float width : {1920.0f, 502.0f, 319.0f}) {
+        const BarLayout layout = ComputeBarLayout(width, kWindowHeight);
 
-    for (int i = 0; i < layout.systemIcons.count; ++i) {
-        const D2D1_RECT_F slot = layout.systemIcons.At(i);
-        const D2D1_POINT_2F centre{(slot.left + slot.right) * 0.5f,
-                                   (slot.top + slot.bottom) * 0.5f};
-        CHECK(layout.systemIcons.IndexAt(centre, 26.0f) == i);
+        for (int i = 0; i < layout.systemIcons.count; ++i) {
+            const D2D1_RECT_F slot = layout.systemIcons.At(i);
+            const D2D1_POINT_2F centre{(slot.left + slot.right) * 0.5f,
+                                       (slot.top + slot.bottom) * 0.5f};
+            CHECK(layout.systemIcons.IndexAt(centre, 26.0f) == i);
 
-        const D2D1_RECT_F hit = layout.systemIcons.HitAt(i, 26.0f);
-        CHECK(hit.right - hit.left >= 23.0f);
-        CHECK(hit.bottom - hit.top >= 23.0f);
+            const D2D1_RECT_F hit = layout.systemIcons.HitAt(i, 26.0f);
+            CHECK(hit.right - hit.left >= 23.0f);
+            CHECK(hit.bottom - hit.top >= 23.0f);
+        }
+
+        CHECK(layout.systemIcons.IndexAt(D2D1::Point2F(1.0f, 1.0f), 26.0f) == -1);
     }
-
-    CHECK(layout.systemIcons.IndexAt(D2D1::Point2F(1.0f, 1.0f), 26.0f) == -1);
 }
 
 } // namespace

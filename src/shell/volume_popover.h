@@ -1,26 +1,30 @@
 #pragma once
 #include <windows.h>
 
+#include <dwrite.h>
+#include <wrl/client.h>
+
 #include "gfx/surface.h"
 #include "platform/audio.h"
 
 namespace bruma::shell {
 
-// Floating volume slider, shown while the pointer rests on the bar's volume slot.
-// Owns a topmost no-activate window and its own per-pixel-alpha surface: every
-// rect inside is in DIPs, and only the window placement uses pixels.
+// Floating volume slider and mute button, opened by a click on the bar's volume
+// slot. Owns a topmost window and its own per-pixel-alpha surface: every rect
+// inside is in DIPs, and only the window placement uses pixels.
 class VolumePopover {
 public:
     bool Create(gfx::Device& device, HINSTANCE instance, platform::Audio& audio);
 
     // `dpi` and both rects are screen pixels: the volume slot's pointer target and
-    // the bar window. The panel is centred on the slot, just below the bar.
+    // the bar window. The panel is centred on the slot, just below the bar, and
+    // takes the foreground.
     bool Show(float dpi, const RECT& iconPx, const RECT& barPx);
     void Hide();
     bool Visible() const { return visible_; }
 
-    // Driven by the bar's existing 250 ms timer: hides the panel once the pointer
-    // left the icon and the panel, and repaints when the level changed elsewhere.
+    // Driven by the bar's existing 250 ms timer: repaints when the level changed
+    // elsewhere, e.g. from another app or the keyboard.
     void Tick();
 
 private:
@@ -29,9 +33,10 @@ private:
 
     void Paint();
     void SetLevelAt(float xDip, float widthDip);
+    void ToggleMute();
+
     // What the panel paints: the stored level, or 0 while the endpoint is muted.
     float VisibleLevel() const;
-    bool PointInside(const POINT& point) const;
     float Dpi() const;
 
     gfx::Device* device_ = nullptr;
@@ -39,8 +44,9 @@ private:
     gfx::Surface surface_;
     HWND hwnd_ = nullptr;
 
-    RECT iconPx_{};
-    RECT barPx_{};
+    Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
+
     float paintLevel_ = 0.0f;
     bool visible_ = false;
     bool dragging_ = false;

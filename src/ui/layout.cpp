@@ -27,13 +27,17 @@ constexpr float kClockShortWidth = 90.0f;
 constexpr float kRightGapCount = 2.0f;
 
 // Breakpoints in DIPs, derived from the fixed widths rather than picked by eye.
-// Media plus the short clock needs 672; 700 keeps a cushion. Media plus the full
-// clock needs 792; 820 does. Workspace dots cost 23 DIP inside the left pill and
-// collide with nothing, so they get their own low breakpoint.
-constexpr float kBreakMedia = 700.0f;
-constexpr float kBreakClockDate = 820.0f;
+// Media plus the short clock needs 716 with the five-icon row; 740 keeps a
+// cushion. Media plus the full clock needs 836; 860 does. Workspace dots cost
+// 23 DIP inside the left pill and collide with nothing, so they get their own
+// low breakpoint. The icons drop one at a time from the tail of the row, and the
+// fifth icon costs one icon plus one gap (22 DIP), so its band sits that much
+// above the four-icon one.
+constexpr float kBreakMedia = 740.0f;
+constexpr float kBreakClockDate = 860.0f;
 constexpr float kBreakWorkspaceDots = 520.0f;
 constexpr float kBreakClipboard = 320.0f;
+constexpr float kBreakAllIcons = 502.0f;
 constexpr float kBreakIconDrops = 480.0f;
 
 float LeftContentWidth(const BarContent& content) {
@@ -49,6 +53,8 @@ float LeftPillWidth(const BarContent& content) {
     return theme::PadX * 2.0f + LeftContentWidth(content);
 }
 
+// Width of the pill that holds `iconCount` icons; the full row is five (volume,
+// network, microphone, bluetooth, settings).
 float SystemPillWidth(int iconCount) {
     return theme::PadX * 2.0f + theme::IconSize * static_cast<float>(iconCount) +
            theme::Gap * static_cast<float>(iconCount - 1);
@@ -74,6 +80,7 @@ BarContent ContentForWidth(float widthDip) {
     if (widthDip < kBreakClipboard) content.clipboard = false;
     if (widthDip < kBreakClipboard) content.systemIcons = 2;
     else if (widthDip < kBreakIconDrops) content.systemIcons = 3;
+    else if (widthDip < kBreakAllIcons) content.systemIcons = 4;
 
     return content;
 }

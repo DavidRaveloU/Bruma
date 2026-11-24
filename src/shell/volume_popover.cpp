@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/log.h"
+#include "platform/focus.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
 
@@ -21,6 +23,9 @@ constexpr float kHeightDip = 44.0f;
 constexpr float kRadius = 10.0f;
 constexpr float kStrokeWidth = 1.0f;
 constexpr float kTrackInsetX = th::PadX;
+constexpr float kMuteDip = 26.0f;
+constexpr float kMuteGap = 4.0f;
+constexpr float kTrackLeftDip = kTrackInsetX + kMuteDip + kMuteGap;
 constexpr float kTrackHeightDip = 6.0f;
 constexpr float kTrackRadius = 4.0f;
 constexpr float kKnobRadius = 5.0f;
@@ -32,7 +37,7 @@ constexpr float kLevelEpsilon = 1e-4f;
 
 D2D1_RECT_F TrackRect(float widthDip, float heightDip) {
     const float midY = heightDip * 0.5f;
-    return D2D1::RectF(kTrackInsetX, midY - kTrackHeightDip * 0.5f, widthDip - kTrackInsetX,
+    return D2D1::RectF(kTrackLeftDip, midY - kTrackHeightDip * 0.5f, widthDip - kTrackInsetX,
                        midY + kTrackHeightDip * 0.5f);
 }
 
@@ -44,9 +49,10 @@ D2D1_RECT_F TrackHitRect(float widthDip, float heightDip) {
                        midY + kTrackHitHeightDip * 0.5f);
 }
 
-bool Contains(const RECT& rect, const POINT& point) {
-    return point.x >= rect.left && point.x < rect.right && point.y >= rect.top &&
-           point.y < rect.bottom;
+// 26 DIP square, immediately left of the track and vertically centred.
+D2D1_RECT_F MuteRect(float heightDip) {
+    const float top = (heightDip - kMuteDip) * 0.5f;
+    return D2D1::RectF(kTrackInsetX, top, kTrackInsetX + kMuteDip, top + kMuteDip);
 }
 
 } // namespace
@@ -54,6 +60,18 @@ bool Contains(const RECT& rect, const POINT& point) {
 bool VolumePopover::Create(gfx::Device& device, HINSTANCE instance, platform::Audio& audio) {
     device_ = &device;
     audio_ = &audio;
+
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                   reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf())))) {
+        return false;
+    }
+    if (FAILED(dwrite_->CreateTextFormat(th::IconFont, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                         th::IconSize, L"en-us", icons_.GetAddressOf())) ||
+        FAILED(icons_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) ||
+        FAILED(icons_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER))) {
+        return false;
+    }
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
@@ -65,9 +83,10 @@ bool VolumePopover::Create(gfx::Device& device, HINSTANCE instance, platform::Au
         return false;
     }
 
+    // No WS_EX_NOACTIVATE: the panel is a flyout and has to take the foreground.
     hwnd_ = CreateWindowExW(
-        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-        kClassName, L"BrumaVolume", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
+        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, kClassName,
+        L"BrumaVolume", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
     return hwnd_ != nullptr;
 }
 
@@ -84,9 +103,6 @@ float VolumePopover::VisibleLevel() const {
 
 bool VolumePopover::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     if (!hwnd_ || !device_) return false;
-
-    iconPx_ = iconPx;
-    barPx_ = barPx;
 
     const auto px = [dpi](float dip) {
         return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
@@ -111,6 +127,10 @@ bool VolumePopover::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
 
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // Taking the foreground is what makes the panel close on a click outside and
+    // what routes Escape to it. The call goes through AttachThreadInput because a
+    // process that is not the foreground owner is refused (see platform/focus.h).
+    platform::BringToFront(hwnd_);
     Paint();
     visible_ = surface_.Valid();
     return visible_;
@@ -126,30 +146,14 @@ void VolumePopover::Hide() {
     visible_ = false;
 }
 
-bool VolumePopover::PointInside(const POINT& point) const {
-    if (!hwnd_) return false;
-
-    RECT panel{};
-    GetWindowRect(hwnd_, &panel);
-    if (Contains(panel, point) || Contains(iconPx_, point)) return true;
-
-    // The pointer may cut the corner of the gap between the icon and the panel.
-    const RECT bridge{panel.left, iconPx_.bottom, panel.right, panel.top};
-    return Contains(bridge, point);
-}
-
 void VolumePopover::Tick() {
     if (!visible_) return;
 
-    if (!dragging_) {
-        POINT point{};
-        if (GetCursorPos(&point) && !PointInside(point)) {
-            Hide();
-            return;
-        }
-    }
-
     if (audio_ && std::fabs(VisibleLevel() - paintLevel_) > kLevelEpsilon) Paint();
+}
+
+void VolumePopover::ToggleMute() {
+    if (audio_ && audio_->ToggleMute()) Paint();
 }
 
 void VolumePopover::SetLevelAt(float xDip, float widthDip) {
@@ -185,14 +189,16 @@ void VolumePopover::Paint() {
     }
 
     const float level = VisibleLevel();
+    const bool muted = audio_ && audio_->Muted();
 
     const bool drawn =
         surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
-            ComPtr<ID2D1SolidColorBrush> background, border, group, accent, knob;
+            ComPtr<ID2D1SolidColorBrush> background, border, group, accent, dim, knob;
             context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
             context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
             context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
             context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
+            context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
             context->CreateSolidColorBrush(th::Text, knob.GetAddressOf());
 
             // Half the stroke would be clipped if the border sat on the surface edge.
@@ -201,6 +207,10 @@ void VolumePopover::Paint() {
                 D2D1::RectF(half, half, width - half, height - half), kRadius);
             ui::FillPill(context, background.Get(), panel);
             ui::StrokePill(context, border.Get(), panel, kStrokeWidth);
+
+            // The mute button reads as muted by both glyph and colour.
+            ui::DrawGlyph(context, muted ? th::glyph::Mute : th::glyph::Volume, icons_.Get(),
+                          muted ? accent.Get() : dim.Get(), MuteRect(height));
 
             const D2D1_RECT_F track = TrackRect(width, height);
             ui::FillPill(context, group.Get(), ui::RoundedRect(track, kTrackRadius));
@@ -242,8 +252,16 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         EndPaint(hwnd_, &paint);
         return 0;
     }
-    case WM_MOUSEACTIVATE:
-        return MA_NOACTIVATE;
+    case WM_ACTIVATE:
+        // Losing activation is the click-away: the panel has no other close.
+        if (LOWORD(wParam) == WA_INACTIVE) Hide();
+        return 0;
+    case WM_KEYDOWN:
+        if (wParam == VK_ESCAPE) {
+            Hide();
+            return 0;
+        }
+        break;
     case WM_LBUTTONDOWN: {
         const float dpi = Dpi();
         RECT client{};
@@ -252,6 +270,12 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         const float heightDip = static_cast<float>(client.bottom) * 96.0f / dpi;
         const float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / dpi;
         const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / dpi;
+
+        const D2D1_RECT_F mute = MuteRect(heightDip);
+        if (xDip >= mute.left && xDip <= mute.right && yDip >= mute.top && yDip <= mute.bottom) {
+            ToggleMute();
+            return 0;
+        }
 
         const D2D1_RECT_F hit = TrackHitRect(widthDip, heightDip);
         if (xDip < hit.left || xDip > hit.right || yDip < hit.top || yDip > hit.bottom) break;
@@ -281,8 +305,8 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         break;
     case WM_MOUSEWHEEL:
-        // Wheel messages reach a no-activate window only through the shell's
-        // scroll-inactive-windows routing, so this is a bonus over the drag.
+        // The panel is foreground, so the wheel reaches it without the shell's
+        // scroll-inactive-windows routing.
         if (audio_) {
             const float notches = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) /
                                   static_cast<float>(WHEEL_DELTA);

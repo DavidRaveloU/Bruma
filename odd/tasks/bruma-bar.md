@@ -70,7 +70,11 @@ S22. Panel de red **completo**: listar redes con SSID, señal y seguridad; conec
 S23. El panel de red **nunca oculta redes**: muestra todas las disponibles y el alto de la ventana queda fijo, con scroll interno (rueda + barra arrastrable). Prohibido un renglón sintético tipo "N more networks".
 S24. El orden de la lista es el de Windows: **conectada primero**, después **señal descendente**, y empate resuelto por SSID para que el orden no baile entre refrescos.
 S25. El panel permite **encender y apagar el Wi-Fi** desde la cabecera; con el radio apagado no se listan redes y se muestra "Wi-Fi is off".
-S26. Conectar a una red **guardada** desde el panel, con estados reales del sistema: conectando, autenticando, conectada, y fallos distinguidos — contraseña incorrecta, red no disponible, y error genérico. Los estados vienen de las notificaciones ACM del servicio WLAN con su `reason code`, nunca de suposiciones. Las redes sin perfil no se ven clickeables hasta que exista el flujo de contraseña.
+S26. Conectar a una red **guardada** desde el panel, con estados reales del sistema: conectando, autenticando, conectada, y fallos distinguidos — contraseña incorrecta, red no disponible, y error genérico. Los estados vienen de las notificaciones ACM del sistema WLAN con su `reason code`, nunca de suposiciones. Las redes sin perfil no se ven clickeables hasta que exista el flujo de contraseña.
+S27. Red **nueva**: al hacer click en una red sin perfil se abre un formulario en el panel con el SSID, un campo de contraseña que se muestra como **puntos**, un botón de ojo para revelarla u ocultarla, y botones **Conectar** / **Cancelar**. Enter conecta, Escape cancela. Si la contraseña es incorrecta se ve el estado de fallo y **el perfil recién creado se borra**, para no dejar una red guardada rota. Las redes abiertas no piden contraseña.
+S28. **Los paneles se abren con click, no con hover.** Un panel abierto se activa y queda abierto hasta que se hace click fuera o se presiona Escape; click en el icono de un panel abierto lo cierra. El icono de volumen ya **no** silencia: el mute se mueve adentro del panel, junto al slider. Se elimina toda la maquinaria de hover: sin temporizadores de apertura, sin rectángulo puente, sin tolerancia de viaje del puntero.
+S29. **La validación de la contraseña ocurre en el formulario.** Si falla, el usuario **se queda ahí** con el texto que escribió, el motivo visible adentro del formulario, y el contenido seleccionado para reemplazarlo. Solo se vuelve a la lista cuando la conexión se logra. Nunca se le hace buscar la red otra vez.
+S30. **Una conexión fallida nunca puede reportarse como conectada.** El estado `Connected` solo se acepta si la notificación corresponde al SSID del intento en curso y el sondeo posterior confirma la interfaz conectada; tras borrar un perfil creado por el formulario, cualquier `connection_complete` tardío de ese SSID se ignora.
 
 ## Tasks
 
@@ -97,7 +101,7 @@ S26. Conectar a una red **guardada** desde el panel, con estados reales del sist
 | T19 | S20 | inline | done | glifo ethernet/wifi/offline/sin internet; verificado en pantalla |
 | T20 | S22 | inline | pending | `NetworkState` + `WlanRegisterNotification` (una sola fuente de verdad) |
 | T21 | S22 | delegated | done | panel con 6 filas, barras de señal, candado y overflow; 8 redes reales || T22 | S22 | inline | pending | conectar a red guardada (`WlanConnect`) |
-| T23 | S22 | inline | pending | red nueva: perfil XML (`WlanSetProfile`) + campo de contraseña |
+| T23 | S27 | delegated | in progress | formulario de contraseña + perfil XML + limpieza si falla |
 | T24 | S22 | inline | pending | olvidar (`WlanDeleteProfile`) y desconectar |
 | T25 | S25 | delegated | in progress | spike: `WlanSetInterface` da 87; WinRT `Radio` funciona || T26 | S22 | pending | pending | redes empresariales 802.1X — decisión de alcance |
 | T27 | S22 | blocked | blocked | el campo de contraseña exige input de texto: la shell no tiene ninguno |

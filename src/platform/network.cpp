@@ -6,13 +6,16 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <unordered_map>
+#include <thread>
 #include <vector>
 
 #include "platform/network.h"
 
 #include "core/log.h"
+#include "platform/focus.h"
 
 namespace bruma::platform {
 
@@ -22,10 +25,40 @@ void FreeWlan(void* memory) {
     if (memory) WlanFreeMemory(memory);
 }
 
-bool IsFailure(core::ConnectionPhase phase) {
-    return phase == core::ConnectionPhase::FailedAuth ||
-           phase == core::ConnectionPhase::FailedNotFound ||
-           phase == core::ConnectionPhase::FailedOther;
+// wlanui.dll exports the profile editor and no import library is linked, so the
+// symbol is resolved at run time and its prototype is repeated here: client
+// version, profile name, interface GUID, owner window, start page, reserved and
+// the out reason code.
+using WlanUIEditProfileFn = DWORD(WINAPI*)(DWORD dwClientVersion, LPCWSTR wstrProfileName,
+                                           const GUID* pInterfaceGuid, HWND hWnd,
+                                           int wlStartPage, void* pReserved,
+                                           DWORD* pWlanReasonCode);
+
+// WLConnectionPage of WLAN_UI_PAGES: the editor opens on the connection tab.
+constexpr int kConnectionPage = 0;
+
+// What the adapter GUID holds while no WLAN interface has been enumerated.
+const GUID kNoAdapter = {};
+
+// One word per decision, so the log line reads as a sequence of outcomes.
+const wchar_t* DecisionText(const core::AttemptDecision& decision) {
+    switch (decision.action) {
+    case core::AttemptAction::Ignore:
+        return L"ignored";
+    case core::AttemptAction::Disconnected:
+        return L"disconnected";
+    case core::AttemptAction::SetPhase:
+    case core::AttemptAction::Connected:
+    case core::AttemptAction::Failed:
+        break;
+    }
+    return core::PhaseLabel(decision.phase);
+}
+
+const wchar_t* SourceText(unsigned long source) {
+    if (source == WLAN_NOTIFICATION_SOURCE_ACM) return L"acm";
+    if (source == WLAN_NOTIFICATION_SOURCE_MSM) return L"msm";
+    return L"other";
 }
 
 // SSIDs are raw 802.11 bytes with no declared encoding; Wi-Fi tooling writes
@@ -94,7 +127,7 @@ void Network::Shutdown() {
     }
 }
 
-void Network::Read(core::LinkSnapshot& snapshot) const {
+void Network::Read(core::LinkSnapshot& snapshot) {
     snapshot = {};
 
     // Medium detection comes from the adapters, not from NLM: connectivity flags
@@ -120,6 +153,13 @@ void Network::Read(core::LinkSnapshot& snapshot) const {
     if (wlan_) {
         PWLAN_INTERFACE_INFO_LIST interfaces = nullptr;
         if (WlanEnumInterfaces(wlan_, nullptr, &interfaces) == ERROR_SUCCESS && interfaces) {
+            // The properties sheet is opened by adapter GUID, and the networks
+            // the panel lists come from these adapters. The first one is kept
+            // once, so a later enumeration cannot retarget an already-shown menu.
+            if (IsEqualGUID(adapterGuid_, kNoAdapter) && interfaces->dwNumberOfItems > 0) {
+                adapterGuid_ = interfaces->InterfaceInfo[0].InterfaceGuid;
+            }
+
             for (DWORD i = 0; i < interfaces->dwNumberOfItems; ++i) {
                 const GUID& id = interfaces->InterfaceInfo[i].InterfaceGuid;
 
@@ -179,7 +219,7 @@ void Network::SetPhase(core::ConnectionPhase phase, const std::wstring& ssid) {
 // Runs on the UI thread. Notification order is preserved so a burst that
 // contains both start and complete ends in the final phase, not the first.
 void Network::DrainNotifications() {
-    WlanEvent events[kMaxPendingEvents];
+    PendingNotification events[kMaxPendingEvents];
     std::size_t count = 0;
     {
         std::lock_guard<std::mutex> lock(notificationMutex_);
@@ -190,52 +230,75 @@ void Network::DrainNotifications() {
     for (std::size_t i = 0; i < count; ++i) ApplyEvent(events[i]);
 }
 
-void Network::ApplyEvent(const WlanEvent& event) {
-    std::wstring ssid = SsidText(event.ssid);
-    if (ssid.empty()) ssid = connection_.ssid;
+// The only place a WLAN notification becomes a phase. Everything it decides is
+// matched against the attempt the panel started, and every event is logged with
+// source, code, reason and SSID so the sequence can be read back afterwards.
+void Network::ApplyEvent(const PendingNotification& notification) {
+    core::WlanEvent event;
+    event.source = notification.source;
+    event.code = notification.code;
+    event.reason = notification.reason;
+    event.ssid = SsidText(notification.ssid);
+    event.interfaceGuid = notification.interfaceGuid;
+    event.hasInterface = true;
 
-    // A failed attempt is usually torn down with a disconnect right after it.
-    // The failure is what the user needs to see, so only a live connection
-    // moves to Idle; a failure stays until the next connect or disconnect.
-    const bool disconnected =
-        (event.source == WLAN_NOTIFICATION_SOURCE_ACM &&
-         event.code == wlan_notification_acm_disconnected) ||
-        (event.source == WLAN_NOTIFICATION_SOURCE_MSM &&
-         event.code == wlan_notification_msm_disconnected);
-    if (disconnected) {
-        if (!IsFailure(connection_.phase)) SetPhase(core::ConnectionPhase::Idle, L"");
-        return;
+    // The SDK leaves the SSID out of some events (a bare disconnect); the
+    // attempt in progress is the only name that fits then.
+    if (event.ssid.empty()) event.ssid = attempt_.ssid;
+
+    // A completion is checked against the interface, not trusted as sent: WLAN
+    // can report one for a profile that is already gone.
+    bool linked = false;
+    if (core::IsConnectionComplete(event)) {
+        std::wstring joined;
+        linked = QueryLink(event.interfaceGuid, &joined) &&
+                 (joined.empty() || joined == event.ssid);
     }
 
-    if (event.source == WLAN_NOTIFICATION_SOURCE_ACM) {
-        switch (event.code) {
-        case wlan_notification_acm_connection_start:
-            SetPhase(core::ConnectionPhase::Connecting, ssid);
-            break;
-        case wlan_notification_acm_connection_complete:
-            SetPhase(core::ConnectionPhase::Connected, ssid);
-            break;
-        case wlan_notification_acm_connection_attempt_fail:
-            SetPhase(core::ClassifyReason(event.reason), ssid);
-            break;
-        default:
-            break;
+    const core::AttemptDecision decision = core::DecideAttempt(attempt_, event, linked);
+
+    core::Log(L"network: wlan source=%s code=%lu reason=%lu ssid=\"%s\" -> %s",
+              SourceText(event.source), event.code, event.reason,
+              event.ssid.empty() ? L"-" : event.ssid.c_str(), DecisionText(decision));
+
+    switch (decision.action) {
+    case core::AttemptAction::Ignore:
+        return;
+    case core::AttemptAction::SetPhase:
+        SetPhase(decision.phase, event.ssid);
+        return;
+    case core::AttemptAction::Connected:
+        SetPhase(core::ConnectionPhase::Connected, event.ssid);
+        // Only the attempt's own SSID may turn the profile the form created
+        // into a saved network; a completion for another one leaves it alone.
+        if (!attempt_.ssid.empty() && event.ssid == attempt_.ssid) {
+            ForgetCreatedProfile();
+        }
+        return;
+    case core::AttemptAction::Failed: {
+        // A wrong password must not leave the profile this form created behind:
+        // the network would look saved and keep failing with no way to type the
+        // key again. Other failures keep it, so Cancel can still remove it.
+        const bool owned = attempt_.active;
+        SetPhase(decision.phase, event.ssid);
+        if (decision.phase == core::ConnectionPhase::FailedAuth) DeleteCreatedProfile();
+        if (owned && attempt_.active) {
+            // The panel's attempt is over. Its profile, if any, stays for
+            // Cancel, but a completion still in flight for this SSID belongs to
+            // the attempt that already failed.
+            attempt_.active = false;
+            attempt_.ignoreCompletion = true;
         }
         return;
     }
-
-    if (event.source == WLAN_NOTIFICATION_SOURCE_MSM) {
-        switch (event.code) {
-        case wlan_notification_msm_associating:
-        case wlan_notification_msm_authenticating:
-            SetPhase(core::ConnectionPhase::Authenticating, ssid);
-            break;
-        case wlan_notification_msm_connected:
-            SetPhase(core::ConnectionPhase::Connected, ssid);
-            break;
-        default:
-            break;
+    case core::AttemptAction::Disconnected:
+        // A failed attempt is usually torn down with a disconnect right after
+        // it. The failure is what the user needs to see, so only a live
+        // connection moves to Idle; a failure stays until the next attempt.
+        if (!core::IsFailurePhase(connection_.phase)) {
+            SetPhase(core::ConnectionPhase::Idle, L"");
         }
+        return;
     }
 }
 
@@ -243,9 +306,10 @@ void WINAPI Network::OnNotification(PWLAN_NOTIFICATION_DATA data, PVOID context)
     auto* self = static_cast<Network*>(context);
     if (!data || !self) return;
 
-    WlanEvent event;
+    PendingNotification event;
     event.source = data->NotificationSource;
     event.code = data->NotificationCode;
+    event.interfaceGuid = data->InterfaceGuid;
 
     if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM) {
         // The trailing profile XML makes the struct variable length: only the
@@ -285,12 +349,17 @@ void WINAPI Network::OnNotification(PWLAN_NOTIFICATION_DATA data, PVOID context)
 bool Network::ConnectSaved(const std::wstring& ssid) {
     if (!wlan_ || ssid.empty()) return false;
 
+    // A new attempt replaces everything the previous one left behind,
+    // including a completion that is still blocked.
+    attempt_ = {};
+
     PWLAN_INTERFACE_INFO_LIST interfaces = nullptr;
     if (WlanEnumInterfaces(wlan_, nullptr, &interfaces) != ERROR_SUCCESS || !interfaces) {
         return false;
     }
 
     bool started = false;
+    GUID startedGuid{};
     for (DWORD i = 0; i < interfaces->dwNumberOfItems && !started; ++i) {
         const GUID& id = interfaces->InterfaceInfo[i].InterfaceGuid;
 
@@ -317,15 +386,173 @@ bool Network::ConnectSaved(const std::wstring& ssid) {
         parameters.dwFlags = 0;
 
         started = WlanConnect(wlan_, &id, &parameters, nullptr) == ERROR_SUCCESS;
+        if (started) startedGuid = id;
     }
 
     FreeWlan(interfaces);
+
+    // Watch only this attempt: notifications for another adapter or another
+    // SSID can no longer move the strip.
+    if (started) BeginAttempt(ssid, startedGuid, false);
 
     // Progress from here comes from the notification thread; this only makes
     // the strip react on the same tick as the click.
     SetPhase(started ? core::ConnectionPhase::Connecting : core::ConnectionPhase::FailedOther,
              ssid);
     return started;
+}
+
+bool Network::ConnectNew(const core::WifiNetwork& network, const std::wstring& key) {
+    if (!wlan_ || network.ssid.empty()) return false;
+    // WlanSetProfile rejects a secure profile with an empty key, and the reason
+    // code would point at the profile rather than at the missing password.
+    if (network.secure && key.empty()) return false;
+
+    // A new attempt replaces everything the previous one left behind.
+    attempt_ = {};
+
+    std::wstring xml = core::BuildProfileXml(network.ssid, network.secure, key);
+
+    PWLAN_INTERFACE_INFO_LIST interfaces = nullptr;
+    if (WlanEnumInterfaces(wlan_, nullptr, &interfaces) != ERROR_SUCCESS || !interfaces) {
+        return false;
+    }
+
+    bool started = false;
+    for (DWORD i = 0; i < interfaces->dwNumberOfItems && !started; ++i) {
+        const GUID& id = interfaces->InterfaceInfo[i].InterfaceGuid;
+
+        // bOverwrite: the panel only offers this for a network without a profile,
+        // but a profile created by a previous attempt that failed for another
+        // reason may still be there with the old key.
+        DWORD reason = 0;
+        if (WlanSetProfile(wlan_, &id, WLAN_PROFILE_USER, xml.c_str(), nullptr, TRUE, nullptr,
+                           &reason) != ERROR_SUCCESS) {
+            wchar_t text[256] = L"";
+            WlanReasonCodeToString(reason, static_cast<DWORD>(std::size(text)), text, nullptr);
+            core::Log(L"network: WlanSetProfile for %s failed (%lu): %s", network.ssid.c_str(),
+                      reason, text);
+            continue;
+        }
+
+        // Remember what this call created before connecting: the attempt may
+        // fail authentication on a later tick, and that is when the profile has
+        // to go. The key is not kept anywhere.
+        BeginAttempt(network.ssid, id, true);
+
+        WLAN_CONNECTION_PARAMETERS parameters{};
+        parameters.wlanConnectionMode = wlan_connection_mode_profile;
+        parameters.strProfile = network.ssid.c_str();
+        parameters.pDot11Ssid = nullptr;
+        parameters.pDesiredBssidList = nullptr;
+        parameters.dot11BssType = dot11_BSS_type_any;
+        parameters.dwFlags = 0;
+
+        started = WlanConnect(wlan_, &id, &parameters, nullptr) == ERROR_SUCCESS;
+        // No attempt will ever report a failure, so the profile must not stay.
+        if (!started) DeleteCreatedProfile();
+    }
+
+    FreeWlan(interfaces);
+
+    // The document embeds the passphrase; wipe this copy before it is freed.
+    SecureZeroMemory(xml.data(), xml.size() * sizeof(wchar_t));
+
+    SetPhase(started ? core::ConnectionPhase::Connecting : core::ConnectionPhase::FailedOther,
+             network.ssid);
+    return started;
+}
+
+void Network::CancelCreatedProfile() { DeleteCreatedProfile(); }
+
+// The user asked for this network to be forgotten, so its profile goes on every
+// adapter that carries one: profiles are per interface, and leaving a copy on a
+// second one would keep the network looking saved.
+bool Network::ForgetProfile(const std::wstring& ssid) {
+    if (!wlan_ || ssid.empty()) return false;
+
+    PWLAN_INTERFACE_INFO_LIST interfaces = nullptr;
+    if (WlanEnumInterfaces(wlan_, nullptr, &interfaces) != ERROR_SUCCESS || !interfaces) {
+        return false;
+    }
+
+    bool removed = false;
+    for (DWORD i = 0; i < interfaces->dwNumberOfItems; ++i) {
+        const GUID& id = interfaces->InterfaceInfo[i].InterfaceGuid;
+        const DWORD error = WlanDeleteProfile(wlan_, &id, ssid.c_str(), nullptr);
+        if (error == ERROR_SUCCESS) {
+            removed = true;
+        } else if (error != ERROR_NOT_FOUND) {
+            core::Log(L"network: WlanDeleteProfile for %s failed (%lu)", ssid.c_str(), error);
+        }
+    }
+
+    FreeWlan(interfaces);
+
+    // A profile the form created and still tracks is this one: it is gone now, so
+    // the tracking goes too, or the Cancel that follows would only log a failure.
+    if (attempt_.createdProfile && attempt_.ssid == ssid) {
+        attempt_.createdProfile = false;
+        attempt_.active = false;
+        attempt_.ignoreCompletion = true;
+    }
+
+    if (removed) core::Log(L"network: forgot %s", ssid.c_str());
+    return removed;
+}
+
+void Network::BeginAttempt(const std::wstring& ssid, const GUID& interfaceGuid,
+                           bool createdProfile) {
+    attempt_ = core::StartAttempt(ssid, interfaceGuid, createdProfile);
+}
+
+void Network::DeleteCreatedProfile() {
+    if (!attempt_.createdProfile) return;
+
+    if (wlan_) {
+        const DWORD error = WlanDeleteProfile(wlan_, &attempt_.interfaceGuid,
+                                              attempt_.ssid.c_str(), nullptr);
+        if (error != ERROR_SUCCESS) {
+            core::Log(L"network: WlanDeleteProfile for %s failed (%lu)", attempt_.ssid.c_str(),
+                      error);
+        }
+    }
+
+    // The profile is gone, so its join cannot finish any more. A completion
+    // still in flight for this SSID belongs to an attempt that is over and must
+    // not report Connected.
+    attempt_.createdProfile = false;
+    attempt_.active = false;
+    attempt_.ignoreCompletion = true;
+}
+
+void Network::ForgetCreatedProfile() {
+    // The join succeeded: the profile becomes the saved network and stays. Only
+    // the tracking goes, so Windows may reconnect to it later.
+    attempt_.createdProfile = false;
+    attempt_.active = false;
+    attempt_.ignoreCompletion = false;
+}
+
+bool Network::QueryLink(const GUID& interfaceGuid, std::wstring* ssid) const {
+    if (ssid) ssid->clear();
+    if (!wlan_) return false;
+
+    DWORD querySize = 0;
+    void* data = nullptr;
+    if (WlanQueryInterface(wlan_, &interfaceGuid, wlan_intf_opcode_current_connection, nullptr,
+                           &querySize, &data, nullptr) != ERROR_SUCCESS ||
+        !data) {
+        return false;
+    }
+
+    const auto* connection = static_cast<const WLAN_CONNECTION_ATTRIBUTES*>(data);
+    const bool joined = connection->isState == wlan_interface_state_connected;
+    if (joined && ssid) {
+        *ssid = SsidText(connection->wlanAssociationAttributes.dot11Ssid);
+    }
+    FreeWlan(data);
+    return joined;
 }
 
 bool Network::DisconnectCurrent() {
@@ -361,6 +588,98 @@ bool Network::DisconnectCurrent() {
 
     if (disconnecting) SetPhase(core::ConnectionPhase::Idle, L"");
     return disconnecting;
+}
+
+// The native Wi-Fi profile editor, reached through wlanui.dll: it edits the
+// settings of one saved profile on one adapter, which is what makes it the right
+// dialog for a row's Properties item. The library is loaded per call so nothing
+// links against wlanui.lib, and a missing library or export is a logged failure
+// instead of a silent no-op.
+// The profile editor is a modal dialog created on our thread, and Windows refuses
+// to give it activation when the shell's flyout is the one that owns the
+// foreground. A short watcher re-asserts the foreground once the dialog exists;
+// without it the sheet is alive but deaf until the user clicks somewhere else.
+namespace {
+
+void WatchForProfileDialog() {
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(75));
+
+        HWND found = nullptr;
+        EnumWindows(
+            [](HWND window, LPARAM param) -> BOOL {
+                DWORD pid = 0;
+                GetWindowThreadProcessId(window, &pid);
+                if (pid != GetCurrentProcessId() || !IsWindowVisible(window)) return TRUE;
+
+                wchar_t cls[64]{};
+                GetClassNameW(window, cls, 64);
+                if (wcscmp(cls, L"#32770") != 0) return TRUE;
+
+                *reinterpret_cast<HWND*>(param) = window;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&found));
+
+        if (found) {
+            BringToFront(found);
+            return;
+        }
+    }
+}
+
+} // namespace
+bool Network::OpenProfileProperties(const std::wstring& profileName, HWND owner) {
+    if (profileName.empty()) {
+        core::Log(L"network: profile properties unavailable; the profile name is empty");
+        return false;
+    }
+
+    // Profiles live on an adapter: without one there is no profile to edit.
+    if (IsEqualGUID(adapterGuid_, kNoAdapter)) {
+        core::Log(
+            L"network: profile properties for %s unavailable; no WLAN interface was enumerated",
+            profileName.c_str());
+        return false;
+    }
+
+    const HMODULE library = LoadLibraryW(L"wlanui.dll");
+    if (!library) {
+        core::Log(L"network: wlanui.dll unavailable (%lu); cannot open %s", GetLastError(),
+                  profileName.c_str());
+        return false;
+    }
+
+    const auto edit = reinterpret_cast<WlanUIEditProfileFn>(
+        GetProcAddress(library, "WlanUIEditProfile"));
+    if (!edit) {
+        FreeLibrary(library);
+        core::Log(L"network: wlanui.dll has no WlanUIEditProfile; cannot open %s",
+                  profileName.c_str());
+        return false;
+    }
+
+    // The call blocks for the life of the dialog, so the attempt is logged
+    // before it: a crash or a hung editor still leaves the profile named.
+    core::Log(L"network: opening profile properties for %s", profileName.c_str());
+
+    DWORD reason = 0;
+    std::thread(WatchForProfileDialog).detach();
+    const DWORD result =
+        edit(1, profileName.c_str(), &adapterGuid_, owner, kConnectionPage, nullptr, &reason);
+    FreeLibrary(library);
+
+    if (result != ERROR_SUCCESS) {
+        wchar_t text[256] = L"";
+        WlanReasonCodeToString(reason, static_cast<DWORD>(std::size(text)), text, nullptr);
+        core::Log(L"network: WlanUIEditProfile for %s failed (%lu) reason=%lu: %s",
+                  profileName.c_str(), result, reason, text);
+        return false;
+    }
+
+    core::Log(L"network: WlanUIEditProfile for %s returned (%lu) reason=%lu", profileName.c_str(),
+              result, reason);
+    return true;
 }
 
 std::vector<core::WifiNetwork> Network::Networks() const {

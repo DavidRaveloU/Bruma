@@ -27,16 +27,20 @@ bruma::platform::Radio gRadio;
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
 constexpr UINT kTimerMs = 250;
-constexpr UINT_PTR kShowTimerId = 2;
-constexpr UINT_PTR kNetworkShowTimerId = 3;
-constexpr UINT kShowDelayMs = 200;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
 bool gHiddenForFullscreen = false;
 bool gTrackingMouse = false;
-bool gShowPending = false;
-bool gNetworkShowPending = false;
+
+using Slot = bruma::shell::Bar::Slot;
+
+// A click on an open panel's icon must close it, but the same click activates the
+// bar and that activation deactivates the panel first. Both slots are recorded
+// before the click can close anything: the open panel in WM_MOUSEACTIVATE, which
+// arrives before the activation, and the pressed slot in WM_LBUTTONDOWN.
+Slot gOpenPanel = Slot::None;
+Slot gPressedSlot = Slot::None;
 
 // Pointer position in DIPs, from window-relative pixel coordinates.
 D2D1_POINT_2F ToDip(HWND hwnd, LPARAM lParam) {
@@ -98,35 +102,25 @@ void ShowNetworkPopover(HWND hwnd) {
     gNetworkPanel.Show(static_cast<float>(dpi), NetworkIconRectPx(hwnd, dpi), bar);
 }
 
-// Arms the one-shot show delay while the pointer rests on the volume slot, and
-// disarms it as soon as the pointer leaves.
-void SyncVolumePopover(HWND hwnd) {
-    if (gBar.HoveringVolume()) {
-        if (!gVolumePopover.Visible() && !gShowPending) {
-            gShowPending = SetTimer(hwnd, kShowTimerId, kShowDelayMs, nullptr) != 0;
-        }
-        return;
+// Whether the panel owned by `slot` is on screen.
+bool PanelVisible(Slot slot) {
+    switch (slot) {
+    case Slot::Volume:
+        return gVolumePopover.Visible();
+    case Slot::Network:
+        return gNetworkPanel.Visible();
+    case Slot::Mic:
+    case Slot::None:
+        break;
     }
-    if (gShowPending) {
-        KillTimer(hwnd, kShowTimerId);
-        gShowPending = false;
-    }
+    return false;
 }
 
-// Same delay for the network slot, on its own timer so both can be armed without
-// one cancelling the other.
-void SyncNetworkPopover(HWND hwnd) {
-    if (gBar.HoveringNetwork()) {
-        if (!gNetworkPanel.Visible() && !gNetworkShowPending) {
-            gNetworkShowPending =
-                SetTimer(hwnd, kNetworkShowTimerId, kShowDelayMs, nullptr) != 0;
-        }
-        return;
-    }
-    if (gNetworkShowPending) {
-        KillTimer(hwnd, kNetworkShowTimerId);
-        gNetworkShowPending = false;
-    }
+// The panel a click can toggle, if any is on screen.
+Slot OpenPanel() {
+    if (PanelVisible(Slot::Volume)) return Slot::Volume;
+    if (PanelVisible(Slot::Network)) return Slot::Network;
+    return Slot::None;
 }
 
 void Paint(HWND hwnd) {
@@ -191,19 +185,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         return 0;
     case WM_TIMER: {
-        if (wParam == kShowTimerId) {
-            KillTimer(hwnd, kShowTimerId);
-            gShowPending = false;
-            // The bar may have been hidden (fullscreen app) while the delay ran.
-            if (IsWindowVisible(hwnd) && gBar.HoveringVolume()) ShowVolumePopover(hwnd);
-            return 0;
-        }
-        if (wParam == kNetworkShowTimerId) {
-            KillTimer(hwnd, kNetworkShowTimerId);
-            gNetworkShowPending = false;
-            if (IsWindowVisible(hwnd) && gBar.HoveringNetwork()) ShowNetworkPopover(hwnd);
-            return 0;
-        }
         bool dirty = gBar.Tick();
         if (gBar.RefreshSystemState()) dirty = true;
         if (dirty) Paint(hwnd);
@@ -216,7 +197,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         return 0;
     }
     case WM_MOUSEACTIVATE:
-        return MA_NOACTIVATE;
+        // The system sends this before the click activates the bar, and that
+        // activation is what closes an open panel. This is the last point that
+        // still sees which panel the click found open.
+        gOpenPanel = OpenPanel();
+        gPressedSlot = Slot::None;
+        // Activating the bar is what grants this process the foreground, which
+        // is what lets the panel's SetForegroundWindow succeed.
+        return MA_ACTIVATE;
     case WM_MOUSEMOVE: {
         if (!gTrackingMouse) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, 0};
@@ -224,19 +212,54 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
         if (gBar.OnMouseMove(point.x, point.y)) Paint(hwnd);
-        SyncVolumePopover(hwnd);
-        SyncNetworkPopover(hwnd);
         return 0;
     }
     case WM_MOUSELEAVE:
         gTrackingMouse = false;
         if (gBar.OnMouseLeave()) Paint(hwnd);
-        SyncVolumePopover(hwnd);
-        SyncNetworkPopover(hwnd);
         return 0;
+    case WM_LBUTTONDOWN: {
+        const D2D1_POINT_2F point = ToDip(hwnd, lParam);
+        gPressedSlot = gBar.SlotAt(point.x, point.y);
+        // A press on a bar that is already active may not have had a
+        // WM_MOUSEACTIVATE; the panel is still visible then, so trust it.
+        if (PanelVisible(gPressedSlot)) gOpenPanel = gPressedSlot;
+        return 0;
+    }
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
-        if (gBar.OnClick(point.x, point.y)) Paint(hwnd);
+        const Slot slot = gBar.SlotAt(point.x, point.y);
+        // One panel at a time, on one click: the press and the release landed on
+        // the same slot, and that slot's panel was already open before the click
+        // activated the bar.
+        const bool closing =
+            slot != Slot::None && slot == gPressedSlot && slot == gOpenPanel;
+        gPressedSlot = Slot::None;
+        gOpenPanel = Slot::None;
+
+        switch (slot) {
+        case Slot::Volume:
+            if (closing) {
+                gVolumePopover.Hide();
+            } else {
+                ShowVolumePopover(hwnd);
+            }
+            break;
+        case Slot::Network:
+            if (closing) {
+                gNetworkPanel.Hide();
+            } else {
+                ShowNetworkPopover(hwnd);
+            }
+            break;
+        case Slot::Mic:
+            // No panel: the click mutes or unmutes the capture endpoint and the
+            // bar repaints only when the endpoint accepted the change.
+            if (gAudio.ToggleMic()) Paint(hwnd);
+            break;
+        case Slot::None:
+            break;
+        }
         return 0;
     }
     case WM_DISPLAYCHANGE:
@@ -287,6 +310,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 1;
     }
     gAudio.Init();
+    gAudio.InitCapture();
     gNetwork.Init();
     // Needs the apartment CoInitializeEx already set up; no winrt::init_apartment.
     gRadio.Init();
@@ -313,10 +337,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const int height =
         MulDiv(static_cast<int>(kWindowHeightDip), static_cast<int>(GetDpiForSystem()), 96);
 
+    // The bar takes the foreground on a click: a panel can only be moved to the
+    // foreground by the process that already owns it, and this click is what
+    // gives that ownership. Windows refuses SetForegroundWindow otherwise, and
+    // the panel is shown as a background window and closes on its own
+    // deactivation before it is ever visible.
     HWND hwnd = CreateWindowExW(
-        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-        kClassName, L"Bruma", WS_POPUP, monitor.left, monitor.top, monitor.right - monitor.left,
-        height, nullptr, nullptr, instance, nullptr);
+        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, kClassName, L"Bruma",
+        WS_POPUP, monitor.left, monitor.top, monitor.right - monitor.left, height, nullptr,
+        nullptr, instance, nullptr);
     if (!hwnd) {
         core::Log(L"app: CreateWindowExW failed");
         return 1;

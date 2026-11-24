@@ -13,6 +13,10 @@ namespace bruma::shell {
 // the pointer state; all geometry comes from ui::ComputeBarLayout.
 class Bar {
 public:
+    // What a click on the system pill lands on. The two panel slots toggle their
+    // panel; Mic has no panel and toggles capture mute instead.
+    enum class Slot { None, Volume, Network, Mic };
+
     bool Init(gfx::Device& device, platform::Audio& audio, platform::Network& network);
     bool Paint(gfx::Device& device, gfx::Surface& surface);
 
@@ -22,18 +26,19 @@ public:
     // Pointer input, in DIPs. Each returns true when something must be repainted.
     bool OnMouseMove(float xDip, float yDip);
     bool OnMouseLeave();
-    bool OnClick(float xDip, float yDip);
 
-    // Re-reads system state (mute). Returns true when the visible state changed.
+    // Which panel slot, if any, the point falls on. In DIPs.
+    Slot SlotAt(float xDip, float yDip) const;
+
+    // Re-reads the system state (volume and capture mute). Returns true when the
+    // visible state changed.
     bool RefreshSystemState();
 
-    // The volume slot: hover state and its pointer target in DIPs, which the
-    // volume popover uses to anchor and to stay open.
-    bool HoveringVolume() const;
+    // The volume slot's pointer target in DIPs, which the volume panel uses to
+    // centre itself under the icon.
     D2D1_RECT_F VolumeHitRectDip() const;
 
     // The network slot, for the Wi-Fi list panel.
-    bool HoveringNetwork() const;
     D2D1_RECT_F NetworkHitRectDip() const;
 
 private:

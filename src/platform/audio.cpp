@@ -40,6 +40,34 @@ bool Audio::Init() {
     return true;
 }
 
+bool Audio::InitCapture() {
+    Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator;
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                  IID_PPV_ARGS(enumerator.GetAddressOf()));
+    if (FAILED(hr)) {
+        core::Log(L"audio: capture enumerator failed 0x%08lX", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    Microsoft::WRL::ComPtr<IMMDevice> device;
+    hr = enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, device.GetAddressOf());
+    if (FAILED(hr)) {
+        core::Log(L"audio: no default capture endpoint 0x%08lX", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+                          reinterpret_cast<void**>(capture_.GetAddressOf()));
+    if (FAILED(hr)) {
+        core::Log(L"audio: capture activate failed 0x%08lX", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    captureValid_ = true;
+    Poll();
+    return true;
+}
+
 bool Audio::ToggleMute() {
     if (!valid_) return false;
     return SetMuted(!muted_);
@@ -53,6 +81,18 @@ bool Audio::SetMuted(bool muted) {
         return false;
     }
     muted_ = muted;
+    return true;
+}
+
+bool Audio::ToggleMic() {
+    if (!captureValid_) return false;
+
+    const bool next = !micMuted_;
+    if (FAILED(capture_->SetMute(next ? TRUE : FALSE, nullptr))) {
+        core::Log(L"audio: capture SetMute failed");
+        return false;
+    }
+    micMuted_ = next;
     return true;
 }
 
@@ -85,7 +125,17 @@ bool Audio::Poll() {
     const bool changed = next != muted_ || std::fabs(level - level_) > kLevelEpsilon;
     muted_ = next;
     level_ = level;
-    return changed;
+
+    bool micChanged = false;
+    if (captureValid_) {
+        BOOL micMuted = FALSE;
+        if (SUCCEEDED(capture_->GetMute(&micMuted))) {
+            const bool nextMic = micMuted != FALSE;
+            micChanged = nextMic != micMuted_;
+            micMuted_ = nextMic;
+        }
+    }
+    return changed || micChanged;
 }
 
 } // namespace bruma::platform

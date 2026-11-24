@@ -46,7 +46,7 @@ struct BarContent {
     bool workspaceDots = true;
     bool clipboard = true;
     bool clockDate = true;
-    int systemIcons = 4;
+    int systemIcons = 5;
 };
 
 // Every rect the bar paints, in DIPs. Pure math: no device, no window.
