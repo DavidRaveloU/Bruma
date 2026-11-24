@@ -189,7 +189,7 @@ void VolumePopover::Paint() {
     }
 
     const float level = VisibleLevel();
-    const bool muted = audio_ && audio_->Muted();
+    const bool muted = audio_ && audio_->Silent();
 
     const bool drawn =
         surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {

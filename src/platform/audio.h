@@ -15,6 +15,11 @@ public:
     // The default capture endpoint. A missing microphone is not fatal: it is
     // logged once, MicMuted() stays false and ToggleMic() reports failure.
     bool InitCapture();
+    // One definition of silence for every consumer: a hard mute or the bottom
+    // of the scale, which the endpoint reports as ~0.008 rather than 0.0.
+    static constexpr float kSilentLevel = 0.012f;
+
+    bool Silent() const { return muted_ || level_ <= kSilentLevel; }
 
     bool Muted() const { return muted_; }
     bool ToggleMute();
