@@ -156,7 +156,26 @@ void VolumePopover::Tick() {
 }
 
 void VolumePopover::ToggleMute() {
-    if (audio_ && audio_->ToggleMute()) Paint();
+    if (!audio_) return;
+
+    bool repaint = false;
+    if (audio_->Muted()) {
+        // Unmuting restores what was audible before the mute.
+        audio_->SetMuted(false);
+        if (audio_->Level() <= platform::Audio::kSilentLevel) {
+            audio_->SetLevel(lastAudible_ > platform::Audio::kSilentLevel ? lastAudible_ : 1.0f);
+        }
+        repaint = true;
+    } else if (audio_->Level() <= platform::Audio::kSilentLevel) {
+        // Silence reached by lowering the slider or the hardware keys. The button
+        // is an explicit request for sound and the level cannot say what to
+        // restore, so give full volume instead of restoring zero.
+        repaint = audio_->SetLevel(1.0f);
+    } else {
+        repaint = audio_->SetMuted(true);
+    }
+
+    if (repaint) Paint();
 }
 
 void VolumePopover::SetLevelAt(float xDip, float widthDip) {
@@ -320,10 +339,17 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
                                   static_cast<float>(WHEEL_DELTA);
             // Wheeling asks for sound as well, so it unmutes like the track does.
             bool repaint = false;
-            if (audio_->Silent()) {
+            if (audio_->Muted()) {
+            // Unmuting restores what the user was listening to before muting.
             audio_->SetMuted(false);
-            if (audio_->Level() <= platform::Audio::kSilentLevel) audio_->SetLevel(lastAudible_);
+            if (audio_->Level() <= platform::Audio::kSilentLevel) {
+                audio_->SetLevel(lastAudible_ > platform::Audio::kSilentLevel ? lastAudible_ : 1.0f);
+            }
             repaint = true;
+        } else if (audio_->Level() <= platform::Audio::kSilentLevel) {
+            // Silence without mute: the button is an explicit request for sound,
+            // and the level alone cannot say which level to restore, so give full.
+            repaint = audio_->SetLevel(1.0f);
         } else {
             repaint = audio_->SetMuted(true);
         }
