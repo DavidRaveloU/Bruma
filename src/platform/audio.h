@@ -38,6 +38,10 @@ private:
     bool muted_ = false;
     float level_ = 0.0f;
     bool valid_ = false;
+
+    // Set from the setters so a change made through us is still reported by Poll:
+    // the cache is already updated, so a comparison alone would see no change.
+    bool pendingChange_ = false;
     bool micMuted_ = false;
     bool captureValid_ = false;
 };

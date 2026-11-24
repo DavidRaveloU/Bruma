@@ -81,6 +81,7 @@ bool Audio::SetMuted(bool muted) {
         return false;
     }
     muted_ = muted;
+    pendingChange_ = true;
     return true;
 }
 
@@ -107,6 +108,7 @@ bool Audio::SetLevel(float scalar) {
         return false;
     }
     level_ = scalar;
+    pendingChange_ = true;
     return true;
 }
 
@@ -135,7 +137,9 @@ bool Audio::Poll() {
             micMuted_ = nextMic;
         }
     }
-    return changed || micChanged;
+    const bool result = changed || micChanged || pendingChange_;
+    pendingChange_ = false;
+    return result;
 }
 
 } // namespace bruma::platform

@@ -29,7 +29,7 @@ constexpr float kMicSlashWidth = 1.5f;
 constexpr float kMicSlashInset = 2.0f;
 
 // A level this close to zero is silence, so the icon matches a muted endpoint.
-constexpr float kSilentLevel = 0.005f;
+constexpr float kSilentLevel = 0.012f;
 
 const wchar_t* NetworkGlyph(core::LinkState state) {
     switch (state) {
