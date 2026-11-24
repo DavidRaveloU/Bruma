@@ -53,6 +53,7 @@ public:
     bool Show(float dpi, const RECT& iconPx, const RECT& barPx);
     void Hide();
     bool Visible() const { return visible_; }
+    HWND Handle() const { return hwnd_; }
 
     // Re-reads the radio and the list after the radio changed outside the
     // panel, so the header and the rows never disagree with Windows.

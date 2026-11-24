@@ -22,6 +22,7 @@ public:
     bool Show(float dpi, const RECT& iconPx, const RECT& barPx);
     void Hide();
     bool Visible() const { return visible_; }
+    HWND Handle() const { return hwnd_; }
 
     // Driven by the bar's existing 250 ms timer: repaints when the level changed
     // elsewhere, e.g. from another app or the keyboard.

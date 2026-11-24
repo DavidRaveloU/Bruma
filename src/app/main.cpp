@@ -106,9 +106,9 @@ void ShowNetworkPopover(HWND hwnd) {
 bool PanelVisible(Slot slot) {
     switch (slot) {
     case Slot::Volume:
-        return gVolumePopover.Visible();
+        return ::IsWindowVisible(gVolumePopover.Handle()) != FALSE;
     case Slot::Network:
-        return gNetworkPanel.Visible();
+        return ::IsWindowVisible(gNetworkPanel.Handle()) != FALSE;
     case Slot::Mic:
     case Slot::None:
         break;
@@ -229,11 +229,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
         const Slot slot = gBar.SlotAt(point.x, point.y);
-        // One panel at a time, on one click: the press and the release landed on
-        // the same slot, and that slot's panel was already open before the click
-        // activated the bar.
+        // Closing is decided by what the user can see: if that slot's panel is on
+        // screen, or it was the panel the click found open before activation hid
+        // it, the click closes it. Anything else opens it. Relying on the
+        // bookkeeping alone let a panel that hides itself on deactivation reopen
+        // instead of toggling.
+        // The press record is a nicety, not a requirement: Windows does not always
+        // deliver WM_LBUTTONDOWN for the second click on an already-active bar.
+        // Without this allowance the toggle silently degraded into "open again".
+        const bool pressed = gPressedSlot == Slot::None || gPressedSlot == slot;
         const bool closing =
-            slot != Slot::None && slot == gPressedSlot && slot == gOpenPanel;
+            slot != Slot::None && pressed &&
+            (slot == gOpenPanel || PanelVisible(slot));
         gPressedSlot = Slot::None;
         gOpenPanel = Slot::None;
 
