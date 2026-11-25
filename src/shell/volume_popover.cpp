@@ -17,42 +17,21 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"BrumaVolume";
 
-// Panel geometry, in DIPs.
-constexpr float kWidthDip = 180.0f;
-constexpr float kHeightDip = 44.0f;
 constexpr float kRadius = 10.0f;
 constexpr float kStrokeWidth = 1.0f;
-constexpr float kTrackInsetX = th::PadX;
-constexpr float kMuteDip = 26.0f;
-constexpr float kMuteGap = 4.0f;
-constexpr float kTrackLeftDip = kTrackInsetX + kMuteDip + kMuteGap;
-constexpr float kTrackHeightDip = 6.0f;
 constexpr float kTrackRadius = 4.0f;
 constexpr float kKnobRadius = 5.0f;
-constexpr float kTrackHitHeightDip = 24.0f;
+constexpr float kRowRadius = 8.0f;
+constexpr float kRowTextInset = 10.0f;
+constexpr float kDotRadius = 3.0f;
+constexpr float kDotColumn = 22.0f; // room kept free of text for the dot
 constexpr float kGapDip = th::BarMarginY;
 
 constexpr float kWheelStep = 0.02f;
 constexpr float kLevelEpsilon = 1e-4f;
 
-D2D1_RECT_F TrackRect(float widthDip, float heightDip) {
-    const float midY = heightDip * 0.5f;
-    return D2D1::RectF(kTrackLeftDip, midY - kTrackHeightDip * 0.5f, widthDip - kTrackInsetX,
-                       midY + kTrackHeightDip * 0.5f);
-}
-
-// The track itself is 6 DIP tall; the click target is taller so it can be grabbed.
-D2D1_RECT_F TrackHitRect(float widthDip, float heightDip) {
-    const D2D1_RECT_F track = TrackRect(widthDip, heightDip);
-    const float midY = (track.top + track.bottom) * 0.5f;
-    return D2D1::RectF(track.left, midY - kTrackHitHeightDip * 0.5f, track.right,
-                       midY + kTrackHitHeightDip * 0.5f);
-}
-
-// 26 DIP square, immediately left of the track and vertically centred.
-D2D1_RECT_F MuteRect(float heightDip) {
-    const float top = (heightDip - kMuteDip) * 0.5f;
-    return D2D1::RectF(kTrackInsetX, top, kTrackInsetX + kMuteDip, top + kMuteDip);
+bool Inside(const D2D1_RECT_F& rect, float x, float y) {
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
 } // namespace
@@ -60,6 +39,7 @@ D2D1_RECT_F MuteRect(float heightDip) {
 bool VolumePopover::Create(gfx::Device& device, HINSTANCE instance, platform::Audio& audio) {
     device_ = &device;
     audio_ = &audio;
+    layout_ = ui::ComputeVolumePanelLayout(0);
 
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf())))) {
@@ -71,6 +51,20 @@ bool VolumePopover::Create(gfx::Device& device, HINSTANCE instance, platform::Au
         FAILED(icons_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) ||
         FAILED(icons_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER))) {
         return false;
+    }
+
+    // Device names run long ("Speakers (Realtek(R) Audio)"): one line, cut with "...".
+    if (FAILED(dwrite_->CreateTextFormat(th::UiFont, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                         th::TextSize, L"en-us", label_.GetAddressOf())) ||
+        FAILED(label_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) ||
+        FAILED(label_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP))) {
+        return false;
+    }
+    ComPtr<IDWriteInlineObject> ellipsis;
+    if (SUCCEEDED(dwrite_->CreateEllipsisTrimmingSign(label_.Get(), ellipsis.GetAddressOf()))) {
+        const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        label_->SetTrimming(&trimming, ellipsis.Get());
     }
 
     WNDCLASSEXW windowClass{};
@@ -101,15 +95,26 @@ float VolumePopover::VisibleLevel() const {
     return audio_->Level();
 }
 
+void VolumePopover::ReadOutputs() {
+    outputs_ = audio_ ? audio_->Outputs() : std::vector<core::AudioOutput>{};
+    layout_ = ui::ComputeVolumePanelLayout(static_cast<int>(outputs_.size()));
+    seenOutputRevision_ = audio_ ? audio_->OutputRevision() : 0;
+    hover_ = -1;
+}
+
 bool VolumePopover::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     if (!hwnd_ || !device_) return false;
+
+    // Which outputs exist can change between openings (a headset plugged in), so
+    // the list is read each time and the panel sized to it.
+    ReadOutputs();
 
     const auto px = [dpi](float dip) {
         return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
     };
 
-    const int widthPx = px(kWidthDip);
-    const int heightPx = px(kHeightDip);
+    const int widthPx = px(layout_.widthDip);
+    const int heightPx = px(layout_.heightDip);
     int left = (iconPx.left + iconPx.right) / 2 - widthPx / 2;
     int top = barPx.bottom + px(kGapDip);
 
@@ -152,6 +157,18 @@ void VolumePopover::Tick() {
     if (audio_ && audio_->Level() > platform::Audio::kSilentLevel) {
         lastAudible_ = audio_->Level();
     }
+
+    // The default output changed under the open panel: re-read the list. A device
+    // added or removed while it is open is only noticed at the next opening.
+    if (audio_ && audio_->OutputRevision() != seenOutputRevision_) {
+        ReadOutputs();
+        const float scale = Dpi() / 96.0f;
+        SetWindowPos(hwnd_, nullptr, 0, 0, static_cast<int>(layout_.widthDip * scale),
+                     static_cast<int>(layout_.heightDip * scale),
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        Paint();
+        return;
+    }
     if (audio_ && std::fabs(VisibleLevel() - paintLevel_) > kLevelEpsilon) Paint();
 }
 
@@ -178,28 +195,38 @@ void VolumePopover::ToggleMute() {
     if (repaint) Paint();
 }
 
-void VolumePopover::SetLevelAt(float xDip, float widthDip) {
+void VolumePopover::SetLevelAt(float xDip) {
     if (!audio_) return;
 
-    const D2D1_RECT_F track = TrackRect(widthDip, kHeightDip);
-    const float span = track.right - track.left;
+    const float span = layout_.track.right - layout_.track.left;
     if (span <= 0.0f) return;
 
     // Picking a level is an explicit request for sound, so a muted endpoint unmutes
     // even when the picked level matches the stored one.
     bool repaint = false;
     if (audio_->Muted()) {
-        // Picking a level is an explicit request for sound; the level itself is
-        // applied from the pointer below, so no restore belongs here.
+        // The level itself is applied from the pointer below, so no restore belongs here.
         audio_->SetMuted(false);
         repaint = true;
     }
 
-    const float level = std::clamp((xDip - track.left) / span, 0.0f, 1.0f);
+    const float level = std::clamp((xDip - layout_.track.left) / span, 0.0f, 1.0f);
     if (std::fabs(level - audio_->Level()) > kLevelEpsilon) {
         if (audio_->SetLevel(level)) repaint = true;
     }
     if (repaint) Paint();
+}
+
+void VolumePopover::ChooseOutput(int row) {
+    if (!audio_ || row < 0 || row >= static_cast<int>(outputs_.size())) return;
+    if (outputs_[static_cast<size_t>(row)].active) return;
+
+    if (!audio_->SetDefaultOutput(outputs_[static_cast<size_t>(row)].id)) {
+        core::Log(L"volume: could not switch output");
+    }
+    // Whether or not it took, show what Windows says is the default now.
+    ReadOutputs();
+    Paint();
 }
 
 void VolumePopover::Paint() {
@@ -220,13 +247,14 @@ void VolumePopover::Paint() {
 
     const bool drawn =
         surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
-            ComPtr<ID2D1SolidColorBrush> background, border, group, accent, dim, knob;
+            ComPtr<ID2D1SolidColorBrush> background, border, group, accent, dim, knob, hover;
             context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
             context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
             context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
             context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
             context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
             context->CreateSolidColorBrush(th::Text, knob.GetAddressOf());
+            context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
 
             // Half the stroke would be clipped if the border sat on the surface edge.
             const float half = kStrokeWidth * 0.5f;
@@ -237,9 +265,9 @@ void VolumePopover::Paint() {
 
             // The mute button reads as muted by both glyph and colour.
             ui::DrawGlyph(context, muted ? th::glyph::Mute : th::glyph::Volume, icons_.Get(),
-                          muted ? accent.Get() : dim.Get(), MuteRect(height));
+                          muted ? accent.Get() : dim.Get(), layout_.mute);
 
-            const D2D1_RECT_F track = TrackRect(width, height);
+            const D2D1_RECT_F& track = layout_.track;
             ui::FillPill(context, group.Get(), ui::RoundedRect(track, kTrackRadius));
 
             const float knobX = track.left + level * (track.right - track.left);
@@ -251,6 +279,27 @@ void VolumePopover::Paint() {
             }
             ui::DrawDot(context, knob.Get(),
                         D2D1::Point2F(knobX, (track.top + track.bottom) * 0.5f), kKnobRadius);
+
+            for (size_t i = 0; i < layout_.rows.size() && i < outputs_.size(); ++i) {
+                const D2D1_RECT_F& row = layout_.rows[i];
+                const core::AudioOutput& output = outputs_[i];
+                const bool hot = hover_ == static_cast<int>(i);
+                if (hot) ui::FillPill(context, hover.Get(), ui::RoundedRect(row, kRowRadius));
+
+                const D2D1_RECT_F text = D2D1::RectF(row.left + kRowTextInset, row.top,
+                                                     row.right - kDotColumn, row.bottom);
+                const std::wstring& name = output.name;
+                context->DrawText(name.c_str(), static_cast<UINT32>(name.size()), label_.Get(),
+                                  text, output.active || hot ? knob.Get() : dim.Get(),
+                                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                // The same accent dot the Bluetooth list puts on a connected device.
+                if (output.active) {
+                    ui::DrawDot(context, accent.Get(),
+                                D2D1::Point2F(row.right - kRowTextInset - kDotRadius,
+                                              (row.top + row.bottom) * 0.5f),
+                                kDotRadius);
+                }
+            }
         });
 
     if (drawn) paintLevel_ = level;
@@ -270,6 +319,10 @@ LRESULT CALLBACK VolumePopover::WndProc(HWND hwnd, UINT message, WPARAM wParam, 
 }
 
 LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
+    const float scale = 96.0f / Dpi();
+    const float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) * scale;
+    const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * scale;
+
     switch (message) {
     case WM_ERASEBKGND:
         return 1;
@@ -290,40 +343,47 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         break;
     case WM_LBUTTONDOWN: {
-        const float dpi = Dpi();
-        RECT client{};
-        GetClientRect(hwnd_, &client);
-        const float widthDip = static_cast<float>(client.right) * 96.0f / dpi;
-        const float heightDip = static_cast<float>(client.bottom) * 96.0f / dpi;
-        const float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / dpi;
-        const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / dpi;
-
-        const D2D1_RECT_F mute = MuteRect(heightDip);
-        if (xDip >= mute.left && xDip <= mute.right && yDip >= mute.top && yDip <= mute.bottom) {
+        if (Inside(layout_.mute, xDip, yDip)) {
             ToggleMute();
             return 0;
         }
-
-        const D2D1_RECT_F hit = TrackHitRect(widthDip, heightDip);
-        if (xDip < hit.left || xDip > hit.right || yDip < hit.top || yDip > hit.bottom) break;
-
-        SetCapture(hwnd_);
-        dragging_ = true;
-        SetLevelAt(xDip, widthDip);
-        return 0;
-    }
-    case WM_MOUSEMOVE:
-        if (dragging_) {
-            RECT client{};
-            GetClientRect(hwnd_, &client);
-            const float dpi = Dpi();
-            const float widthDip = static_cast<float>(client.right) * 96.0f / dpi;
-            const float xDip =
-                static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / dpi;
-            SetLevelAt(xDip, widthDip);
+        if (Inside(layout_.trackHit, xDip, yDip)) {
+            SetCapture(hwnd_);
+            dragging_ = true;
+            SetLevelAt(xDip);
+            return 0;
+        }
+        const int row = layout_.RowAt(xDip, yDip);
+        if (row >= 0) {
+            ChooseOutput(row);
             return 0;
         }
         break;
+    }
+    case WM_MOUSEMOVE:
+        if (dragging_) {
+            SetLevelAt(xDip);
+            return 0;
+        }
+        {
+            if (!trackingLeave_) {
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
+                trackingLeave_ = TrackMouseEvent(&track) != FALSE;
+            }
+            const int row = layout_.RowAt(xDip, yDip);
+            if (row != hover_) {
+                hover_ = row;
+                Paint();
+            }
+        }
+        break;
+    case WM_MOUSELEAVE:
+        trackingLeave_ = false;
+        if (hover_ != -1) {
+            hover_ = -1;
+            Paint();
+        }
+        return 0;
     case WM_LBUTTONUP:
         if (dragging_) {
             dragging_ = false;
@@ -340,19 +400,9 @@ LRESULT VolumePopover::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             // Wheeling asks for sound as well, so it unmutes like the track does.
             bool repaint = false;
             if (audio_->Muted()) {
-            // Unmuting restores what the user was listening to before muting.
-            audio_->SetMuted(false);
-            if (audio_->Level() <= platform::Audio::kSilentLevel) {
-                audio_->SetLevel(lastAudible_ > platform::Audio::kSilentLevel ? lastAudible_ : 1.0f);
+                audio_->SetMuted(false);
+                repaint = true;
             }
-            repaint = true;
-        } else if (audio_->Level() <= platform::Audio::kSilentLevel) {
-            // Silence without mute: the button is an explicit request for sound,
-            // and the level alone cannot say which level to restore, so give full.
-            repaint = audio_->SetLevel(1.0f);
-        } else {
-            repaint = audio_->SetMuted(true);
-        }
             if (audio_->SetLevel(audio_->Level() + notches * kWheelStep)) repaint = true;
             if (repaint) Paint();
         }

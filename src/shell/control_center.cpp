@@ -44,10 +44,12 @@ D2D1_RECT_F SliderIconRect(const D2D1_RECT_F& module) {
                        module.left + kInsetDip + kSliderIconDip, midY + kSliderIconDip * 0.5f);
 }
 
-D2D1_RECT_F SliderTrack(const D2D1_RECT_F& module) {
+// `detail` keeps the track clear of the chevron that opens the slider's own panel.
+D2D1_RECT_F SliderTrack(const D2D1_RECT_F& module, bool detail) {
     const float midY = (module.top + module.bottom) * 0.5f;
     return D2D1::RectF(SliderIconRect(module).right + kTextGapDip, midY - kTrackHeightDip * 0.5f,
-                       module.right - kInsetDip, midY + kTrackHeightDip * 0.5f);
+                       module.right - kInsetDip - (detail ? kChevronDip : 0.0f),
+                       midY + kTrackHeightDip * 0.5f);
 }
 
 // The circle holding a tile's icon. Pressing it switches the tile; pressing the
@@ -79,6 +81,8 @@ Slot DetailSlot(core::ControlId id) {
         return Slot::Network;
     case core::ControlId::Bluetooth:
         return Slot::Bluetooth;
+    case core::ControlId::Volume:
+        return Slot::Volume; // the output list lives in the volume panel
     default:
         return Slot::None;
     }
@@ -332,7 +336,9 @@ void ControlCenter::SetLevelAt(float xDip) {
         dragIndex_ >= static_cast<int>(layout_.modules.size())) {
         return;
     }
-    const D2D1_RECT_F track = SliderTrack(layout_.modules[static_cast<size_t>(dragIndex_)]);
+    const D2D1_RECT_F track =
+        SliderTrack(layout_.modules[static_cast<size_t>(dragIndex_)],
+                    DetailSlot(controls_[static_cast<size_t>(dragIndex_)].id) != Slot::None);
     const float span = track.right - track.left;
     if (span <= 0.0f) return;
     const float picked = std::clamp((xDip - track.left) / span, 0.0f, 1.0f);
@@ -429,7 +435,12 @@ void ControlCenter::Paint() {
                     ui::DrawGlyph(context, sliderGlyph, icons_.Get(),
                                   silent ? accent.Get() : dim.Get(), SliderIconRect(rect));
 
-                    const D2D1_RECT_F track = SliderTrack(rect);
+                    const bool sliderDetail = DetailSlot(module.id) != Slot::None;
+                    const D2D1_RECT_F track = SliderTrack(rect, sliderDetail);
+                    if (sliderDetail && onDetail_) {
+                        ui::DrawGlyph(context, th::glyph::ChevronRight, icons_.Get(), dim.Get(),
+                                      ChevronRect(rect));
+                    }
                     ui::FillPill(context, background.Get(),
                                  ui::RoundedRect(track, kTrackRadius));
                     const float knobX = track.left + sliderLevel * (track.right - track.left);
@@ -642,7 +653,13 @@ LRESULT ControlCenter::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
                 Paint();
                 return 0;
             }
-            const D2D1_RECT_F track = SliderTrack(rect);
+            const bool sliderDetail = DetailSlot(module.id) != Slot::None && onDetail_;
+            if (sliderDetail && Inside(ChevronRect(rect), xDip, yDip)) {
+                pressed_ = index;
+                Paint();
+                return 0;
+            }
+            const D2D1_RECT_F track = SliderTrack(rect, sliderDetail);
             if (xDip < track.left - kKnobRadius || xDip > track.right + kKnobRadius) {
                 ReleaseCapture();
                 break;
@@ -695,6 +712,17 @@ LRESULT ControlCenter::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
 
         const core::ControlModule& module = controls_[static_cast<size_t>(pressed)];
         const D2D1_RECT_F& rect = layout_.modules[static_cast<size_t>(pressed)];
+        // A slider is pressed on its icon (mute) or on its chevron (its panel).
+        if (module.kind == core::ControlKind::Slider) {
+            const Slot panel = DetailSlot(module.id);
+            if (panel != Slot::None && onDetail_ && Inside(ChevronRect(rect), xDip, yDip)) {
+                onDetail_(panel);
+                return 0;
+            }
+            Activate(module);
+            return 0;
+        }
+
         // A tile with a panel opens it from anywhere but the icon circle, which
         // switches the tile. The panel is only offered while the tile's radio
         // exists, like the chevron; without it the whole tile just switches.

@@ -62,8 +62,7 @@ inline constexpr wchar_t Lock[] = L"\uE72E";
 inline constexpr wchar_t Moon[] = L"\uE708";
 inline constexpr wchar_t ChevronRight[] = L"\uE76C";
 inline constexpr wchar_t Dismiss[] = L"\uE711";
-inline constexpr wchar_t Brightness[] = L"\uE706";
-inline constexpr wchar_t Bell[] = L"\uE7ED";
+inline constexpr wchar_t Brightness[] = L"\uE706";inline constexpr wchar_t Bell[] = L"\uE7ED";
 inline constexpr wchar_t BellOff[] = L"\uEA8F";
 } // namespace glyph
 

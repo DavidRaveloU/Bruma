@@ -3,6 +3,11 @@
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
 
+#include <string>
+#include <vector>
+
+#include "core/audio_output.h"
+
 namespace bruma::platform {
 
 // Default render endpoint (volume control) and default capture endpoint (the
@@ -35,9 +40,30 @@ public:
     bool SetLevel(float scalar);
 
     // Re-reads both endpoints. Returns true when either visible state changed.
+    // Also follows the default output: when Windows (or another app) switches it,
+    // the volume and mute state move to the new device.
     bool Poll();
 
+    // Active playback devices, the current default marked. Enumerates on the
+    // calling thread; a few milliseconds, so call it on open, not per frame.
+    std::vector<core::AudioOutput> Outputs() const;
+
+    // Makes `id` the default output for every role. Windows has no public API for
+    // this: it goes through IPolicyConfig, the interface the Sound settings page
+    // itself uses, which Microsoft does not document and could change.
+    bool SetDefaultOutput(const std::wstring& id);
+
+    // Bumped whenever the default output changed, so a panel can tell its list of
+    // outputs is stale.
+    unsigned OutputRevision() const { return outputRevision_; }
+
 private:
+    // Binds endpoint_ to the current default render device.
+    bool BindOutput();
+
+    Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator_;
+    std::wstring boundId_;
+    unsigned outputRevision_ = 0;
     Microsoft::WRL::ComPtr<IAudioEndpointVolume> endpoint_;
     Microsoft::WRL::ComPtr<IAudioEndpointVolume> capture_;
     bool muted_ = false;

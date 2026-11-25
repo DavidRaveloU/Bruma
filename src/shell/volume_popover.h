@@ -4,15 +4,21 @@
 #include <dwrite.h>
 #include <wrl/client.h>
 
+#include <vector>
+
+#include "core/audio_output.h"
 #include "gfx/surface.h"
 #include "platform/audio.h"
 #include "shell/panel.h"
+#include "ui/volume_panel_layout.h"
 
 namespace bruma::shell {
 
 // Floating volume slider and mute button, opened by a click on the bar's volume
-// slot. Owns a topmost window and its own per-pixel-alpha surface: every rect
-// inside is in DIPs, and only the window placement uses pixels.
+// slot, with the list of output devices under them when there is more than one.
+// Owns a topmost window and its own per-pixel-alpha surface: every rect inside
+// comes from ui::ComputeVolumePanelLayout in DIPs, and only the window placement
+// uses pixels.
 class VolumePopover : public Panel {
 public:
     bool Create(gfx::Device& device, HINSTANCE instance, platform::Audio& audio);
@@ -34,8 +40,12 @@ private:
     LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
 
     void Paint();
-    void SetLevelAt(float xDip, float widthDip);
+    void SetLevelAt(float xDip);
     void ToggleMute();
+
+    // Reads the playback devices and lays the panel out for them.
+    void ReadOutputs();
+    void ChooseOutput(int row);
 
     // What the panel paints: the stored level, or 0 while the endpoint is muted.
     float VisibleLevel() const;
@@ -48,6 +58,13 @@ private:
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> label_;
+
+    ui::VolumePanelLayout layout_;
+    std::vector<core::AudioOutput> outputs_;
+    unsigned seenOutputRevision_ = 0;
+    int hover_ = -1;
+    bool trackingLeave_ = false;
 
     float paintLevel_ = 0.0f;
     float lastAudible_ = 0.5f;

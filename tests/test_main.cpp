@@ -35,6 +35,7 @@ void RunBluetoothPanelLayoutTests();
 void RunBluetoothPanelTests();
 void RunBluetoothRefreshTests();
 void RunBrightnessTests();
+void RunVolumePanelLayoutTests();
 void RunControlCenterLayoutTests();
 void RunLayoutTests();
 void RunLinkStateTests();
@@ -50,6 +51,7 @@ int main() {
     RunBluetoothPanelLayoutTests();
     RunBluetoothRefreshTests();
     RunBrightnessTests();
+    RunVolumePanelLayoutTests();
     RunControlCenterLayoutTests();
     RunLayoutTests();
     RunLinkStateTests();

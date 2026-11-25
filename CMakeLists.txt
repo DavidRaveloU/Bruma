@@ -51,6 +51,7 @@ add_library(bruma_ui STATIC
     src/ui/control_center_layout.cpp
     src/ui/layout.cpp
     src/ui/notification_list_layout.cpp
+    src/ui/volume_panel_layout.cpp
     src/ui/primitives.cpp
 )
 
@@ -92,6 +93,7 @@ add_executable(bruma_tests
     tests/bluetooth_panel_tests.cpp
     tests/bluetooth_refresh_tests.cpp
     tests/brightness_tests.cpp
+    tests/volume_panel_layout_tests.cpp
     tests/control_center_layout_tests.cpp
     tests/layout_tests.cpp
     tests/link_state_tests.cpp
