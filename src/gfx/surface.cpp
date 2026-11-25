@@ -48,6 +48,106 @@ bool Surface::CreateSurface(Device& device, int widthPx, int heightPx) {
     return true;
 }
 
+bool Surface::SetMotion(Device& device, float opacity, float scale) {
+    if (!visual_ || !device.comp) return false;
+
+    Microsoft::WRL::ComPtr<IDCompositionVisual3> visual3;
+    if (FAILED(visual_.As(&visual3))) return false;
+    if (FAILED(visual3->SetOpacity(opacity))) return false;
+    const D2D1_MATRIX_3X2_F transform = D2D1::Matrix3x2F::Scale(
+        scale, scale, D2D1::Point2F(static_cast<float>(widthPx_), 0.0f));
+    // The base interface owns the 2D matrix overload; Visual3 hides it.
+    if (FAILED(visual_->SetTransform(transform))) return false;
+    device.comp->Commit();
+    return true;
+}
+
+bool Surface::Animate(Device& device, bool opening, int durationMs, float scaleFrom) {
+    if (!visual_ || !device.comp || durationMs <= 0) return false;
+
+    Microsoft::WRL::ComPtr<IDCompositionVisual3> visual3;
+    if (FAILED(visual_.As(&visual3))) return false;
+
+    // Time in DComp is seconds, so each curve is a cubic in seconds:
+    // out-cubic 1-(1-t/d)^3 on the way in, and 1-(t/d)^3 on the way out.
+    const double d = durationMs / 1000.0;
+    const float c0 = opening ? 0.0f : 1.0f;
+    const float c1 = opening ? static_cast<float>(3.0 / d) : 0.0f;
+    const float c2 = opening ? static_cast<float>(-3.0 / (d * d)) : 0.0f;
+    const float c3 = static_cast<float>((opening ? 1.0 : -1.0) / (d * d * d));
+    const float end = opening ? 1.0f : 0.0f;
+    const float k = 1.0f - scaleFrom;
+
+    Microsoft::WRL::ComPtr<IDCompositionAnimation> opacity;
+    Microsoft::WRL::ComPtr<IDCompositionAnimation> scale;
+    Microsoft::WRL::ComPtr<IDCompositionScaleTransform> transform;
+    if (FAILED(device.comp->CreateAnimation(opacity.GetAddressOf())) ||
+        FAILED(device.comp->CreateAnimation(scale.GetAddressOf())) ||
+        FAILED(device.comp->CreateScaleTransform(transform.GetAddressOf()))) {
+        return false;
+    }
+    if (FAILED(opacity->AddCubic(0.0, c0, c1, c2, c3)) || FAILED(opacity->End(d, end)) ||
+        FAILED(scale->AddCubic(0.0, scaleFrom + k * c0, k * c1, k * c2, k * c3)) ||
+        FAILED(scale->End(d, scaleFrom + k * end))) {
+        return false;
+    }
+
+    if (FAILED(transform->SetScaleX(scale.Get())) || FAILED(transform->SetScaleY(scale.Get())) ||
+        FAILED(transform->SetCenterX(static_cast<float>(widthPx_))) ||
+        FAILED(transform->SetCenterY(0.0f))) {
+        return false;
+    }
+    if (FAILED(visual_->SetTransform(transform.Get())) ||
+        FAILED(visual3->SetOpacity(opacity.Get()))) {
+        return false;
+    }
+    device.comp->Commit();
+    return true;
+}
+
+bool Surface::Slide(Device& device, bool opening, int durationMs, float offsetPx) {
+    if (!visual_ || !device.comp || durationMs <= 0) return false;
+
+    Microsoft::WRL::ComPtr<IDCompositionVisual3> visual3;
+    if (FAILED(visual_.As(&visual3))) return false;
+
+    // Same easing as Animate: out-cubic on the way in, in-cubic on the way out. The
+    // offset is the distance left to travel, so it is 1 - progress on the way in.
+    const double d = durationMs / 1000.0;
+    const float f0 = opening ? 0.0f : 1.0f;
+    const float f1 = opening ? static_cast<float>(3.0 / d) : 0.0f;
+    const float f2 = opening ? static_cast<float>(-3.0 / (d * d)) : 0.0f;
+    const float f3 = static_cast<float>((opening ? 1.0 : -1.0) / (d * d * d));
+    const float fadeEnd = opening ? 1.0f : 0.0f;
+    const float o0 = opening ? offsetPx : 0.0f;
+    const float o1 = opening ? static_cast<float>(-3.0 * offsetPx / d) : 0.0f;
+    const float o2 = opening ? static_cast<float>(3.0 * offsetPx / (d * d)) : 0.0f;
+    const float o3 = static_cast<float>((opening ? -1.0 : 1.0) * offsetPx / (d * d * d));
+    const float offsetEnd = opening ? 0.0f : offsetPx;
+
+    Microsoft::WRL::ComPtr<IDCompositionAnimation> opacity;
+    Microsoft::WRL::ComPtr<IDCompositionAnimation> offset;
+    Microsoft::WRL::ComPtr<IDCompositionTranslateTransform> transform;
+    if (FAILED(device.comp->CreateAnimation(opacity.GetAddressOf())) ||
+        FAILED(device.comp->CreateAnimation(offset.GetAddressOf())) ||
+        FAILED(device.comp->CreateTranslateTransform(transform.GetAddressOf()))) {
+        return false;
+    }
+    if (FAILED(opacity->AddCubic(0.0, f0, f1, f2, f3)) || FAILED(opacity->End(d, fadeEnd)) ||
+        FAILED(offset->AddCubic(0.0, o0, o1, o2, o3)) || FAILED(offset->End(d, offsetEnd))) {
+        return false;
+    }
+    if (FAILED(transform->SetOffsetX(offset.Get())) || FAILED(transform->SetOffsetY(0.0f))) {
+        return false;
+    }
+    if (FAILED(visual_->SetTransform(transform.Get())) ||
+        FAILED(visual3->SetOpacity(opacity.Get()))) {
+        return false;
+    }
+    device.comp->Commit();
+    return true;
+}
+
 bool Surface::Detach(Device& device) {
     surface_.Reset();
     if (visual_) visual_->SetContent(nullptr);

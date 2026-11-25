@@ -5,6 +5,7 @@
 #include "gfx/surface.h"
 #include "platform/audio.h"
 #include "platform/network.h"
+#include "shell/slot.h"
 #include "ui/layout.h"
 
 namespace bruma::shell {
@@ -13,9 +14,7 @@ namespace bruma::shell {
 // the pointer state; all geometry comes from ui::ComputeBarLayout.
 class Bar {
 public:
-    // What a click on the system pill lands on. The three panel slots toggle
-    // their panel; Mic has no panel and toggles capture mute instead.
-    enum class Slot { None, Volume, Network, Mic, Bluetooth };
+    using Slot = shell::Slot;
 
     bool Init(gfx::Device& device, platform::Audio& audio, platform::Network& network);
     bool Paint(gfx::Device& device, gfx::Surface& surface);
@@ -34,15 +33,13 @@ public:
     // visible state changed.
     bool RefreshSystemState();
 
-    // The volume slot's pointer target in DIPs, which the volume panel uses to
-    // centre itself under the icon.
-    D2D1_RECT_F VolumeHitRectDip() const;
+    // Whether the notification history holds anything; shown as a dot on the
+    // Control Center icon. Returns true when that changed.
+    bool SetUnread(bool unread);
 
-    // The network slot, for the Wi-Fi list panel.
-    D2D1_RECT_F NetworkHitRectDip() const;
-
-    // The Bluetooth slot, for the Bluetooth panel.
-    D2D1_RECT_F BluetoothHitRectDip() const;
+    // A slot's pointer target in DIPs, which its panel uses to centre itself under
+    // the icon. Empty when the slot is not on the bar at this width.
+    D2D1_RECT_F HitRectDip(Slot slot) const;
 
 private:
     ui::BarLayout Layout() const;
@@ -62,6 +59,7 @@ private:
     float widthDip_ = 0.0f;
     float heightDip_ = 0.0f;
     int hoverIndex_ = -1;
+    bool unread_ = false;
 };
 
 } // namespace bruma::shell

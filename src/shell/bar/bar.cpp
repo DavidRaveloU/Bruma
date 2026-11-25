@@ -20,6 +20,19 @@ constexpr int kVolumeIndex = 0;
 constexpr int kNetworkIndex = 1;
 constexpr int kMicIndex = 2;
 constexpr int kBluetoothIndex = 3;
+constexpr int kSettingsIndex = 4;
+
+// Where each clickable slot sits in the system pill; the one place that maps the
+// two.
+struct SlotIcon {
+    Slot slot;
+    int index;
+};
+constexpr SlotIcon kSlotIcons[] = {{Slot::Volume, kVolumeIndex},
+                                   {Slot::Network, kNetworkIndex},
+                                   {Slot::Mic, kMicIndex},
+                                   {Slot::Bluetooth, kBluetoothIndex},
+                                   {Slot::Settings, kSettingsIndex}};
 constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
 constexpr float kStateDotRadius = 2.5f;
@@ -105,18 +118,11 @@ bool Bar::OnMouseLeave() {
 }
 
 Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
-    switch (IndexAt(xDip, yDip)) {
-    case kVolumeIndex:
-        return Slot::Volume;
-    case kNetworkIndex:
-        return Slot::Network;
-    case kMicIndex:
-        return Slot::Mic;
-    case kBluetoothIndex:
-        return Slot::Bluetooth;
-    default:
-        return Slot::None;
+    const int index = IndexAt(xDip, yDip);
+    for (const SlotIcon& icon : kSlotIcons) {
+        if (icon.index == index) return icon.slot;
     }
+    return Slot::None;
 }
 
 bool Bar::RefreshSystemState() {
@@ -126,24 +132,20 @@ bool Bar::RefreshSystemState() {
     return changed;
 }
 
-D2D1_RECT_F Bar::VolumeHitRectDip() const {
-    const ui::BarLayout layout = Layout();
-    if (layout.systemIcons.count <= kVolumeIndex) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
-    return layout.systemIcons.HitAt(kVolumeIndex, kHitSize);
+bool Bar::SetUnread(bool unread) {
+    if (unread == unread_) return false;
+    unread_ = unread;
+    return true;
 }
 
-D2D1_RECT_F Bar::NetworkHitRectDip() const {
+D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     const ui::BarLayout layout = Layout();
-    if (layout.systemIcons.count <= kNetworkIndex) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
-    return layout.systemIcons.HitAt(kNetworkIndex, kHitSize);
-}
-
-D2D1_RECT_F Bar::BluetoothHitRectDip() const {
-    const ui::BarLayout layout = Layout();
-    if (layout.systemIcons.count <= kBluetoothIndex) {
-        return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+    for (const SlotIcon& icon : kSlotIcons) {
+        if (icon.slot == slot && icon.index < layout.systemIcons.count) {
+            return layout.systemIcons.HitAt(icon.index, kHitSize);
+        }
     }
-    return layout.systemIcons.HitAt(kBluetoothIndex, kHitSize);
+    return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 bool Bar::Tick() {
@@ -231,6 +233,14 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
             // reads as "sound off".
             if (i == kMicIndex && micMuted) {
                 ui::DrawSlash(context, danger.Get(), slot, kMicSlashWidth, kMicSlashInset);
+            }
+
+            // Something waits in the notification history. Accent, not danger: it
+            // is news, not a fault.
+            if (i == kSettingsIndex && unread_) {
+                ui::DrawDot(context, accent.Get(),
+                            D2D1::Point2F(slot.right - kStateDotRadius, slot.top + kStateDotRadius),
+                            kStateDotRadius);
             }
 
             // Linked but no internet: same glyph plus a problem marker, so the
