@@ -13,7 +13,7 @@ Requires Visual Studio 2022+ (MSVC) and the Windows 10/11 SDK.
 ## Layout
 
     src/app        bootstrap and wiring only
-    src/core       paths, logging, settings, i18n (no UI, no GPU)
+    src/core       paths, logging, panel and device models (no UI, no GPU)
     src/platform   Win32: windows, appbar, monitors, DPI
     src/gfx        D3D11, Direct2D, DirectComposition, surfaces
     src/ui         theme tokens, layout math, drawing primitives

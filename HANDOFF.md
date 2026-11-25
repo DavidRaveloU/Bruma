@@ -113,9 +113,21 @@ Rules that matter:
   (classic + LE); the connection state comes from `BluetoothLEDevice::ConnectionStatus`, and
   `paired` is `IsPaired || connected` because Windows reports `IsPaired == false` for the
   controller while it is connected (`core::IsPairedState`).
-- `17.670 checks, 0 failures` — the Bluetooth panel model and layout suites add 4.440 checks,
-  the LE / dual-radio rules add 23, and the removal / scan / pairing rules (ADR 0008) add 57;
-  the previous 13.137 still pass.
+- Bluetooth radio cycle and the context menu — **fixed 2026-11-24** (ADR 0009):
+  - Switching the radio off and on with a device paired used to take **10.5 s** for the row to
+    come back while the controller reconnected at once. Two causes: the read taken right after
+    the switch answered with nothing *and* consumed the only reason to read again, and the
+    device watchers stop with the radio and were never restarted. Now the list is read on every
+    poll while the radio settles (`core::ListRefresh`, tests) and `RestartWatcher` brings the
+    watchers back on every `Off → On`. Measured with `bt_probe radio`: **0.8–1.6 s**.
+  - A context menu that was dismissed used to leave the mouse capture on its own hidden window
+    (`ShowWindow(SW_HIDE)` does not release it — measured), so every later click went to a
+    window nobody could see: the switch and *Pair new device* were dead until the panel was
+    closed and reopened. `CloseMenu` releases it in both panels. Proven with the capture window
+    before the fix (`class="BrumaBluetoothMenu" visible=0`) and after (`00000000`).
+- `17.689 checks, 0 failures` — the Bluetooth panel model and layout suites add 4.440 checks,
+  the LE / dual-radio rules add 23, the removal / scan / pairing rules (ADR 0008) add 57, and
+  the refresh policy (ADR 0009) adds 19; the previous 13.137 still pass.
 
 ### Known broken / unfinished
 1. **The connection attempt never fails.** Notifications log `msm code=8 → ignored` forever, so
@@ -135,7 +147,7 @@ Rules that matter:
    (`NOTIFYICONDATA`). WacOS `src/shell/tray.cpp` is the reference.
 6. 802.1X / enterprise Wi-Fi, hidden networks (manual SSID): not implemented.
 7. "Forget" is implemented but was never verified by the hands of an agent.
-8. Mic glyph unmuted uses `TextDim` while neighbours use `Text` — visual inconsistency, one line.
+8. ~~Mic glyph unmuted uses `TextDim`~~ — outdated: in `bar.cpp` the *volume* icon is the one that uses `TextDim` when not silent, and the mic uses `Text`. Check whether that is intended.
 9. `odd/tasks/bruma-bar.md` S11 still documents media 700 / date 820 / 4→3→2; the code uses
    740 / 860 / 5→4→3→2. Update the spec.
 10. ~~Bluetooth pairing and removal are still unexercised against hardware.~~ **Done 2026-11-24**
@@ -180,6 +192,8 @@ These each cost hours. They are the reason several decisions look odd.
 | The cached nearby AEP read shows nothing | `IsPaired:=False AND IssueInquiry:=False` returned 0 devices seconds after an inquiry had found the controller — Windows does not keep unpaired devices in that cache | it is a cheap extra, never the fast path (ADR 0008) |
 | "Pair new device" always fails | the parameterless `PairAsync()` registers no ceremony; a device asking to be confirmed answers `RequiredHandlerNotRegistered` (16) | register `PairingRequested`, `Accept()` on `ConfirmOnly`, call `Pairing().Custom().PairAsync(ConfirmOnly)` (ADR 0008) |
 | "Remove device" reports success and the row stays | `AlreadyUnpaired` was mapped to success, and `GetDeviceSelectorFromPairingState(true)` also returns every *cached* device, so the row came back | `core::KeepOnlyPaired`, `core::UnpairTargets`, `core::DecideRemoval` — re-read the list, never trust the status alone (ADR 0008) |
+| The paired row takes ~10 s to come back after switching the radio off and on, while the device reconnects at once | (1) the read right after `SetAdapterOn(true)` answers with nothing and consumed the dirty flag, so the next read was the 40-poll backstop; (2) both device watchers answer `Stopped` when the radio goes off and nothing restarted them | `core::ListRefresh` reads on every poll while the radio settles (tests), and `NoteAdapter` restarts the watchers on `Off → On` (ADR 0009) |
+| After "Remove device", the whole Bluetooth panel is inert — switch, Pair button, rows — until it is closed and reopened | the context menu takes the mouse capture on press, and **`ShowWindow(SW_HIDE)` does not release it**: the hidden menu keeps receiving every click. Clicking the bar activates it, which releases the capture — hence "reopening fixes it" | `ReleaseCapture()` in the menu's `CloseMenu` (Bluetooth and Wi-Fi panels); measured with `GetGUIThreadInfo(...).hwndCapture` (ADR 0009) |
 
 ## 6. Interaction model (settled, do not change silently)
 
@@ -206,6 +220,9 @@ Read `docs/adr/`:
 - `0008-pair-remove-and-fast-scan.md` - why pairing registers a ceremony, why removal asks every
   endpoint and then re-reads the list, and why the scan watches advertisements (with the
   measurements that killed the three beliefs before it)
+- `0009-radio-cycle-and-menu-capture.md` - why the paired list is read on every poll while a
+  radio that just came back settles, why the watcher is restarted with the radio, and why a
+  dismissed menu must release the mouse capture (with the measurements)
 
 `odd/tasks/bruma-bar.md` holds: the definition of "bar finished" (a checklist), the numbered
 specs `S#`, the task table `T#` with state and evidence, and the log `L#` with the user's own
@@ -239,7 +256,8 @@ words. Append changes there; never rewrite history in it.
 - Settings: `%APPDATA%\Bruma\` (not yet used).
 - Bluetooth without a mouse: `build\windows-x64\Release\bt_probe.exe` — no argument for the
   paired list and a timed scan, `stop` to abandon a scan, `pair <id>` / `unpair <id>` to run one
-  attempt. It links `bruma_platform` + `bruma_core` only: no window, no GPU.
+  attempt, `radio` to cycle the adapter and time the paired list's return. It links
+  `bruma_platform` + `bruma_core` only: no window, no GPU.
 - Test binary links only `bruma_ui` + `bruma_core`: **no window or GPU code is unit-tested**.
   Verification for shell code is build + visual + log, and for the Bluetooth paths the probe
   above.

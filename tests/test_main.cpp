@@ -33,8 +33,14 @@ void ReportNear(const char* expression, const char* file, int line, double actua
 void RunBluetoothDeviceTests();
 void RunBluetoothPanelLayoutTests();
 void RunBluetoothPanelTests();
+void RunBluetoothRefreshTests();
+void RunBrightnessTests();
+void RunControlCenterLayoutTests();
 void RunLayoutTests();
 void RunLinkStateTests();
+void RunNotificationListLayoutTests();
+void RunNotificationTests();
+void RunPanelHostTests();
 void RunWifiOrderTests();
 void RunWifiConnectionTests();
 
@@ -42,8 +48,14 @@ int main() {
     RunBluetoothDeviceTests();
     RunBluetoothPanelTests();
     RunBluetoothPanelLayoutTests();
+    RunBluetoothRefreshTests();
+    RunBrightnessTests();
+    RunControlCenterLayoutTests();
     RunLayoutTests();
     RunLinkStateTests();
+    RunNotificationListLayoutTests();
+    RunNotificationTests();
+    RunPanelHostTests();
     RunWifiOrderTests();
     RunWifiConnectionTests();
 

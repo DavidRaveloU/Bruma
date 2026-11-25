@@ -15,8 +15,11 @@ include(cmake/BrumaWarnings.cmake)
 add_library(bruma_core STATIC
     src/core/bluetooth_device.cpp
     src/core/bluetooth_panel.cpp
+    src/core/bluetooth_refresh.cpp
+    src/core/brightness.cpp
     src/core/link_state.cpp
     src/core/log.cpp
+    src/core/notification.cpp
     src/core/ordinal.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
@@ -25,11 +28,16 @@ add_library(bruma_core STATIC
 
 add_library(bruma_platform STATIC
     src/platform/appbar.cpp
+    src/platform/appearance.cpp
     src/platform/audio.cpp
     src/platform/bluetooth.cpp
     src/platform/display.cpp
     src/platform/focus.cpp
     src/platform/network.cpp
+    src/platform/app_launch.cpp
+    src/platform/brightness.cpp
+    src/platform/notifications.cpp
+    src/platform/toast_suppressor.cpp
     src/platform/radio.cpp
 )
 
@@ -40,14 +48,18 @@ add_library(bruma_gfx STATIC
 
 add_library(bruma_ui STATIC
     src/ui/bluetooth_panel_layout.cpp
+    src/ui/control_center_layout.cpp
     src/ui/layout.cpp
+    src/ui/notification_list_layout.cpp
     src/ui/primitives.cpp
 )
 
 add_library(bruma_shell STATIC
     src/shell/bar/bar.cpp
     src/shell/bluetooth_panel.cpp
+    src/shell/control_center.cpp
     src/shell/network_panel.cpp
+    src/shell/toast_banner.cpp
     src/shell/volume_popover.cpp
 )
 
@@ -62,23 +74,30 @@ foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma)
 endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
-target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 wlanapi iphlpapi
-                                                      windowsapp)
+target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
 target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_ui bruma_core
                                       user32 shell32)
 
-# Tests: layout math only. No GPU, no windows.
+# Tests: pure logic only (layouts, models, link state, the panel host). No GPU, no
+# windows.
 enable_testing()
 add_executable(bruma_tests
     tests/test_main.cpp
     tests/bluetooth_device_tests.cpp
     tests/bluetooth_panel_layout_tests.cpp
     tests/bluetooth_panel_tests.cpp
+    tests/bluetooth_refresh_tests.cpp
+    tests/brightness_tests.cpp
+    tests/control_center_layout_tests.cpp
     tests/layout_tests.cpp
     tests/link_state_tests.cpp
+    tests/notification_list_layout_tests.cpp
+    tests/notification_tests.cpp
+    tests/panel_host_tests.cpp
     tests/wifi_connection_tests.cpp
     tests/wifi_order_tests.cpp
 )
@@ -90,6 +109,10 @@ set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Bruma)
 # A developer tool, not part of the shell: it drives platform::Bluetooth exactly as
 # the bar does and prints timings, so a scan, a pairing and a removal can be
 # measured without a mouse and without the GPU stack. No window, no D2D.
+add_executable(notif_probe tools/notif_probe.cpp)
+target_compile_definitions(notif_probe PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(notif_probe PRIVATE windowsapp bruma_warnings)
+
 add_executable(bt_probe tools/bt_probe.cpp)
 target_compile_definitions(bt_probe PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(bt_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

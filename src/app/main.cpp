@@ -8,10 +8,17 @@
 #include "platform/bluetooth.h"
 #include "platform/display.h"
 #include "platform/network.h"
+#include "platform/notifications.h"
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
 #include "shell/bluetooth_panel.h"
+#include "platform/app_launch.h"
+#include "platform/brightness.h"
+#include "platform/toast_suppressor.h"
+#include "shell/control_center.h"
+#include "shell/toast_banner.h"
 #include "shell/network_panel.h"
+#include "shell/panel_host.h"
 #include "shell/volume_popover.h"
 #include "ui/theme.h"
 
@@ -23,10 +30,16 @@ bruma::shell::Bar gBar;
 bruma::shell::VolumePopover gVolumePopover;
 bruma::shell::NetworkPanel gNetworkPanel;
 bruma::shell::BluetoothPanel gBluetoothPanel;
+bruma::shell::ControlCenter gControlCenter;
+bruma::shell::ToastBanner gToast;
+bruma::platform::ToastSuppressor gToastSuppressor;
+bruma::shell::PanelHost gPanels;
 bruma::platform::Audio gAudio;
 bruma::platform::Network gNetwork;
 bruma::platform::Bluetooth gBluetooth;
 bruma::platform::Radio gRadio;
+bruma::platform::Notifications gNotifications;
+bruma::platform::Brightness gBrightness;
 
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
@@ -34,17 +47,13 @@ constexpr UINT kTimerMs = 250;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
+// The bar window, for callbacks that open a panel from outside the bar's WndProc.
+HWND gBarWindow = nullptr;
+
 bool gHiddenForFullscreen = false;
 bool gTrackingMouse = false;
 
-using Slot = bruma::shell::Bar::Slot;
-
-// A click on an open panel's icon must close it, but the same click activates the
-// bar and that activation deactivates the panel first. Both slots are recorded
-// before the click can close anything: the open panel in WM_MOUSEACTIVATE, which
-// arrives before the activation, and the pressed slot in WM_LBUTTONDOWN.
-Slot gOpenPanel = Slot::None;
-Slot gPressedSlot = Slot::None;
+using Slot = bruma::shell::Slot;
 
 // Pointer position in DIPs, from window-relative pixel coordinates.
 D2D1_POINT_2F ToDip(HWND hwnd, LPARAM lParam) {
@@ -62,96 +71,17 @@ int WindowHeightPx(HWND hwnd) {
     return MulDiv(static_cast<int>(kWindowHeightDip), static_cast<int>(dpi), 96);
 }
 
-// The volume slot's pointer target in screen pixels; the bar window has no frame,
-// so the window origin is the client origin.
-RECT VolumeIconRectPx(HWND hwnd, UINT dpi) {
+// A slot's pointer target in screen pixels; the bar window has no frame, so the
+// window origin is the client origin.
+RECT IconRectPx(HWND hwnd, UINT dpi, Slot slot) {
     RECT bar{};
     GetWindowRect(hwnd, &bar);
-    const D2D1_RECT_F icon = gBar.VolumeHitRectDip();
+    const D2D1_RECT_F icon = gBar.HitRectDip(slot);
     const auto px = [dpi](float dip) {
         return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
     };
     return RECT{bar.left + px(icon.left), bar.top + px(icon.top), bar.left + px(icon.right),
                 bar.top + px(icon.bottom)};
-}
-
-// Same as the volume slot, one icon to the right.
-RECT NetworkIconRectPx(HWND hwnd, UINT dpi) {
-    RECT bar{};
-    GetWindowRect(hwnd, &bar);
-    const D2D1_RECT_F icon = gBar.NetworkHitRectDip();
-    const auto px = [dpi](float dip) {
-        return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
-    };
-    return RECT{bar.left + px(icon.left), bar.top + px(icon.top), bar.left + px(icon.right),
-                bar.top + px(icon.bottom)};
-}
-
-// Same again for Bluetooth, two icons past the network one.
-RECT BluetoothIconRectPx(HWND hwnd, UINT dpi) {
-    RECT bar{};
-    GetWindowRect(hwnd, &bar);
-    const D2D1_RECT_F icon = gBar.BluetoothHitRectDip();
-    const auto px = [dpi](float dip) {
-        return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96);
-    };
-    return RECT{bar.left + px(icon.left), bar.top + px(icon.top), bar.left + px(icon.right),
-                bar.top + px(icon.bottom)};
-}
-
-void ShowVolumePopover(HWND hwnd) {
-    UINT dpi = GetDpiForWindow(hwnd);
-    if (dpi == 0) dpi = 96;
-    RECT bar{};
-    GetWindowRect(hwnd, &bar);
-    // One floating panel at a time: the slots are neighbours.
-    gNetworkPanel.Hide();
-    gBluetoothPanel.Hide();
-    gVolumePopover.Show(static_cast<float>(dpi), VolumeIconRectPx(hwnd, dpi), bar);
-}
-
-void ShowNetworkPopover(HWND hwnd) {
-    UINT dpi = GetDpiForWindow(hwnd);
-    if (dpi == 0) dpi = 96;
-    RECT bar{};
-    GetWindowRect(hwnd, &bar);
-    gVolumePopover.Hide();
-    gBluetoothPanel.Hide();
-    gNetworkPanel.Show(static_cast<float>(dpi), NetworkIconRectPx(hwnd, dpi), bar);
-}
-
-void ShowBluetoothPopover(HWND hwnd) {
-    UINT dpi = GetDpiForWindow(hwnd);
-    if (dpi == 0) dpi = 96;
-    RECT bar{};
-    GetWindowRect(hwnd, &bar);
-    gVolumePopover.Hide();
-    gNetworkPanel.Hide();
-    gBluetoothPanel.Show(static_cast<float>(dpi), BluetoothIconRectPx(hwnd, dpi), bar);
-}
-
-// Whether the panel owned by `slot` is on screen.
-bool PanelVisible(Slot slot) {
-    switch (slot) {
-    case Slot::Volume:
-        return ::IsWindowVisible(gVolumePopover.Handle()) != FALSE;
-    case Slot::Network:
-        return ::IsWindowVisible(gNetworkPanel.Handle()) != FALSE;
-    case Slot::Bluetooth:
-        return ::IsWindowVisible(gBluetoothPanel.Handle()) != FALSE;
-    case Slot::Mic:
-    case Slot::None:
-        break;
-    }
-    return false;
-}
-
-// The panel a click can toggle, if any is on screen.
-Slot OpenPanel() {
-    if (PanelVisible(Slot::Volume)) return Slot::Volume;
-    if (PanelVisible(Slot::Network)) return Slot::Network;
-    if (PanelVisible(Slot::Bluetooth)) return Slot::Bluetooth;
-    return Slot::None;
 }
 
 void Paint(HWND hwnd) {
@@ -218,14 +148,24 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case WM_TIMER: {
         bool dirty = gBar.Tick();
         if (gBar.RefreshSystemState()) dirty = true;
-        // The Bluetooth model stays live whether or not its panel is open. The
-        // panel is a window of its own, so a change repaints it and never the
-        // bar: nothing in the bar renders Bluetooth yet.
-        if (gBluetooth.Poll()) gBluetoothPanel.Refresh();
+        if (gBar.SetUnread(gNotifications.Count() > 0)) dirty = true;
+        // The Bluetooth model stays live whether or not its panel is open. While
+        // the panel is on screen the model reads on the panel's own cadence, so a
+        // device that powers off stops looking connected; hidden, only events
+        // read. The panel is a window of its own, so a change repaints it and
+        // never the bar: nothing in the bar renders Bluetooth yet.
+        if (gBluetooth.Poll(gBluetoothPanel.Visible())) gBluetoothPanel.Refresh();
         if (dirty) Paint(hwnd);
-        gVolumePopover.Tick();
-        gNetworkPanel.Tick();
-        gBluetoothPanel.Tick();
+        gPanels.Tick();
+        {
+            // The Control Center already lists what arrives, and a hidden bar
+            // (a fullscreen app) means nothing should pop over it.
+            UINT dpi = GetDpiForWindow(hwnd);
+            RECT barRect{};
+            GetWindowRect(hwnd, &barRect);
+            gToast.Tick(gNotifications, static_cast<float>(dpi ? dpi : 96), barRect,
+                        !gControlCenter.Visible() && !gHiddenForFullscreen);
+        }
         // The radio can also be switched from Windows itself; the panel is
         // repainted only when the cached state actually moved.
         if (gRadio.Poll()) gNetworkPanel.Refresh();
@@ -236,8 +176,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // The system sends this before the click activates the bar, and that
         // activation is what closes an open panel. This is the last point that
         // still sees which panel the click found open.
-        gOpenPanel = OpenPanel();
-        gPressedSlot = Slot::None;
+        gPanels.OnMouseActivate();
         // Activating the bar is what grants this process the foreground, which
         // is what lets the panel's SetForegroundWindow succeed.
         return MA_ACTIVATE;
@@ -256,60 +195,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         return 0;
     case WM_LBUTTONDOWN: {
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
-        gPressedSlot = gBar.SlotAt(point.x, point.y);
-        // A press on a bar that is already active may not have had a
-        // WM_MOUSEACTIVATE; the panel is still visible then, so trust it.
-        if (PanelVisible(gPressedSlot)) gOpenPanel = gPressedSlot;
+        gPanels.OnPress(gBar.SlotAt(point.x, point.y));
         return 0;
     }
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
         const Slot slot = gBar.SlotAt(point.x, point.y);
-        // Closing is decided by what the user can see: if that slot's panel is on
-        // screen, or it was the panel the click found open before activation hid
-        // it, the click closes it. Anything else opens it. Relying on the
-        // bookkeeping alone let a panel that hides itself on deactivation reopen
-        // instead of toggling.
-        // The press record is a nicety, not a requirement: Windows does not always
-        // deliver WM_LBUTTONDOWN for the second click on an already-active bar.
-        // Without this allowance the toggle silently degraded into "open again".
-        const bool pressed = gPressedSlot == Slot::None || gPressedSlot == slot;
-        const bool closing =
-            slot != Slot::None && pressed &&
-            (slot == gOpenPanel || PanelVisible(slot));
-        gPressedSlot = Slot::None;
-        gOpenPanel = Slot::None;
-
-        switch (slot) {
-        case Slot::Volume:
-            if (closing) {
-                gVolumePopover.Hide();
-            } else {
-                ShowVolumePopover(hwnd);
-            }
-            break;
-        case Slot::Network:
-            if (closing) {
-                gNetworkPanel.Hide();
-            } else {
-                ShowNetworkPopover(hwnd);
-            }
-            break;
-        case Slot::Mic:
-            // No panel: the click mutes or unmutes the capture endpoint and the
-            // bar repaints only when the endpoint accepted the change.
-            if (gAudio.ToggleMic()) Paint(hwnd);
-            break;
-        case Slot::Bluetooth:
-            if (closing) {
-                gBluetoothPanel.Hide();
-            } else {
-                ShowBluetoothPopover(hwnd);
-            }
-            break;
-        case Slot::None:
-            break;
+        UINT dpi = GetDpiForWindow(hwnd);
+        if (dpi == 0) dpi = 96;
+        RECT bar{};
+        GetWindowRect(hwnd, &bar);
+        if (gPanels.OnRelease(slot, static_cast<float>(dpi), IconRectPx(hwnd, dpi, slot), bar)) {
+            return 0;
         }
+        // No panel: the microphone click mutes or unmutes the capture endpoint and
+        // the bar repaints only when the endpoint accepted the change.
+        if (slot == Slot::Mic && gAudio.ToggleMic()) Paint(hwnd);
         return 0;
     }
     case WM_DISPLAYCHANGE:
@@ -321,9 +222,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         SetWindowPos(hwnd, nullptr, target->left, target->top, target->right - target->left,
                      target->bottom - target->top, SWP_NOZORDER | SWP_NOACTIVATE);
         gSurface.Detach(gDevice);
-        gVolumePopover.Hide();
-        gNetworkPanel.Hide();
-        gBluetoothPanel.Hide();
+        gPanels.HideAll();
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
         Paint(hwnd);
         return 0;
@@ -347,6 +246,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     using namespace bruma;
 
     core::Log(L"app: start, log at %s", core::LogPath());
+
+    // A bar owns an appbar reservation, a topmost window per monitor and global
+    // timers. A second process cannot share any of that: it draws a second bar
+    // over the same work area and doubles every poll. One instance, enforced by a
+    // named mutex; the loser exits without touching anything.
+    HANDLE singleInstance = CreateMutexW(nullptr, TRUE, L"Local\\Bruma.Bar.Singleton");
+    if (singleInstance && GetLastError() == ERROR_ALREADY_EXISTS) {
+        core::Log(L"app: another instance is already running; exiting");
+        CloseHandle(singleInstance);
+        return 0;
+    }
+
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     // Core Audio needs an apartment; the bar runs on the UI thread.
@@ -366,6 +277,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // Needs the apartment CoInitializeEx already set up; no winrt::init_apartment.
     gBluetooth.Init();
     gRadio.Init();
+    gNotifications.Init();
+    gBrightness.Init();
+    // Its window hook is delivered through this thread's message loop.
+    gToastSuppressor.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
@@ -379,6 +294,31 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!gBluetoothPanel.Create(gDevice, instance, gBluetooth)) {
         core::Log(L"app: bluetooth panel create failed");
     }
+    if (!gControlCenter.Create(gDevice, instance, gAudio, gRadio, gBluetooth, gNotifications,
+                            gToast, gBrightness)) {
+        core::Log(L"app: control center create failed");
+    }
+    if (!gToast.Create(gDevice, instance)) core::Log(L"app: toast banner create failed");
+    gToast.SetQuietHandler([](bool quiet) { gToastSuppressor.MuteSound(quiet); });
+    // Like Windows' own banner: a click opens the app that sent it and the
+    // notification is handled, so it leaves the history too.
+    gToast.SetClickHandler([](const core::NotificationEntry& entry) {
+        platform::ActivateApp(entry.aumid);
+        gNotifications.Dismiss(entry.id);
+    });
+    gPanels.Register(Slot::Settings, gControlCenter);
+    // A tile's chevron hands over to that slot's own panel, anchored to its icon.
+    gControlCenter.SetDetailHandler([](Slot slot) {
+        HWND bar = gBarWindow;
+        UINT dpi = GetDpiForWindow(bar);
+        if (dpi == 0) dpi = 96;
+        RECT barRect{};
+        GetWindowRect(bar, &barRect);
+        gPanels.Show(slot, static_cast<float>(dpi), IconRectPx(bar, dpi, slot), barRect);
+    });
+    gPanels.Register(Slot::Volume, gVolumePopover);
+    gPanels.Register(Slot::Network, gNetworkPanel);
+    gPanels.Register(Slot::Bluetooth, gBluetoothPanel);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
@@ -406,6 +346,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
+    gBarWindow = hwnd;
     if (!platform::RegisterAppBar(hwnd)) core::Log(L"app: appbar registration failed");
     platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
 
@@ -422,6 +363,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // Release the watcher before the apartment goes away.
     gBluetooth.Shutdown();
     gRadio.Shutdown();
+    gNotifications.Shutdown();
+    gBrightness.Shutdown();
+    // Puts Windows' banners back; it must not be skipped on a normal exit.
+    gToastSuppressor.Shutdown();
     CoUninitialize();
     return 0;
 }
