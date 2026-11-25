@@ -104,20 +104,37 @@ int Bar::IndexAt(float xDip, float yDip) const {
     return layout.systemIcons.IndexAt(D2D1::Point2F(xDip, yDip), kHitSize);
 }
 
+// The power button is not one of the system icons; its pointer target is a square
+// centred on the glyph, like theirs.
+static D2D1_RECT_F PowerHitRect(const ui::BarLayout& layout) {
+    const float midX = (layout.power.left + layout.power.right) * 0.5f;
+    const float midY = (layout.power.top + layout.power.bottom) * 0.5f;
+    return D2D1::RectF(midX - kHitSize * 0.5f, midY - kHitSize * 0.5f, midX + kHitSize * 0.5f,
+                       midY + kHitSize * 0.5f);
+}
+
+static bool InsideRect(const D2D1_RECT_F& rect, float x, float y) {
+    return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
 bool Bar::OnMouseMove(float xDip, float yDip) {
     const int next = IndexAt(xDip, yDip);
-    if (next == hoverIndex_) return false;
+    const bool power = InsideRect(PowerHitRect(Layout()), xDip, yDip);
+    if (next == hoverIndex_ && power == hoverPower_) return false;
     hoverIndex_ = next;
+    hoverPower_ = power;
     return true;
 }
 
 bool Bar::OnMouseLeave() {
-    if (hoverIndex_ < 0) return false;
+    if (hoverIndex_ < 0 && !hoverPower_) return false;
     hoverIndex_ = -1;
+    hoverPower_ = false;
     return true;
 }
 
 Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
+    if (InsideRect(PowerHitRect(Layout()), xDip, yDip)) return Slot::Power;
     const int index = IndexAt(xDip, yDip);
     for (const SlotIcon& icon : kSlotIcons) {
         if (icon.index == index) return icon.slot;
@@ -140,6 +157,7 @@ bool Bar::SetUnread(bool unread) {
 
 D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     const ui::BarLayout layout = Layout();
+    if (slot == Slot::Power) return PowerHitRect(layout);
     for (const SlotIcon& icon : kSlotIcons) {
         if (icon.slot == slot && icon.index < layout.systemIcons.count) {
             return layout.systemIcons.HitAt(icon.index, kHitSize);
@@ -252,7 +270,11 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                             kStateDotRadius);
             }
         }
-        ui::DrawGlyph(context, th::glyph::Power, icons_.Get(), dim.Get(), layout.power);
+        if (hoverPower_) {
+            ui::FillPill(context, hover.Get(), ui::RoundedRect(PowerHitRect(layout), kHoverRadius));
+        }
+        ui::DrawGlyph(context, th::glyph::Power, icons_.Get(), hoverPower_ ? text.Get() : dim.Get(),
+                      layout.power);
         ui::DrawGlyph(context, layout.content.clockDate ? clockFull_ : clockShort_, clock_.Get(),
                       text.Get(), layout.clock);
 

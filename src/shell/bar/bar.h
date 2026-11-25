@@ -59,6 +59,7 @@ private:
     float widthDip_ = 0.0f;
     float heightDip_ = 0.0f;
     int hoverIndex_ = -1;
+    bool hoverPower_ = false;
     bool unread_ = false;
 };
 

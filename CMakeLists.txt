@@ -17,6 +17,7 @@ add_library(bruma_core STATIC
     src/core/bluetooth_panel.cpp
     src/core/bluetooth_refresh.cpp
     src/core/brightness.cpp
+    src/core/power_action.cpp
     src/core/link_state.cpp
     src/core/log.cpp
     src/core/notification.cpp
@@ -36,6 +37,7 @@ add_library(bruma_platform STATIC
     src/platform/network.cpp
     src/platform/app_launch.cpp
     src/platform/brightness.cpp
+    src/platform/power.cpp
     src/platform/notifications.cpp
     src/platform/toast_suppressor.cpp
     src/platform/radio.cpp
@@ -52,6 +54,7 @@ add_library(bruma_ui STATIC
     src/ui/layout.cpp
     src/ui/notification_list_layout.cpp
     src/ui/volume_panel_layout.cpp
+    src/ui/power_panel_layout.cpp
     src/ui/primitives.cpp
 )
 
@@ -61,6 +64,7 @@ add_library(bruma_shell STATIC
     src/shell/control_center.cpp
     src/shell/network_panel.cpp
     src/shell/toast_banner.cpp
+    src/shell/power_panel.cpp
     src/shell/volume_popover.cpp
 )
 
@@ -76,7 +80,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -94,6 +98,7 @@ add_executable(bruma_tests
     tests/bluetooth_refresh_tests.cpp
     tests/brightness_tests.cpp
     tests/volume_panel_layout_tests.cpp
+    tests/power_tests.cpp
     tests/control_center_layout_tests.cpp
     tests/layout_tests.cpp
     tests/link_state_tests.cpp
