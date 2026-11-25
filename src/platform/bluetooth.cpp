@@ -19,6 +19,7 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 
+#include "core/bluetooth_refresh.h"
 #include "core/log.h"
 
 namespace bruma::platform {
@@ -46,10 +47,9 @@ using winrt::Windows::Foundation::IInspectable;
 // only say "something moved": the list itself is re-read from Windows.
 constexpr std::size_t kMaxQueuedIds = 64;
 
-// Events are what moves the model. This many polls without one still re-reads
-// the list, so a change the watcher missed, or a watcher that stopped, cannot
-// freeze it. Forty polls is ten seconds of the bar's timer.
-constexpr unsigned kPollsBetweenRescans = 40;
+// When the paired list is re-read at all is core::ListRefresh's decision, with
+// tests: an event reads at once, a radio that just came back is read on every
+// poll until it settles, and a backstop rescan covers a watcher that stopped.
 
 const wchar_t* AdapterText(core::BluetoothAdapterState state) {
     switch (state) {
@@ -93,8 +93,40 @@ bool ReadDevice(const DeviceInformation& info, core::BluetoothDeviceInfo* device
     } catch (const winrt::hresult_error&) {
     }
 
+    // A fresh enumeration carries both AEP readings at no extra cost. Opening the
+    // device to ask ConnectionStatus costs ~80 ms on this machine (measured with
+    // `bt_probe cost`), which is most of the panel's one-second cadence and would
+    // make the bar stutter; the handle is opened only when Windows did not report
+    // the properties (a device outside the AEP schema may not have them).
+    //
+    // The pairing property is preferred over Pairing().IsPaired() because the two
+    // disagree on this machine: the WinRT pairing object answered false for the
+    // connected pad (the quirk core::IsPairedState exists for) while the stored AEP
+    // pairing said true. Powering the pad off must not be read as unpairing it.
+    bool aepConnected = false;
+    bool haveAepConnected = false;
+    bool aepPaired = false;
+    bool haveAepPaired = false;
     try {
-        if (IsLowEnergyId(device->id)) {
+        const auto& properties = info.Properties();
+        if (properties.HasKey(L"System.Devices.Aep.IsConnected")) {
+            aepConnected = winrt::unbox_value_or<bool>(
+                properties.Lookup(L"System.Devices.Aep.IsConnected"), false);
+            haveAepConnected = true;
+        }
+        if (properties.HasKey(L"System.Devices.Aep.IsPaired")) {
+            aepPaired = winrt::unbox_value_or<bool>(
+                properties.Lookup(L"System.Devices.Aep.IsPaired"), false);
+            haveAepPaired = true;
+        }
+    } catch (const winrt::hresult_error&) {
+    }
+    if (haveAepPaired) reportedPaired = aepPaired;
+
+    try {
+        if (haveAepConnected) {
+            device->connected = aepConnected;
+        } else if (IsLowEnergyId(device->id)) {
             const auto handle = BluetoothLEDevice::FromIdAsync(info.Id()).get();
             if (!handle) {
                 device->paired = core::IsPairedState(reportedPaired, false);
@@ -301,10 +333,16 @@ std::vector<core::BluetoothDeviceInfo> EnumeratePaired(unsigned* readableLists,
                                                       std::wstring* unreadableId) {
     std::vector<core::BluetoothDeviceInfo> devices;
 
+    // The link state of every row comes from the enumeration itself when Windows
+    // has it: this property is what keeps a one-second read at milliseconds
+    // instead of one device handle per row.
+    const auto properties = winrt::single_threaded_vector<winrt::hstring>(
+        {L"System.Devices.Aep.IsConnected", L"System.Devices.Aep.IsPaired"});
+
     try {
         for (const winrt::hstring& selector : PairedSelectors()) {
             try {
-                for (const auto& info : DeviceInformation::FindAllAsync(selector).get()) {
+                for (const auto& info : DeviceInformation::FindAllAsync(selector, properties).get()) {
                     core::BluetoothDeviceInfo device;
                     if (!ReadDevice(info, &device) && unreadableId->empty()) {
                         *unreadableId = device.id;
@@ -731,7 +769,14 @@ struct Bluetooth::Impl {
     // False once Shutdown starts, so a late callback cannot touch the queue.
     std::atomic<bool> accepting{true};
 
-    unsigned pollsSinceRefresh = 0;
+    // When the paired list is re-read: an event at once, every poll while a radio
+    // that just came back settles, and a backstop rescan otherwise.
+    core::ListRefresh refresh;
+
+    // The panel's own cadence while it is on screen: one read per second,
+    // because a device powering off reports nothing to the watcher.
+    core::VisibleRefresh panelRefresh;
+
     bool loggedRefreshFailure = false;
     bool loggedDeviceFailure = false;
     bool loggedScanFailure = false;
@@ -752,6 +797,9 @@ Bluetooth::~Bluetooth() = default;
 
 bool Bluetooth::Init() {
     ResolveRadio();
+    // Not NoteAdapter: this is the first reading, the list is read right here,
+    // and StartWatcher below is the one that starts the watchers the settle exists
+    // to restart.
     adapter_ = CurrentState();
     RefreshDevices();
     StartWatcher();
@@ -834,6 +882,8 @@ core::BluetoothAdapterState Bluetooth::CurrentState() {
         return core::BluetoothAdapterState::Unavailable;
     }
 }
+
+bool Bluetooth::RefreshNow() { return RefreshDevices(); }
 
 bool Bluetooth::RefreshDevices() {
     unsigned readableLists = 0;
@@ -921,6 +971,38 @@ void Bluetooth::StopWatcher() {
     for (DeviceWatch& watch : impl_->watches) StopWatch(watch);
 }
 
+void Bluetooth::RestartWatcher() {
+    // The watcher does not survive the radio: Windows answers Stopped when the
+    // adapter goes off (measured: "watcher stopped" one poll after the switch),
+    // and a watcher that stopped reports nothing ever again. Without this every
+    // change after a radio cycle waited for the periodic rescan.
+    StopWatcher();
+    StartWatcher();
+}
+
+// One place applies an adapter reading, because two different moments need the
+// same consequence: the panel's own switch (SetAdapterOn reads back at once) and
+// a radio moved from Windows, policy or the keyboard (Poll sees it later).
+bool Bluetooth::NoteAdapter(core::BluetoothAdapterState now) {
+    if (now == adapter_) return false;
+
+    const core::BluetoothAdapterState before = adapter_;
+    adapter_ = now;
+
+    if (before != core::BluetoothAdapterState::On &&
+        now == core::BluetoothAdapterState::On) {
+        // The radio came back. Its watchers stopped with it, and the pairings it
+        // reconnects are enumerated again a moment later: measured here, a read
+        // taken right after the switch found nothing and the row was back 750 ms
+        // later. Read on every poll until it settles instead of once, and listen
+        // again so later changes are pushed.
+        impl_->refresh.RadioTurnedOn();
+        RestartWatcher();
+        core::Log(L"bluetooth: adapter on again; watchers restarted, reading until the list settles");
+    }
+    return true;
+}
+
 void Bluetooth::NoteChange(const wchar_t* id) {
     if (!impl_->accepting.load(std::memory_order_relaxed)) return;
 
@@ -931,7 +1013,7 @@ void Bluetooth::NoteChange(const wchar_t* id) {
     impl_->queuedIds.emplace_back(id);
 }
 
-bool Bluetooth::Poll() {
+bool Bluetooth::Poll(bool panelVisible) {
     // Reclaim a worker that finished since the last poll. Joining is instant once
     // the attempt reached a terminal state, and it never blocks on Windows.
     {
@@ -954,17 +1036,24 @@ bool Bluetooth::Poll() {
         impl_->queuedIds.clear();
     }
 
-    bool refresh = impl_->dirty.exchange(false) || queued || operationChanged;
-    if (refresh) {
-        impl_->pollsSinceRefresh = 0;
-    } else if (impl_->pollsSinceRefresh + 1 >= kPollsBetweenRescans) {
-        impl_->pollsSinceRefresh = 0;
-        refresh = true;
+    // News — a watcher report, a finished attempt, a state change we made — is
+    // read at once. With no news the policy decides: every poll while a radio that
+    // just came back settles, and a backstop rescan otherwise. A visible panel is
+    // the exception: it reads on its own cadence, because the change it cares
+    // about (a device powering off) raises no event at all.
+    const bool event = impl_->dirty.exchange(false) || queued || operationChanged;
+    bool changed = false;
+    if (panelVisible) {
+        const auto nowMs = static_cast<unsigned long long>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+        if (impl_->panelRefresh.Due(true, nowMs)) changed = RefreshDevices();
     } else {
-        ++impl_->pollsSinceRefresh;
+        // Hiding resets the panel's cadence, so the next open reads at once.
+        (void)impl_->panelRefresh.Due(false, 0);
+        changed = impl_->refresh.Due(event) && RefreshDevices();
     }
-
-    bool changed = refresh && RefreshDevices();
 
     // A scan answer that landed is the scan view's new list. An inquiry publishes
     // twice — the cached list first, the inquiry when it ends — and each one is
@@ -991,10 +1080,7 @@ bool Bluetooth::Poll() {
     if (!impl_->scan->running.load() && impl_->scanWorker.joinable()) impl_->scanWorker.join();
 
     const core::BluetoothAdapterState adapter = CurrentState();
-    if (adapter != adapter_) {
-        adapter_ = adapter;
-        changed = true;
-    }
+    if (NoteAdapter(adapter)) changed = true;
     return changed;
 }
 
@@ -1019,8 +1105,9 @@ bool Bluetooth::SetAdapterOn(bool on) {
     }
 
     // The read-back is the truth, like the Wi-Fi radio: Windows can accept the
-    // call and still end up in another state.
-    adapter_ = CurrentState();
+    // call and still end up in another state. It is also where a radio that came
+    // back is noticed as such, which is what starts the settle window.
+    NoteAdapter(CurrentState());
     // Switching off disconnects every device and the watcher does not report
     // each one, so the list is re-read on the next poll.
     impl_->dirty.store(true);

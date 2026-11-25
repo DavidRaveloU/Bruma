@@ -23,8 +23,10 @@ using bruma::core::RemovalOutcome;
 using bruma::core::RemovalSentence;
 using bruma::core::ShouldRetryPair;
 using bruma::core::UnpairTargets;
+using bruma::core::VisibleRefresh;
 using bruma::core::WithoutInquiry;
 using bruma::core::WithoutPaired;
+using bruma::core::kVisibleRefreshMs;
 
 namespace {
 
@@ -86,7 +88,21 @@ void DeviceStateTextFollowsTheLink() {
     // The row says what Windows says: a paired device with no link is not
     // connected, and a connected one keeps the accent dot in the paint.
     CHECK(Same(DeviceStateText(Make(L"id-1", L"Buds", true)), L"Connected"));
-    CHECK(Same(DeviceStateText(Make(L"id-1", L"Buds", false)), L"Paired"));
+    CHECK(Same(DeviceStateText(Make(L"id-1", L"Buds", false)), L"Not connected"));
+}
+
+void APairedDeviceThatIsOffStaysAListedRow() {
+    // Powering a controller off is not unpairing it: the row stays (the pairing
+    // is what the list is for) and only its second line changes.
+    const BluetoothDeviceInfo poweredOff = Make(L"id-1", L"Xbox Wireless Controller", false);
+
+    CHECK(IsPairedRow(poweredOff));
+    CHECK(Same(DeviceStateText(poweredOff), L"Not connected"));
+
+    std::vector<BluetoothDeviceInfo> rows{poweredOff};
+    KeepOnlyPaired(rows);
+    CHECK(rows.size() == 1);
+    CHECK(rows.size() == 1 && rows[0].name == L"Xbox Wireless Controller");
 }
 
 void PairFailureTextIsSpecific() {
@@ -398,12 +414,60 @@ void PairRetriesAreBoundedToTransientFailures() {
     CHECK(ShouldRetryPair(0, true) == false);
 }
 
+// --- VisibleRefresh: the panel's own cadence --------------------------------
+//
+// A controller powering off raises no watcher event, so the only way the row can
+// stop saying "Connected" is for the panel to ask while it is on screen. One read
+// costs ~15 ms on this machine (both selectors plus the AEP link state), which is
+// why the cadence is a second and not the bar's 250 ms tick, and why a burst of
+// events must be coalesced behind it.
+
+void AHiddenPanelNeverReads() {
+    VisibleRefresh refresh;
+    for (unsigned long long now = 0; now <= kVisibleRefreshMs * 4; now += 250) {
+        CHECK(refresh.Due(false, now) == false);
+    }
+}
+
+void TheVisiblePanelReadsOncePerInterval() {
+    VisibleRefresh refresh;
+    CHECK(refresh.Due(true, 0));
+    CHECK(refresh.Due(true, kVisibleRefreshMs - 1) == false);
+    CHECK(refresh.Due(true, kVisibleRefreshMs));
+    CHECK(refresh.Due(true, kVisibleRefreshMs * 2 - 1) == false);
+    CHECK(refresh.Due(true, kVisibleRefreshMs * 2));
+}
+
+void ABurstBetweenTicksReadsOnce() {
+    // Twenty looks inside one interval are one read: the cadence is a floor, so
+    // a chatty watcher cannot stack enumerations behind it.
+    VisibleRefresh refresh;
+    CHECK(refresh.Due(true, 0));
+
+    unsigned reads = 0;
+    for (unsigned long long now = 50; now < kVisibleRefreshMs; now += 50) {
+        if (refresh.Due(true, now)) ++reads;
+    }
+    CHECK(reads == 0);
+    CHECK(refresh.Due(true, kVisibleRefreshMs));
+}
+
+void ReopeningReadsAtOnce() {
+    // The panel opens to the truth, not to the remains of a read taken before it
+    // closed: hiding resets the cadence, so the first visible look reads.
+    VisibleRefresh refresh;
+    CHECK(refresh.Due(true, 0));
+    CHECK(refresh.Due(false, 250) == false);
+    CHECK(refresh.Due(true, 500));
+}
+
 } // namespace
 
 void RunBluetoothPanelTests() {
     NoticeFollowsTheAdapterState();
     EveryNoticeHasItsOwnSentence();
     DeviceStateTextFollowsTheLink();
+    APairedDeviceThatIsOffStaysAListedRow();
     PairFailureTextIsSpecific();
     BeginScanStartsClean();
     BeginScanClearsAPreviousFailure();
@@ -422,4 +486,8 @@ void RunBluetoothPanelTests() {
     RemovalNeedsWindowsToAgreeTheDeviceIsGone();
     RemovalSentenceSpeaksAboutTheDevice();
     PairRetriesAreBoundedToTransientFailures();
+    AHiddenPanelNeverReads();
+    TheVisiblePanelReadsOncePerInterval();
+    ABurstBetweenTicksReadsOnce();
+    ReopeningReadsAtOnce();
 }

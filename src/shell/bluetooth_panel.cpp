@@ -289,8 +289,8 @@ void BluetoothPanel::SyncOperation() {
     // Acknowledged once: the same result must not be applied on the next tick.
     bluetooth_->ClearOperation();
     // The device list moved (a pairing was added or removed): read it now so the
-    // panel does not wait for the watcher's next report.
-    bluetooth_->Poll();
+    // panel does not wait for the next visible cadence.
+    bluetooth_->RefreshNow();
     Reload();
     ResizeToHeight();
     Paint();
@@ -457,7 +457,9 @@ bool BluetoothPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     scrollDip_ = 0.0f;
     if (bluetooth_) {
         bluetooth_->ClearOperation();
-        bluetooth_->Poll();
+        // Opening reads the list: the panel must show Windows' state now, not
+        // the state it cached before it was closed.
+        bluetooth_->RefreshNow();
     }
     Reload();
     adapter_ = bluetooth_ ? bluetooth_->Adapter() : core::BluetoothAdapterState::Unavailable;
@@ -803,6 +805,14 @@ void BluetoothPanel::OpenMenu(const core::BluetoothDeviceInfo& device, POINT poi
 }
 
 void BluetoothPanel::CloseMenu() {
+    // A hidden window keeps the mouse capture: measured on this machine,
+    // GetCapture() still answered the menu after ShowWindow(SW_HIDE). The menu
+    // takes the capture on press, so hiding it without releasing left every
+    // later click going to a window nobody can see — the switch, "Pair new
+    // device" and the rows all dead until the panel was closed and reopened,
+    // which is exactly the "the window is blocked after a removal" report.
+    if (menu_ && GetCapture() == menu_) ReleaseCapture();
+
     if (!menuOpen_) return;
 
     menuOpen_ = false;

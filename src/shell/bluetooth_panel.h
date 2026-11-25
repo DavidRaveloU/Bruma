@@ -10,6 +10,7 @@
 #include "core/bluetooth_panel.h"
 #include "gfx/surface.h"
 #include "platform/bluetooth.h"
+#include "shell/panel.h"
 #include "ui/bluetooth_panel_layout.h"
 
 namespace bruma::shell {
@@ -24,17 +25,17 @@ namespace bruma::shell {
 // line while Windows pairs, the reason when it fails, and Cancel as the only way
 // back. Everything positional comes from ui::ComputeBluetoothPanelLayout and
 // every rule about what the body shows comes from core::PairingSession.
-class BluetoothPanel {
+class BluetoothPanel : public Panel {
 public:
     bool Create(gfx::Device& device, HINSTANCE instance, platform::Bluetooth& bluetooth);
 
     // `dpi` and both rects are screen pixels: the Bluetooth slot's pointer target
     // and the bar window. The panel is centred on the slot, just below the bar,
     // and takes the foreground.
-    bool Show(float dpi, const RECT& iconPx, const RECT& barPx);
-    void Hide();
-    bool Visible() const { return visible_; }
-    HWND Handle() const { return hwnd_; }
+    bool Show(float dpi, const RECT& iconPx, const RECT& barPx) override;
+    void Hide() override;
+    bool Visible() const override { return visible_; }
+    HWND Handle() const override { return hwnd_; }
 
     // Re-reads the adapter and the paired list after they changed outside the
     // panel, so the header and the rows never disagree with Windows.
@@ -43,7 +44,7 @@ public:
     // Driven by the bar's 250 ms timer: folds in the platform's pairing result,
     // paces the scan while the scan view is open, and repaints on a change. The
     // pairing spinner has a 16 ms timer of its own and is not turned here.
-    void Tick();
+    void Tick() override;
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);

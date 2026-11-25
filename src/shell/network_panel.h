@@ -10,6 +10,7 @@
 #include "gfx/surface.h"
 #include "platform/network.h"
 #include "platform/radio.h"
+#include "shell/panel.h"
 
 namespace bruma::shell {
 
@@ -42,7 +43,7 @@ namespace bruma::shell {
 // own, at the pointer and clamped to the monitor; it never takes the foreground,
 // so the panel keeps the keyboard and Escape still arrives there. A row without
 // a profile has no menu, and a right click closes nothing.
-class NetworkPanel {
+class NetworkPanel : public Panel {
 public:
     bool Create(gfx::Device& device, HINSTANCE instance, platform::Network& network,
                 platform::Radio& radio);
@@ -50,10 +51,10 @@ public:
     // `dpi` and both rects are screen pixels: the network slot's pointer target
     // and the bar window. The panel is centred on the slot, just below the bar,
     // and takes the foreground.
-    bool Show(float dpi, const RECT& iconPx, const RECT& barPx);
-    void Hide();
-    bool Visible() const { return visible_; }
-    HWND Handle() const { return hwnd_; }
+    bool Show(float dpi, const RECT& iconPx, const RECT& barPx) override;
+    void Hide() override;
+    bool Visible() const override { return visible_; }
+    HWND Handle() const override { return hwnd_; }
 
     // Re-reads the radio and the list after the radio changed outside the
     // panel, so the header and the rows never disagree with Windows.
@@ -62,7 +63,7 @@ public:
     // Driven by the bar's existing 250 ms timer: folds in the platform's
     // connection phase and repaints on a change. The Connect spinner is not
     // turned here; it has a 16 ms timer of its own.
-    void Tick();
+    void Tick() override;
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);

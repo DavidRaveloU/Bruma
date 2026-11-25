@@ -22,7 +22,29 @@ BluetoothNotice NoticeFor(BluetoothAdapterState adapter, std::size_t pairedCount
 const wchar_t* NoticeText(BluetoothNotice notice);
 
 // A row's second line: the device's real link state, as Windows reports it.
+// "Paired" would name the pairing, not the link; a paired device that is off is
+// still paired and the row has to say it is not connected.
 const wchar_t* DeviceStateText(const BluetoothDeviceInfo& device);
+
+// How often the visible panel re-reads the paired list and every device's link
+// state. A controller powering off raises no watcher event on this machine, so
+// the only way the row stops saying "Connected" is a read; one read costs about
+// 15 ms here, so this is a second, not the bar's 250 ms tick.
+constexpr unsigned kVisibleRefreshMs = 1000;
+
+// The visible panel's cadence, with tests: one read per kVisibleRefreshMs while
+// it is on screen, never while it is hidden, and a burst of watcher reports
+// coalesces behind the interval instead of stacking enumerations. Hiding resets
+// it, so opening the panel reads at once instead of trusting a stale list.
+class VisibleRefresh {
+public:
+    // One look from the bar's tick. True when the list must be read now.
+    bool Due(bool visible, unsigned long long nowMs);
+
+private:
+    bool hasRead_ = false;
+    unsigned long long lastReadMs_ = 0;
+};
 
 // The panel's body. Idle shows the paired devices; every other phase shows the
 // scan view, because that is what the user asked for by pressing Pair.

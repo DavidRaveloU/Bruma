@@ -34,7 +34,24 @@ const wchar_t* NoticeText(BluetoothNotice notice) {
 }
 
 const wchar_t* DeviceStateText(const BluetoothDeviceInfo& device) {
-    return device.connected ? L"Connected" : L"Paired";
+    return device.connected ? L"Connected" : L"Not connected";
+}
+
+bool VisibleRefresh::Due(bool visible, unsigned long long nowMs) {
+    // Hidden is not a slower cadence: the visible read is the panel's alone, and
+    // forgetting the last one is what makes a reopen read at once.
+    if (!visible) {
+        hasRead_ = false;
+        return false;
+    }
+
+    // A clock that went backwards underflows into a large elapsed time, which
+    // reads: being one read early costs less than a row that never moves.
+    if (hasRead_ && nowMs - lastReadMs_ < kVisibleRefreshMs) return false;
+
+    lastReadMs_ = nowMs;
+    hasRead_ = true;
+    return true;
 }
 
 const wchar_t* PairFailureText(PairFailure failure) {

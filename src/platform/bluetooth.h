@@ -55,7 +55,15 @@ public:
 
     // Drains what the watcher reported and re-reads the paired list when
     // something arrived. True when the adapter state or the list changed.
-    bool Poll();
+    // `panelVisible` asks for the panel's own cadence as well: while it is on
+    // screen the list and every device's connection status are re-read on the
+    // visible interval, because a device powering off raises no watcher event.
+    bool Poll(bool panelVisible = false);
+
+    // Reads the paired list and every device's ConnectionStatus now, outside the
+    // panel's cadence. tools/bt_probe uses it to time one read; the panel does
+    // not call it.
+    bool RefreshNow();
 
     // UI thread only: the watcher thread never writes either of these.
     core::BluetoothAdapterState Adapter() const { return adapter_; }
@@ -108,6 +116,12 @@ public:
 
 private:
     bool StartOperation(const std::wstring& id, DeviceOperation operation);
+    // Applies a fresh adapter reading. A radio that came back is not the radio
+    // that left: its watchers stopped with it, and Windows enumerates the
+    // pairings again a moment later, so both the watcher and the list have to be
+    // restarted rather than read once. True when the state moved.
+    bool NoteAdapter(core::BluetoothAdapterState now);
+    void RestartWatcher();
     void ResolveRadio();
     core::BluetoothAdapterState CurrentState();
     bool RefreshDevices();

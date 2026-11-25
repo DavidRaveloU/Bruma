@@ -877,6 +877,12 @@ void NetworkPanel::OpenMenu(const core::WifiNetwork& network, POINT pointerPx) {
 // was pressed, or the panel is going away. Hiding the window is enough; the next
 // open re-places it.
 void NetworkPanel::CloseMenu() {
+    // The hidden menu keeps the mouse capture unless it is released: measured,
+    // GetCapture() still answered the hidden window. Left alone, every later
+    // click goes to a window nobody can see and the panel looks frozen — the
+    // bug "Remove device" had, and this menu takes the capture the same way.
+    if (menu_ && GetCapture() == menu_) ReleaseCapture();
+
     if (!menuOpen_) return;
 
     menuOpen_ = false;
