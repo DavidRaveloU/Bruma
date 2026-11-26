@@ -14,7 +14,9 @@ namespace bruma::platform {
 //  - A window hook that moves a banner Windows still shows off screen.
 //
 // Everything changed is put back on Shutdown. The list of what was changed is kept
-// on disk, so a crash or a killed process is repaired by the next start.
+// on disk, so a crash or a killed process is repaired by the next start of Bruma,
+// or by the next sign-in through a RunOnce entry that exists only while something
+// is changed.
 class ToastSuppressor {
 public:
     ToastSuppressor();
@@ -26,6 +28,10 @@ public:
     // through its message loop.
     bool Init();
     void Shutdown();
+
+    // Puts back whatever a past run left changed, then returns, without starting
+    // anything. What `Bruma.exe --repair-banners` runs at sign-in after a killed run.
+    void Repair();
 
     // Turns Windows' notification sounds off for every app, or back to what they
     // were. Do Not Disturb uses it: hiding a banner does not silence its sound.

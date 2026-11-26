@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "core/log.h"
 #include "core/paths.h"
@@ -26,6 +27,102 @@ constexpr wchar_t kGlobalSound[] = L"NOC_GLOBAL_SETTING_ALLOW_NOTIFICATION_SOUND
 // How the global sound switch is written in the state file; no app key has this name.
 constexpr wchar_t kSoundEntry[] = L"#sound";
 constexpr DWORD kPassMs = 2000;
+
+// A killed or crashed Bruma cannot put the banners back, and if Bruma is not what
+// starts next they stay off. While anything is changed, a RunOnce entry makes the
+// next sign-in run `Bruma.exe --repair-banners`, which restores and exits. A clean
+// restore deletes the entry; Windows deletes it itself once it has run.
+constexpr wchar_t kRunOnceKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
+constexpr wchar_t kRunOnceName[] = L"BrumaBannerRepair";
+
+// BrumaGuard, next to the executable, waits for this process to end and repairs the
+// banners at once if it was killed. Started once per run, the first time something is
+// changed. Its parent is made the desktop shell rather than Bruma, so ending Bruma's
+// task in Task Manager does not take it along; if that cannot be arranged it is
+// started as an ordinary child, which still covers a crash.
+void StartGuardOnce() {
+    static bool started = false;
+    if (started) return;
+    started = true;
+
+    wchar_t exe[MAX_PATH] = {};
+    if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return;
+    std::wstring guard = exe;
+    const size_t slash = guard.find_last_of(L'\\');
+    if (slash == std::wstring::npos) return;
+    guard = guard.substr(0, slash + 1) + L"BrumaGuard.exe";
+    if (GetFileAttributesW(guard.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        core::Log(L"toast suppressor: BrumaGuard.exe not found next to the executable");
+        return;
+    }
+
+    std::wstring command = L"\"" + guard + L"\" " + std::to_wstring(GetCurrentProcessId());
+
+    HANDLE parent = nullptr;
+    DWORD shellPid = 0;
+    if (HWND shell = GetShellWindow()) GetWindowThreadProcessId(shell, &shellPid);
+    if (shellPid != 0) parent = OpenProcess(PROCESS_CREATE_PROCESS, FALSE, shellPid);
+
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    std::vector<BYTE> attributes;
+    DWORD flags = CREATE_NO_WINDOW;
+    if (parent) {
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        attributes.resize(size);
+        startup.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributes.data());
+        if (InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size) &&
+            UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+                                      &parent, sizeof(parent), nullptr, nullptr)) {
+            flags |= EXTENDED_STARTUPINFO_PRESENT;
+        } else {
+            startup.lpAttributeList = nullptr;
+        }
+    }
+
+    PROCESS_INFORMATION info{};
+    // Out of Bruma's job when it has one, so a job that is closed cannot take it.
+    BOOL ok = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
+                             flags | CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr,
+                             &startup.StartupInfo, &info);
+    if (!ok) {
+        ok = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, flags, nullptr, nullptr,
+                            &startup.StartupInfo, &info);
+    }
+    if (startup.lpAttributeList) DeleteProcThreadAttributeList(startup.lpAttributeList);
+    if (parent) CloseHandle(parent);
+    if (!ok) {
+        core::Log(L"toast suppressor: could not start BrumaGuard (%lu)", GetLastError());
+        return;
+    }
+    CloseHandle(info.hThread);
+    CloseHandle(info.hProcess);
+}
+
+void RegisterRepair() {
+    StartGuardOnce();
+    wchar_t exe[MAX_PATH] = {};
+    if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return;
+    const std::wstring command = std::wstring(L"\"") + exe + L"\" --repair-banners";
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunOnceKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS) {
+        return;
+    }
+    RegSetValueExW(key, kRunOnceName, 0, REG_SZ, reinterpret_cast<const BYTE*>(command.c_str()),
+                   static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+}
+
+void UnregisterRepair() {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunOnceKey, 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
+        return;
+    }
+    RegDeleteValueW(key, kRunOnceName);
+    RegCloseKey(key);
+}
 constexpr int kAbsent = -1;
 
 // A banner moved this far is out of every monitor, and recognisable afterwards.
@@ -138,6 +235,8 @@ struct ToastSuppressor::Impl {
         }
         if (soundOwned) fwprintf(file, L"%d\t%ls\n", soundPrevious, kSoundEntry);
         fclose(file);
+        if (changed.empty() && !soundOwned) UnregisterRepair();
+        else RegisterRepair();
     }
 
     // A previous run that never reached Shutdown left its list behind.
@@ -224,6 +323,7 @@ struct ToastSuppressor::Impl {
         changed.clear();
         RestoreSound();
         DeleteFileW(StatePath().c_str());
+        UnregisterRepair();
     }
 
     void RestoreSound() {
@@ -293,6 +393,11 @@ bool ToastSuppressor::Init() {
         if (!gHooks[i]) core::Log(L"toast suppressor: window hook 0x%lX failed", kHookedEvents[i]);
     }
     return true;
+}
+
+void ToastSuppressor::Repair() {
+    core::EnsureDirectory(core::Join(core::LocalAppData(), L"Bruma"));
+    impl_->Recover();
 }
 
 void ToastSuppressor::MuteSound(bool mute) { impl_->MuteSound(mute); }

@@ -304,6 +304,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         DestroyWindow(hwnd);
         return 0;
     }
+    case WM_ENDSESSION:
+        // Windows may end the process right after this returns, without WM_DESTROY.
+        // Banners Bruma turned off must come back now, or they stay off for good
+        // when Bruma is not the next thing to start.
+        if (wParam) gToastSuppressor.Shutdown();
+        return 0;
     case WM_DESTROY:
         platform::UnregisterAppBar(hwnd);
         PostQuitMessage(0);
@@ -316,7 +322,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     using namespace bruma;
 
     core::Log(L"app: start, log at %s", core::LogPath());
@@ -328,6 +334,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     HANDLE singleInstance = CreateMutexW(nullptr, TRUE, L"Local\\Bruma.Bar.Singleton");
     if (singleInstance && GetLastError() == ERROR_ALREADY_EXISTS) {
         core::Log(L"app: another instance is already running; exiting");
+        CloseHandle(singleInstance);
+        return 0;
+    }
+
+    // Run at sign-in after a killed Bruma: put the notification banners back and
+    // leave. Behind the instance check, so a running Bruma keeps what it owns.
+    if (commandLine && wcsstr(commandLine, L"--repair-banners")) {
+        gToastSuppressor.Repair();
+        core::Log(L"app: repaired banners from a past run");
         CloseHandle(singleInstance);
         return 0;
     }

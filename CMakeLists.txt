@@ -90,7 +90,13 @@ add_executable(Bruma WIN32
     src/app/main.cpp
 )
 
-foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma)
+# Waits for Bruma to end and puts the notification banners back if it was killed.
+add_executable(BrumaGuard WIN32
+    src/app/guard_main.cpp
+)
+add_dependencies(Bruma BrumaGuard)
+
+foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma BrumaGuard)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(${target} PRIVATE bruma_warnings)
@@ -104,6 +110,7 @@ target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
 target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_ui bruma_core
                                       user32 shell32)
+target_link_libraries(BrumaGuard PRIVATE bruma_platform bruma_core user32)
 
 # Tests: pure logic only (layouts, models, link state, the panel host). No GPU, no
 # windows.
