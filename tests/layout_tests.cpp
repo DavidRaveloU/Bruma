@@ -38,7 +38,7 @@ void CheckInvariants(float width, const LeftSpec& spec) {
 
     if (layout.content.media) {
         CHECK(layout.albumArt.left >= cursor);
-        cursor = layout.play.right;
+        cursor = layout.playPause.right;
     }
 
     CHECK(layout.clock.left >= cursor);
@@ -70,12 +70,9 @@ void CheckInvariants(float width, const LeftSpec& spec) {
     CHECK(layout.content.workspaceDots || layout.desktopCount == 0);
 
     if (layout.content.media) {
-        CHECK(layout.dotsCount > 0);
-        CHECK(layout.dotsAccentIndex < layout.dotsCount);
-        const float last =
-            layout.dotsX0 + static_cast<float>(layout.dotsCount - 1) * layout.dotsStep;
-        CHECK(last < layout.pauseButton.left);
-        CHECK(layout.pauseButton.right <= layout.play.left);
+        // Cover, text and button run left to right without touching.
+        CHECK(layout.albumArt.right <= layout.mediaText.left);
+        CHECK(layout.mediaText.right <= layout.playPause.left);
     }
 }
 
@@ -140,7 +137,7 @@ void MediaStaysCentred() {
     for (float width : {1920.0f, 2560.0f, 3440.0f, 3840.0f}) {
         const BarLayout layout = ComputeBarLayout(width, kWindowHeight);
         CHECK(layout.content.media);
-        CHECK_NEAR((layout.albumArt.left + layout.play.right) * 0.5f, width * 0.5f, 0.001);
+        CHECK_NEAR((layout.albumArt.left + layout.playPause.right) * 0.5f, width * 0.5f, 0.001);
     }
 }
 
@@ -196,7 +193,7 @@ void TrayNeverCrowdsTheBar() {
             // The clock keeps its place against the pill and clear of the media block.
             CHECK(layout.clock.right <= layout.systemPill.left);
             if (layout.content.media) {
-                CHECK(layout.clock.left >= layout.play.right);
+                CHECK(layout.clock.left >= layout.playPause.right);
             } else {
                 CHECK(layout.clock.left >= layout.leftPill.right);
             }

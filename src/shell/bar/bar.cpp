@@ -114,6 +114,7 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
     if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_TRAILING, clock_)) return false;
     if (!make(th::IconFont, th::IconSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
     if (!make(th::UiFont, 9.0f, DWRITE_TEXT_ALIGNMENT_CENTER, initialsFormat_)) return false;
+    if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_LEADING, mediaText_)) return false;
     ui_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
     // The clock must trim with an ellipsis instead of wrapping into a second line
@@ -123,6 +124,12 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
     ComPtr<IDWriteInlineObject> ellipsis;
     if (SUCCEEDED(dwrite_->CreateEllipsisTrimmingSign(clock_.Get(), ellipsis.GetAddressOf()))) {
         clock_->SetTrimming(&trimming, ellipsis.Get());
+    }
+    // A long title ends in an ellipsis too.
+    mediaText_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    ComPtr<IDWriteInlineObject> mediaEllipsis;
+    if (SUCCEEDED(dwrite_->CreateEllipsisTrimmingSign(mediaText_.Get(), mediaEllipsis.GetAddressOf()))) {
+        mediaText_->SetTrimming(&trimming, mediaEllipsis.Get());
     }
 
     Tick();
@@ -165,6 +172,20 @@ void Bar::SetAvatar(std::vector<std::uint8_t> bgra, int px) {
     avatarBitmap_.Reset();
 }
 
+bool Bar::SetMedia(const core::MediaState& state) {
+    if (state == media_) return false;
+    media_ = state;
+    // The island may have appeared or gone from under the pointer.
+    hoverPlay_ = false;
+    return true;
+}
+
+void Bar::SetMediaArt(std::vector<std::uint8_t> bgra, int px) {
+    artPixels_ = std::move(bgra);
+    artPx_ = px;
+    artBitmap_.Reset();
+}
+
 bool Bar::SetDesktops(int count, int active) {
     count = std::clamp(count, 0, ui::kMaxDesktops);
     active = std::clamp(active, 0, (std::max)(count - 1, 0));
@@ -183,6 +204,17 @@ ID2D1Bitmap* Bar::AvatarBitmap(ID2D1DeviceContext* context) {
             avatarBitmap_.GetAddressOf());
     }
     return avatarBitmap_.Get();
+}
+
+ID2D1Bitmap* Bar::ArtBitmap(ID2D1DeviceContext* context) {
+    if (!artBitmap_ && !artPixels_.empty() && artPx_ > 0) {
+        context->CreateBitmap(
+            D2D1::SizeU(artPx_, artPx_), artPixels_.data(), artPx_ * 4,
+            D2D1::BitmapProperties(
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+            artBitmap_.GetAddressOf());
+    }
+    return artBitmap_.Get();
 }
 
 int Bar::IndexAt(float xDip, float yDip) const {
@@ -217,6 +249,16 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
     const bool power = InsideRect(PowerHitRect(layout), xDip, yDip);
     const int desktop = DesktopAt(xDip, yDip);
     const bool avatar = OnAvatar(xDip, yDip);
+    const bool play = OnPlayPause(xDip, yDip);
+    if (play != hoverPlay_) {
+        hoverPlay_ = play;
+        hoverIndex_ = next;
+        hoverTray_ = tray;
+        hoverPower_ = power;
+        hoverDesktop_ = desktop;
+        hoverAvatar_ = avatar;
+        return true;
+    }
     if (next == hoverIndex_ && tray == hoverTray_ && power == hoverPower_ &&
         desktop == hoverDesktop_ && avatar == hoverAvatar_) {
         return false;
@@ -230,9 +272,11 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
 }
 
 bool Bar::OnMouseLeave() {
-    if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_ && hoverDesktop_ < 0 && !hoverAvatar_) {
+    if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_ && hoverDesktop_ < 0 && !hoverAvatar_ &&
+        !hoverPlay_) {
         return false;
     }
+    hoverPlay_ = false;
     hoverAvatar_ = false;
     hoverDesktop_ = -1;
     hoverIndex_ = -1;
@@ -266,6 +310,11 @@ int Bar::DesktopAt(float xDip, float yDip) const {
         }
     }
     return -1;
+}
+
+bool Bar::OnPlayPause(float xDip, float yDip) const {
+    const ui::BarLayout layout = Layout();
+    return layout.content.media && media_.active && InsideRect(layout.playPause, xDip, yDip);
 }
 
 bool Bar::OnAvatar(float xDip, float yDip) const {
@@ -499,26 +548,35 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         ui::DrawGlyph(context, layout.content.clockDate ? clockFull_ : clockShort_, clock_.Get(),
                       text.Get(), layout.clock);
 
-        // Center: media placeholder.
-        if (layout.content.media) {
-            context->FillRoundedRectangle(ui::RoundedRect(layout.albumArt, 4.0f),
-                                          accentSoft.Get());
-            for (int i = 0; i < layout.dotsCount; ++i) {
-                const float x = layout.dotsX0 + static_cast<float>(i) * layout.dotsStep;
-                const bool active = i >= layout.dotsAccentIndex;
-                ui::DrawDot(context, active ? accent.Get() : dim.Get(),
-                            D2D1::Point2F(x, layout.dotsY),
-                            active ? layout.dotsRadiusAccent : layout.dotsRadius);
+        // Center: the collapsed island, only while something has a media session.
+        if (layout.content.media && media_.active) {
+            const D2D1_RECT_F art = layout.albumArt;
+            const D2D1_ROUNDED_RECT artShape = ui::RoundedRect(art, 4.0f);
+            ID2D1Bitmap* cover = ArtBitmap(context);
+            ComPtr<ID2D1BitmapBrush> coverBrush;
+            if (cover && SUCCEEDED(context->CreateBitmapBrush(cover, coverBrush.GetAddressOf()))) {
+                const float scale = (art.right - art.left) / static_cast<float>(artPx_);
+                coverBrush->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                coverBrush->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
+                                         D2D1::Matrix3x2F::Translation(art.left, art.top));
+                context->FillRoundedRectangle(artShape, coverBrush.Get());
+            } else {
+                // No cover: a plain soft tile.
+                context->FillRoundedRectangle(artShape, accentSoft.Get());
             }
 
-            const float radius = (layout.pauseButton.right - layout.pauseButton.left) * 0.5f;
-            context->FillEllipse(
-                D2D1::Ellipse(D2D1::Point2F(layout.pauseButton.left + radius, layout.midY),
-                              radius, radius),
-                accent.Get());
-            ui::DrawGlyph(context, th::glyph::Pause, icons_.Get(), background.Get(),
-                          layout.pauseButton);
-            ui::DrawGlyph(context, th::glyph::Play, icons_.Get(), dim.Get(), layout.play);
+            const std::wstring caption = core::MediaCaption(media_);
+            context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
+                              layout.mediaText, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+            if (hoverPlay_) {
+                ui::DrawDot(context, hover.Get(),
+                            D2D1::Point2F((layout.playPause.left + layout.playPause.right) * 0.5f,
+                                          layout.midY),
+                            (layout.playPause.right - layout.playPause.left) * 0.5f);
+            }
+            ui::DrawGlyph(context, media_.playing ? th::glyph::Pause : th::glyph::Play,
+                          icons_.Get(), hoverPlay_ ? text.Get() : dim.Get(), layout.playPause);
         }
     });
 }

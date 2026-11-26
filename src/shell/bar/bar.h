@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "core/media.h"
 #include "gfx/surface.h"
 #include "platform/audio.h"
 #include "platform/battery.h"
@@ -57,6 +58,14 @@ public:
     // Whether the point is on the account avatar.
     bool OnAvatar(float xDip, float yDip) const;
 
+    // The collapsed island: what is playing (nothing playing hides it) and its cover
+    // (premultiplied BGRA, `px` x `px`; empty clears it). SetMedia returns true when
+    // the bar changed.
+    bool SetMedia(const core::MediaState& state);
+    void SetMediaArt(std::vector<std::uint8_t> bgra, int px);
+    // Whether the point is on the island's play/pause button.
+    bool OnPlayPause(float xDip, float yDip) const;
+
     // Whether the notification history holds anything; shown as a dot on the
     // Control Center icon. Returns true when that changed.
     bool SetUnread(bool unread);
@@ -80,6 +89,7 @@ private:
 
     ui::BarLayout Layout() const;
     ID2D1Bitmap* AvatarBitmap(ID2D1DeviceContext* context);
+    ID2D1Bitmap* ArtBitmap(ID2D1DeviceContext* context);
     int IndexAt(float xDip, float yDip) const;
 
     platform::Audio* audio_ = nullptr;
@@ -91,6 +101,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> clock_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> initialsFormat_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> mediaText_;
 
     std::wstring appName_;
     float appNameWidth_ = 0.0f;
@@ -98,6 +109,11 @@ private:
     std::vector<std::uint8_t> avatarPixels_;
     int avatarPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> avatarBitmap_;
+    core::MediaState media_;
+    std::vector<std::uint8_t> artPixels_;
+    int artPx_ = 0;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> artBitmap_;
+    bool hoverPlay_ = false;
     int desktops_ = 0;
     int activeDesktop_ = 0;
 

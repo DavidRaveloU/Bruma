@@ -92,9 +92,10 @@ struct BarLayout {
     D2D1_RECT_F clock{};
     D2D1_RECT_F power{};
 
+    // The collapsed island: the cover, one line of text and the play/pause button.
     D2D1_RECT_F albumArt{};
-    D2D1_RECT_F pauseButton{};
-    D2D1_RECT_F play{};
+    D2D1_RECT_F mediaText{};
+    D2D1_RECT_F playPause{};
 
     // Left pill: the account avatar, the focused app's name (clipped to the room it
     // got; empty when there is none) and one dot per virtual desktop.
@@ -111,14 +112,6 @@ struct BarLayout {
     IconRow trayIcons{};
     int trayShown = 0;
     bool trayOverflow = false;
-
-    float dotsX0 = 0.0f;
-    float dotsY = 0.0f;
-    float dotsStep = 0.0f;
-    float dotsRadius = 0.0f;
-    float dotsRadiusAccent = 0.0f;
-    int dotsCount = 0;
-    int dotsAccentIndex = 0;
 
     float midY = 0.0f;
     float pillTop = 0.0f;

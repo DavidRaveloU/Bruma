@@ -1,0 +1,24 @@
+#pragma once
+#include <string>
+
+namespace bruma::core {
+
+// What is playing, as the island shows it. `active` is false when no app has a
+// media session, and then nothing else means anything.
+struct MediaState {
+    bool active = false;
+    bool playing = false;
+    std::wstring title;
+    std::wstring artist;
+
+    bool operator==(const MediaState& other) const {
+        return active == other.active && playing == other.playing && title == other.title &&
+               artist == other.artist;
+    }
+};
+
+// The one line the collapsed island shows: "Title - Artist", or just the title when
+// the app gives no artist, or empty when there is neither.
+std::wstring MediaCaption(const MediaState& state);
+
+} // namespace bruma::core

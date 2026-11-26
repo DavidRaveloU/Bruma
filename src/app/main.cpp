@@ -13,6 +13,7 @@
 #include "platform/battery.h"
 #include "platform/desktops.h"
 #include "platform/foreground_app.h"
+#include "platform/media.h"
 #include "platform/user_account.h"
 #include "platform/bluetooth.h"
 #include "platform/display.h"
@@ -63,6 +64,7 @@ bruma::shell::TrayPanel gTrayPanel;
 bruma::platform::Battery gBattery;
 bruma::platform::ForegroundApp gForeground;
 bruma::platform::UserAccount gAccount;
+bruma::platform::Media gMedia;
 bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::shell::AppMenuPanel gAppMenuPanel;
@@ -225,6 +227,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 dirty = true;
             }
         }
+        if (gBar.SetMedia(gMedia.State())) dirty = true;
+        {
+            std::vector<uint8_t> art;
+            int artPx = 0;
+            if (gMedia.TakeArt(art, artPx)) {
+                gBar.SetMediaArt(std::move(art), artPx);
+                dirty = true;
+            }
+        }
         gTray.Keepalive();
         if (gTrayDirty && SyncTray()) dirty = true;
         if (gBar.RefreshSystemState()) dirty = true;
@@ -286,6 +297,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (trayIcon >= 0 && trayIcon < static_cast<int>(gBarIconIds.size())) {
             gPanels.HideAll();
             ClickTrayIcon(gBarIconIds[static_cast<size_t>(trayIcon)], WM_LBUTTONUP);
+            return 0;
+        }
+        if (gBar.OnPlayPause(point.x, point.y)) {
+            gMedia.PlayPause();
             return 0;
         }
         const int desktop = gBar.DesktopAt(point.x, point.y);
@@ -414,6 +429,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gBattery.Poll();
     gBar.SetBattery(&gBattery);
     gAccount.Start(128);
+    gMedia.Start();
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {

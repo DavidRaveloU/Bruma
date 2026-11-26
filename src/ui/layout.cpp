@@ -15,12 +15,10 @@ constexpr float kAppNameMin = 48.0f;
 
 // Center media block.
 constexpr float kArtSize = 20.0f;
-constexpr float kDotsWidth = 96.0f;
-constexpr float kDotsStep = 8.0f;
-constexpr int kDotsCount = 12;
-constexpr int kAccentDotIndex = 8;
-constexpr float kPauseSize = 22.0f;
-constexpr float kPlayWidth = 18.0f;
+// The text takes what the old placeholder (dots and two buttons) took, so the
+// breakpoints below still hold.
+constexpr float kMediaTextWidth = 122.0f;
+constexpr float kPlayPauseSize = 22.0f;
 
 // Clock widths: with and without the date.
 constexpr float kClockFullWidth = 150.0f;
@@ -56,8 +54,7 @@ float SystemPillWidth(int iconCount, bool battery) {
 }
 
 float MediaWidth() {
-    return kArtSize + theme::Gap + kDotsWidth + theme::Gap + kPauseSize + theme::Gap +
-           kPlayWidth;
+    return kArtSize + theme::Gap + kMediaTextWidth + theme::Gap + kPlayPauseSize;
 }
 
 float ClockWidth(const BarContent& content) {
@@ -238,20 +235,11 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
                                    out.midY + kArtSize * 0.5f);
         x += kArtSize + theme::Gap;
 
-        out.dotsX0 = x;
-        out.dotsY = out.midY;
-        out.dotsStep = kDotsStep;
-        out.dotsRadius = 1.3f;
-        out.dotsRadiusAccent = 2.2f;
-        out.dotsCount = kDotsCount;
-        out.dotsAccentIndex = kAccentDotIndex;
-        x += kDotsWidth + theme::Gap;
+        out.mediaText = D2D1::RectF(x, out.midY - 10.0f, x + kMediaTextWidth, out.midY + 10.0f);
+        x += kMediaTextWidth + theme::Gap;
 
-        out.pauseButton = D2D1::RectF(x, out.midY - kPauseSize * 0.5f, x + kPauseSize,
-                                      out.midY + kPauseSize * 0.5f);
-        x += kPauseSize + theme::Gap;
-
-        out.play = D2D1::RectF(x, out.midY - 9.0f, x + kPlayWidth, out.midY + 9.0f);
+        out.playPause = D2D1::RectF(x, out.midY - kPlayPauseSize * 0.5f, x + kPlayPauseSize,
+                                    out.midY + kPlayPauseSize * 0.5f);
     }
 
     return out;
