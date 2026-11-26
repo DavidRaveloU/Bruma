@@ -7,9 +7,10 @@ namespace bruma::shell {
 // system pill, not one of its icons. Tray is the overflow button that lists the
 // tray icons; the icons themselves are not slots, they belong to their apps.
 // Battery is the last system icon and opens the power plans. Clock is the date and
-// time text, which opens the calendar.
-enum class Slot { None, Volume, Network, Mic, Bluetooth, Settings, Power, Tray, Battery, Clock };
+// time text, which opens the calendar. App is the focused app's name on the left,
+// which opens the menu for that app's window.
+enum class Slot { None, Volume, Network, Mic, Bluetooth, Settings, Power, Tray, Battery, Clock, App };
 
-constexpr int kSlotCount = 10;
+constexpr int kSlotCount = 11;
 
 } // namespace bruma::shell

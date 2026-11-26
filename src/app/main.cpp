@@ -21,6 +21,7 @@
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
 #include "shell/battery_panel.h"
+#include "shell/app_menu_panel.h"
 #include "shell/calendar_panel.h"
 #include "shell/bluetooth_panel.h"
 #include "platform/app_launch.h"
@@ -63,6 +64,7 @@ bruma::platform::ForegroundApp gForeground;
 bruma::platform::UserAccount gAccount;
 bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
+bruma::shell::AppMenuPanel gAppMenuPanel;
 bruma::platform::Tray gTray;
 bruma::core::TrayChoices gTrayChoices;
 
@@ -499,6 +501,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         core::Log(L"app: calendar panel create failed");
     }
     gPanels.Register(Slot::Clock, gCalendarPanel);
+
+    if (!gAppMenuPanel.Create(gDevice, instance, gForeground)) {
+        core::Log(L"app: app menu create failed");
+    }
+    gPanels.Register(Slot::App, gAppMenuPanel);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);

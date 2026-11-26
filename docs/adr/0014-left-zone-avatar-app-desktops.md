@@ -41,4 +41,8 @@ that has the focus, one dot per virtual desktop.
 - The bar shows at most 9 dots; a tenth desktop has no dot.
 - The switch waits up to one second for Explorer to report the new desktop before
   falling back, so a slower animation could add the shortcut on top.
-- Avatar and app name have no actions yet (next step: a window menu on the name).
+- The app name opens a menu (minimize, maximize or restore, close window) for the
+  window that had the focus. Actions are `WM_SYSCOMMAND` messages, the same the
+  title-bar buttons send, so Close lets the app ask to save; a window of an elevated
+  app ignores them. No "quit app" that ends the process: it can lose work.
+- The avatar has no action yet.

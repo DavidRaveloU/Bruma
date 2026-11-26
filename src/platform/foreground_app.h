@@ -17,7 +17,7 @@ public:
     // Empty until something has had the focus.
     const std::wstring& Name() const { return name_; }
     // The window behind the name, for the actions its menu offers; null when the
-    // focus is the desktop or nothing known.
+    // focus is the desktop, a shell surface (Start, search) or nothing known.
     HWND Window() const { return window_; }
 
 private:

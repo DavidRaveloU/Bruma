@@ -274,6 +274,7 @@ Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
     const int index = IndexAt(xDip, yDip);
     const ui::BarLayout layout = Layout();
     if (InsideRect(layout.clock, xDip, yDip)) return Slot::Clock;
+    if (InsideRect(layout.appName, xDip, yDip)) return Slot::App;
     if (index >= 0) {
         const int item = ItemAt(index, layout.systemIcons.count);
         for (const SlotIcon& icon : kSlotIcons) {
@@ -303,6 +304,7 @@ D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     const ui::BarLayout layout = Layout();
     if (slot == Slot::Power) return PowerHitRect(layout);
     if (slot == Slot::Clock) return layout.clock;
+    if (slot == Slot::App) return layout.appName;
     if (slot == Slot::Tray) {
         if (!layout.trayOverflow) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
         return layout.trayIcons.HitAt(layout.trayShown, kHitSize);

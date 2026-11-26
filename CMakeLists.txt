@@ -17,6 +17,7 @@ add_library(bruma_core STATIC
     src/core/calendar.cpp
     src/core/names.cpp
     src/core/desktops.cpp
+    src/core/window_menu.cpp
     src/core/bluetooth_device.cpp
     src/core/bluetooth_panel.cpp
     src/core/bluetooth_refresh.cpp
@@ -43,6 +44,7 @@ add_library(bruma_platform STATIC
     src/platform/display.cpp
     src/platform/focus.cpp
     src/platform/desktops.cpp
+    src/platform/window_actions.cpp
     src/platform/foreground_app.cpp
     src/platform/user_account.cpp
     src/platform/network.cpp
@@ -86,6 +88,7 @@ add_library(bruma_shell STATIC
     src/shell/power_panel.cpp
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
+    src/shell/app_menu_panel.cpp
     src/shell/tray_images.cpp
     src/shell/tray_panel.cpp
     src/shell/volume_popover.cpp
@@ -126,6 +129,7 @@ add_executable(bruma_tests
     tests/calendar_tests.cpp
     tests/names_tests.cpp
     tests/desktops_tests.cpp
+    tests/window_menu_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

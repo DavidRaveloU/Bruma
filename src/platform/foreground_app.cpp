@@ -122,7 +122,11 @@ bool ForegroundApp::Poll() {
             }
         }
         const std::wstring path = PathOf(pid);
-        if (!path.empty()) next = NameFor(path);
+        if (!path.empty()) {
+            next = NameFor(path);
+            // Start, search and the like have a name but no window worth a menu.
+            if (IsShellHost(StemOf(path))) target = nullptr;
+        }
         if (next.empty()) {
             wchar_t title[128] = {};
             GetWindowTextW(window, title, 128);
