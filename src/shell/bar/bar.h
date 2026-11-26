@@ -4,6 +4,8 @@
 #include <windows.h>
 #include <wrl/client.h>
 
+#include <cstdint>
+#include <string>
 #include <vector>
 
 #include "gfx/surface.h"
@@ -41,6 +43,18 @@ public:
     // visible state changed.
     bool RefreshSystemState();
 
+    // The left pill. The focused app's name (empty hides it); the signed-in user's
+    // name, whose initials stand in until a picture arrives; that picture
+    // (premultiplied BGRA, `px` x `px`); and the virtual desktops (how many, which
+    // one is active; zero hides the dots). Each returns true when the bar changed.
+    bool SetAppName(const std::wstring& name);
+    bool SetAccountName(const std::wstring& name);
+    void SetAvatar(std::vector<std::uint8_t> bgra, int px);
+    bool SetDesktops(int count, int active);
+    int ActiveDesktop() const { return activeDesktop_; }
+    // Which desktop dot lies under the point, or -1.
+    int DesktopAt(float xDip, float yDip) const;
+
     // Whether the notification history holds anything; shown as a dot on the
     // Control Center icon. Returns true when that changed.
     bool SetUnread(bool unread);
@@ -63,6 +77,7 @@ private:
     int TraySlotAt(const ui::BarLayout& layout, float xDip, float yDip) const;
 
     ui::BarLayout Layout() const;
+    ID2D1Bitmap* AvatarBitmap(ID2D1DeviceContext* context);
     int IndexAt(float xDip, float yDip) const;
 
     platform::Audio* audio_ = nullptr;
@@ -73,6 +88,16 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> ui_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> clock_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> initialsFormat_;
+
+    std::wstring appName_;
+    float appNameWidth_ = 0.0f;
+    std::wstring initials_ = L"?";
+    std::vector<std::uint8_t> avatarPixels_;
+    int avatarPx_ = 0;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> avatarBitmap_;
+    int desktops_ = 0;
+    int activeDesktop_ = 0;
 
     wchar_t clockFull_[128] = L"";
     wchar_t clockShort_[64] = L"";
@@ -81,6 +106,7 @@ private:
     float heightDip_ = 0.0f;
     int hoverIndex_ = -1;
     int hoverTray_ = -1;
+    int hoverDesktop_ = -1;
     bool hoverPower_ = false;
 
     std::vector<HICON> trayIcons_;

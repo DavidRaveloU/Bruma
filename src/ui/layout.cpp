@@ -7,8 +7,11 @@ namespace bruma::ui {
 namespace {
 
 // Left cluster pieces.
-constexpr float kAccentDotRadius = 4.0f;
-constexpr float kWorkspaceDotRadius = 3.0f;
+constexpr float kAvatarSize = 20.0f;
+constexpr float kDesktopDotRadius = 3.5f;
+constexpr float kDesktopDotGap = 8.0f;
+constexpr float kAppNameMax = 180.0f;
+constexpr float kAppNameMin = 48.0f;
 
 // Center media block.
 constexpr float kArtSize = 20.0f;
@@ -38,23 +41,10 @@ constexpr float kRightGapCount = 2.0f;
 constexpr float kBreakMedia = 860.0f;
 constexpr float kBreakClockDate = 980.0f;
 constexpr float kBreakWorkspaceDots = 520.0f;
-constexpr float kBreakClipboard = 320.0f;
+constexpr float kBreakMinimal = 320.0f;
 constexpr float kBreakSixIcons = 562.0f;
 constexpr float kBreakAllIcons = 502.0f; // five icons
 constexpr float kBreakIconDrops = 480.0f;
-
-float LeftContentWidth(const BarContent& content) {
-    float width = kAccentDotRadius * 2.0f + theme::Gap;
-    if (content.clipboard) width += theme::IconSize + theme::Gap;
-    if (content.workspaceDots) {
-        width += kWorkspaceDotRadius * 2.0f + 3.0f + theme::Gap + kWorkspaceDotRadius * 2.0f;
-    }
-    return width;
-}
-
-float LeftPillWidth(const BarContent& content) {
-    return theme::PadX * 2.0f + LeftContentWidth(content);
-}
 
 // Width of the pill that holds `iconCount` icons; the full row is six (volume,
 // network, microphone, bluetooth, settings).
@@ -86,6 +76,49 @@ int FitTraySlots(float widthDip, const BarContent& content, float leftPillRight,
     return static_cast<int>(spare / (theme::IconSize + theme::Gap));
 }
 
+float DesktopDotsWidth(int count) {
+    if (count <= 0) return 0.0f;
+    return static_cast<float>(count) * kDesktopDotRadius * 2.0f +
+           static_cast<float>(count - 1) * kDesktopDotGap;
+}
+
+// What the left pill ends up holding: the avatar always, the desktop dots when the
+// bar is wide enough for them, and the app name in whatever room is left before the
+// media block (or the clock, with no media), clipped when it is longer than that.
+struct LeftZone {
+    float nameWidth = 0.0f; // 0 = no name shown
+    int desktops = 0;
+    float contentWidth = 0.0f;
+};
+
+LeftZone FitLeft(float widthDip, const BarContent& content, const LeftSpec& spec) {
+    LeftZone zone;
+    zone.desktops = content.workspaceDots ? std::clamp(spec.desktops, 0, kMaxDesktops) : 0;
+
+    float fixed = kAvatarSize;
+    if (zone.desktops > 0) fixed += theme::Gap + DesktopDotsWidth(zone.desktops);
+
+    // Where the next element on the right starts, without counting the tray, which
+    // yields to this pill rather than the other way round.
+    const float left = theme::BarMarginX + theme::ClusterInset;
+    float limit;
+    if (content.media) {
+        limit = (widthDip - MediaWidth()) * 0.5f - theme::Gap;
+    } else {
+        limit = widthDip - theme::BarMarginX - theme::ClusterInset - theme::PowerWidth -
+                theme::Gap - SystemPillWidth(content.systemIcons, content.systemIcons >= 6) -
+                theme::Gap * kRightGapCount - ClockWidth(content) - theme::Gap;
+    }
+    const float room = limit - left - theme::PadX * 2.0f - fixed - theme::Gap;
+
+    // A short name shows whole; a long one needs at least a readable stretch.
+    if (spec.appNameWidth > 0.0f && room >= (std::min)(spec.appNameWidth, kAppNameMin)) {
+        zone.nameWidth = (std::min)({spec.appNameWidth, kAppNameMax, room});
+    }
+    zone.contentWidth = fixed + (zone.nameWidth > 0.0f ? theme::Gap + zone.nameWidth : 0.0f);
+    return zone;
+}
+
 } // namespace
 
 BarContent ContentForWidth(float widthDip) {
@@ -94,8 +127,7 @@ BarContent ContentForWidth(float widthDip) {
     if (widthDip < kBreakMedia) content.media = false;
     if (widthDip < kBreakWorkspaceDots) content.workspaceDots = false;
     if (widthDip < kBreakClockDate) content.clockDate = false;
-    if (widthDip < kBreakClipboard) content.clipboard = false;
-    if (widthDip < kBreakClipboard) content.systemIcons = 2;
+    if (widthDip < kBreakMinimal) content.systemIcons = 2;
     else if (widthDip < kBreakIconDrops) content.systemIcons = 3;
     else if (widthDip < kBreakAllIcons) content.systemIcons = 4;
     else if (widthDip < kBreakSixIcons) content.systemIcons = 5;
@@ -103,7 +135,8 @@ BarContent ContentForWidth(float widthDip) {
     return content;
 }
 
-BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool trayMore) {
+BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool trayMore,
+                           const LeftSpec& leftSpec) {
     (void)heightDip;
 
     BarLayout out{};
@@ -118,24 +151,30 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
     // ---- Left cluster ----
     {
         const float left = out.bar.left + theme::ClusterInset;
-        out.leftPill =
-            D2D1::RectF(left, out.pillTop, left + LeftPillWidth(out.content), out.pillBottom);
+        const LeftZone zone = FitLeft(widthDip, out.content, leftSpec);
+        out.leftPill = D2D1::RectF(left, out.pillTop,
+                                   left + theme::PadX * 2.0f + zone.contentWidth, out.pillBottom);
 
         float cursor = out.leftPill.left + theme::PadX;
-        out.accentDot = D2D1::Point2F(cursor + kAccentDotRadius, out.midY);
-        cursor += kAccentDotRadius * 2.0f + theme::Gap;
+        out.avatar = D2D1::RectF(cursor, out.midY - kAvatarSize * 0.5f, cursor + kAvatarSize,
+                                 out.midY + kAvatarSize * 0.5f);
+        cursor += kAvatarSize;
 
-        if (out.content.clipboard) {
-            out.clipboard =
-                D2D1::RectF(cursor, out.midY - theme::IconSize * 0.5f, cursor + theme::IconSize,
-                            out.midY + theme::IconSize * 0.5f);
-            cursor += theme::IconSize + theme::Gap;
+        if (zone.nameWidth > 0.0f) {
+            cursor += theme::Gap;
+            out.appName = D2D1::RectF(cursor, out.pillTop, cursor + zone.nameWidth, out.pillBottom);
+            cursor += zone.nameWidth;
         }
 
-        if (out.content.workspaceDots) {
-            out.workspaceDot[0] = D2D1::Point2F(cursor + kWorkspaceDotRadius, out.midY);
-            cursor += kWorkspaceDotRadius * 2.0f + 3.0f + theme::Gap;
-            out.workspaceDot[1] = D2D1::Point2F(cursor + kWorkspaceDotRadius, out.midY);
+        out.desktopCount = zone.desktops;
+        if (zone.desktops > 0) {
+            cursor += theme::Gap;
+            for (int i = 0; i < zone.desktops; ++i) {
+                out.desktopDot[i] = D2D1::Point2F(
+                    cursor + kDesktopDotRadius +
+                        static_cast<float>(i) * (kDesktopDotRadius * 2.0f + kDesktopDotGap),
+                    out.midY);
+            }
         }
     }
 

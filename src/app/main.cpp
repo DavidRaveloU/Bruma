@@ -11,6 +11,9 @@
 #include "platform/appbar.h"
 #include "platform/audio.h"
 #include "platform/battery.h"
+#include "platform/desktops.h"
+#include "platform/foreground_app.h"
+#include "platform/user_account.h"
 #include "platform/bluetooth.h"
 #include "platform/display.h"
 #include "platform/network.h"
@@ -56,6 +59,8 @@ bruma::platform::SettingsStore gSettings;
 bruma::shell::PowerPanel gPowerPanel;
 bruma::shell::TrayPanel gTrayPanel;
 bruma::platform::Battery gBattery;
+bruma::platform::ForegroundApp gForeground;
+bruma::platform::UserAccount gAccount;
 bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::platform::Tray gTray;
@@ -202,6 +207,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         return 0;
     case WM_TIMER: {
         bool dirty = gBar.Tick();
+        if (gForeground.Poll() && gBar.SetAppName(gForeground.Name())) dirty = true;
+        {
+            // One desktop has nothing to switch between, so no dots.
+            const bruma::core::DesktopState desktops = bruma::platform::ReadDesktops();
+            if (gBar.SetDesktops(desktops.count < 2 ? 0 : desktops.count, desktops.active)) dirty = true;
+        }
+        {
+            std::vector<uint8_t> picture;
+            int picturePx = 0;
+            if (gAccount.TakePicture(picture, picturePx)) {
+                gBar.SetAvatar(std::move(picture), picturePx);
+                dirty = true;
+            }
+        }
         gTray.Keepalive();
         if (gTrayDirty && SyncTray()) dirty = true;
         if (gBar.RefreshSystemState()) dirty = true;
@@ -263,6 +282,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (trayIcon >= 0 && trayIcon < static_cast<int>(gBarIconIds.size())) {
             gPanels.HideAll();
             ClickTrayIcon(gBarIconIds[static_cast<size_t>(trayIcon)], WM_LBUTTONUP);
+            return 0;
+        }
+        const int desktop = gBar.DesktopAt(point.x, point.y);
+        if (desktop >= 0) {
+            gPanels.HideAll();
+            platform::SwitchDesktopTo(desktop, gBar.ActiveDesktop());
             return 0;
         }
         const Slot slot = gBar.SlotAt(point.x, point.y);
@@ -384,12 +409,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     gBattery.Poll();
     gBar.SetBattery(&gBattery);
+    gAccount.Start(48);
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
     }
+    gBar.SetAccountName(gAccount.Name());
+    if (gForeground.Poll()) gBar.SetAppName(gForeground.Name());
     if (!gVolumePopover.Create(gDevice, instance, gAudio)) {
         core::Log(L"app: volume popover create failed");
     }

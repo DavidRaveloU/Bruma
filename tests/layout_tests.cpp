@@ -9,6 +9,7 @@ using bruma::ui::BarContent;
 using bruma::ui::BarLayout;
 using bruma::ui::ComputeBarLayout;
 using bruma::ui::ContentForWidth;
+using bruma::ui::LeftSpec;
 namespace th = bruma::ui::theme;
 
 namespace {
@@ -21,8 +22,8 @@ bool IsEmpty(const D2D1_RECT_F& rect) {
 
 // The invariant that matters at every width: visible pieces never overlap and
 // never leave the bar. This is what "looks fine on any screen" reduces to.
-void CheckInvariants(float width) {
-    const BarLayout layout = ComputeBarLayout(width, kWindowHeight);
+void CheckInvariants(float width, const LeftSpec& spec) {
+    const BarLayout layout = ComputeBarLayout(width, kWindowHeight, 0, false, spec);
 
     CHECK(layout.bar.right > layout.bar.left);
     CHECK(layout.leftPill.left >= layout.bar.left);
@@ -51,10 +52,22 @@ void CheckInvariants(float width) {
         CHECK(icon.right <= layout.systemPill.right);
     }
 
-    if (layout.content.clipboard) {
-        CHECK(!IsEmpty(layout.clipboard));
-        CHECK(layout.clipboard.right <= layout.leftPill.right);
+    // The left pill: avatar first, then the name, then the dots, all inside it.
+    CHECK(layout.avatar.left >= layout.leftPill.left);
+    CHECK(layout.avatar.right <= layout.leftPill.right);
+    float next = layout.avatar.right;
+    if (!IsEmpty(layout.appName)) {
+        CHECK(layout.appName.left >= next);
+        CHECK(layout.appName.right <= layout.leftPill.right);
+        next = layout.appName.right;
     }
+    for (int i = 0; i < layout.desktopCount; ++i) {
+        CHECK(layout.desktopDot[i].x >= next);
+        CHECK(layout.desktopDot[i].x <= layout.leftPill.right);
+        next = layout.desktopDot[i].x;
+    }
+    CHECK(layout.desktopCount <= spec.desktops);
+    CHECK(layout.content.workspaceDots || layout.desktopCount == 0);
 
     if (layout.content.media) {
         CHECK(layout.dotsCount > 0);
@@ -70,7 +83,11 @@ void PropertyAcrossAllWidths() {
     // Covers 320x240 minimum windows up to 8K ultrawide, at any DPI, because
     // everything here is in DIPs.
     for (float width = 320.0f; width <= 4096.0f; width += 8.0f) {
-        CheckInvariants(width);
+        // No name, a short one, a long one; no desktops up to more than fit.
+        for (const LeftSpec& spec : {LeftSpec{0.0f, 0}, LeftSpec{70.0f, 3}, LeftSpec{400.0f, 9},
+                                     LeftSpec{120.0f, 20}}) {
+            CheckInvariants(width, spec);
+        }
     }
 }
 
@@ -79,7 +96,6 @@ void Breakpoints() {
     const BarContent wide = ContentForWidth(1920.0f);
     CHECK(wide.media);
     CHECK(wide.workspaceDots);
-    CHECK(wide.clipboard);
     CHECK(wide.clockDate);
     CHECK(wide.systemIcons == 6);
 
@@ -114,14 +130,10 @@ void Breakpoints() {
     CHECK(ContentForWidth(502.0f).systemIcons == 5);
     CHECK(ContentForWidth(501.0f).systemIcons == 4);
 
-    // The clipboard never collides, so it survives almost to the end.
     CHECK(ContentForWidth(500.0f).systemIcons == 4);
-    CHECK(ContentForWidth(400.0f).clipboard);
     CHECK(ContentForWidth(400.0f).systemIcons == 3);
     CHECK(ContentForWidth(340.0f).systemIcons == 3);
-    CHECK(ContentForWidth(340.0f).clipboard);
     CHECK(ContentForWidth(319.0f).systemIcons == 2);
-    CHECK(!ContentForWidth(319.0f).clipboard);
 }
 
 void MediaStaysCentred() {

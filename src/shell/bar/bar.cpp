@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "core/names.h"
+
 #include "ui/battery_icon.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
@@ -111,6 +113,8 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
     if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_LEADING, ui_)) return false;
     if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_TRAILING, clock_)) return false;
     if (!make(th::IconFont, th::IconSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
+    if (!make(th::UiFont, 9.0f, DWRITE_TEXT_ALIGNMENT_CENTER, initialsFormat_)) return false;
+    ui_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
     // The clock must trim with an ellipsis instead of wrapping into a second line
     // (and getting cut) when a locale produces a longer string.
@@ -127,7 +131,58 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
 
 ui::BarLayout Bar::Layout() const {
     return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
-                                trayMore_);
+                                trayMore_, ui::LeftSpec{appNameWidth_, desktops_});
+}
+
+bool Bar::SetAppName(const std::wstring& name) {
+    if (name == appName_) return false;
+    appName_ = name;
+    appNameWidth_ = 0.0f;
+    if (!name.empty() && dwrite_ && ui_) {
+        ComPtr<IDWriteTextLayout> measure;
+        if (SUCCEEDED(dwrite_->CreateTextLayout(name.c_str(), static_cast<UINT32>(name.size()),
+                                                ui_.Get(), 1000.0f, 40.0f,
+                                                measure.GetAddressOf()))) {
+            DWRITE_TEXT_METRICS metrics{};
+            if (SUCCEEDED(measure->GetMetrics(&metrics))) {
+                appNameWidth_ = std::ceil(metrics.widthIncludingTrailingWhitespace) + 1.0f;
+            }
+        }
+    }
+    return true;
+}
+
+bool Bar::SetAccountName(const std::wstring& name) {
+    const std::wstring initials = core::Initials(name);
+    if (initials == initials_) return false;
+    initials_ = initials;
+    return true;
+}
+
+void Bar::SetAvatar(std::vector<std::uint8_t> bgra, int px) {
+    avatarPixels_ = std::move(bgra);
+    avatarPx_ = px;
+    avatarBitmap_.Reset();
+}
+
+bool Bar::SetDesktops(int count, int active) {
+    count = std::clamp(count, 0, ui::kMaxDesktops);
+    active = std::clamp(active, 0, (std::max)(count - 1, 0));
+    if (count == desktops_ && active == activeDesktop_) return false;
+    desktops_ = count;
+    activeDesktop_ = active;
+    return true;
+}
+
+ID2D1Bitmap* Bar::AvatarBitmap(ID2D1DeviceContext* context) {
+    if (!avatarBitmap_ && !avatarPixels_.empty() && avatarPx_ > 0) {
+        context->CreateBitmap(
+            D2D1::SizeU(avatarPx_, avatarPx_), avatarPixels_.data(), avatarPx_ * 4,
+            D2D1::BitmapProperties(
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+            avatarBitmap_.GetAddressOf());
+    }
+    return avatarBitmap_.Get();
 }
 
 int Bar::IndexAt(float xDip, float yDip) const {
@@ -160,15 +215,21 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
     const int next = IndexAt(xDip, yDip);
     const int tray = TraySlotAt(layout, xDip, yDip);
     const bool power = InsideRect(PowerHitRect(layout), xDip, yDip);
-    if (next == hoverIndex_ && tray == hoverTray_ && power == hoverPower_) return false;
+    const int desktop = DesktopAt(xDip, yDip);
+    if (next == hoverIndex_ && tray == hoverTray_ && power == hoverPower_ &&
+        desktop == hoverDesktop_) {
+        return false;
+    }
     hoverIndex_ = next;
     hoverTray_ = tray;
     hoverPower_ = power;
+    hoverDesktop_ = desktop;
     return true;
 }
 
 bool Bar::OnMouseLeave() {
-    if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_) return false;
+    if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_ && hoverDesktop_ < 0) return false;
+    hoverDesktop_ = -1;
     hoverIndex_ = -1;
     hoverTray_ = -1;
     hoverPower_ = false;
@@ -187,6 +248,19 @@ bool Bar::SetTray(const std::vector<HICON>& icons, bool more, unsigned revision)
     // The pointer may now be over something else.
     hoverTray_ = -1;
     return true;
+}
+
+int Bar::DesktopAt(float xDip, float yDip) const {
+    const ui::BarLayout layout = Layout();
+    // Each dot is hit across half the gap on both sides, so the row has no dead spots.
+    for (int i = 0; i < layout.desktopCount; ++i) {
+        const D2D1_POINT_2F dot = layout.desktopDot[i];
+        if (std::fabs(xDip - dot.x) <= ui::kDesktopHitHalf && yDip >= layout.pillTop &&
+            yDip <= layout.pillBottom) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 int Bar::TrayIconAt(float xDip, float yDip) const {
@@ -286,15 +360,47 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
 
         // Left cluster.
         ui::FillPill(context, group.Get(), ui::RoundedRect(layout.leftPill, th::GroupRadius));
-        ui::DrawDot(context, accent.Get(), layout.accentDot, 4.0f);
-        if (layout.content.clipboard) {
-            ui::DrawGlyph(context, th::glyph::Clipboard, icons_.Get(), text.Get(),
-                          layout.clipboard);
-        }
-        if (layout.content.workspaceDots) {
-            for (const auto& dot : layout.workspaceDot) {
-                ui::DrawDot(context, dim.Get(), dot, 3.0f);
+
+        // Avatar: the account picture in a circle, or the initials on a soft disc.
+        {
+            const D2D1_RECT_F box = layout.avatar;
+            const float size = box.right - box.left;
+            const D2D1_ELLIPSE disc = D2D1::Ellipse(
+                D2D1::Point2F((box.left + box.right) * 0.5f, (box.top + box.bottom) * 0.5f),
+                size * 0.5f, size * 0.5f);
+            ID2D1Bitmap* picture = AvatarBitmap(context);
+            ComPtr<ID2D1BitmapBrush1> pictureBrush;
+            if (picture) {
+                context->CreateBitmapBrush(
+                    picture,
+                    D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
+                                                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC),
+                    pictureBrush.GetAddressOf());
             }
+            if (pictureBrush) {
+                const float scale = size / static_cast<float>(avatarPx_);
+                pictureBrush->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
+                                           D2D1::Matrix3x2F::Translation(box.left, box.top));
+                context->FillEllipse(disc, pictureBrush.Get());
+            } else {
+                context->FillEllipse(disc, accentSoft.Get());
+                context->DrawText(initials_.c_str(), static_cast<UINT32>(initials_.size()),
+                                  initialsFormat_.Get(), box, text.Get(),
+                                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        }
+
+        if (layout.appName.right > layout.appName.left) {
+            context->DrawText(appName_.c_str(), static_cast<UINT32>(appName_.size()), ui_.Get(),
+                              layout.appName, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+
+        for (int i = 0; i < layout.desktopCount; ++i) {
+            if (i == hoverDesktop_) {
+                ui::DrawDot(context, hover.Get(), layout.desktopDot[i], ui::kDesktopDotRadiusHover);
+            }
+            ui::DrawDot(context, i == activeDesktop_ ? accent.Get() : dim.Get(),
+                        layout.desktopDot[i], i == activeDesktop_ ? 4.5f : 3.5f);
         }
 
         // Right cluster: clock, system pill, power.

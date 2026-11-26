@@ -15,6 +15,8 @@ include(cmake/BrumaWarnings.cmake)
 add_library(bruma_core STATIC
     src/core/battery.cpp
     src/core/calendar.cpp
+    src/core/names.cpp
+    src/core/desktops.cpp
     src/core/bluetooth_device.cpp
     src/core/bluetooth_panel.cpp
     src/core/bluetooth_refresh.cpp
@@ -40,6 +42,9 @@ add_library(bruma_platform STATIC
     src/platform/bluetooth.cpp
     src/platform/display.cpp
     src/platform/focus.cpp
+    src/platform/desktops.cpp
+    src/platform/foreground_app.cpp
+    src/platform/user_account.cpp
     src/platform/network.cpp
     src/platform/app_launch.cpp
     src/platform/battery.cpp
@@ -104,7 +109,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -119,6 +124,8 @@ add_executable(bruma_tests
     tests/test_main.cpp
     tests/battery_tests.cpp
     tests/calendar_tests.cpp
+    tests/names_tests.cpp
+    tests/desktops_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

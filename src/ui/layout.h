@@ -59,9 +59,26 @@ struct IconRow {
 struct BarContent {
     bool media = true;
     bool workspaceDots = true;
-    bool clipboard = true;
     bool clockDate = true;
     int systemIcons = 6;
+};
+
+// How many virtual-desktop dots the left pill can show; more desktops than this are
+// still switchable from the desktop panel, the bar just stops adding dots.
+inline constexpr int kMaxDesktops = 9;
+
+// Half the distance between two desktop dots' centres: a dot answers a click across
+// all of it, so there is no dead strip between dots.
+inline constexpr float kDesktopHitHalf = 7.5f;
+inline constexpr float kDesktopDotRadiusHover = 8.0f;
+
+// What the left pill is asked to hold, which the layout cannot know on its own: how
+// wide the focused app's name is once drawn (the bar measures it) and how many
+// desktops there are. Both are asks, not promises: the layout shrinks or drops them
+// when the room is not there.
+struct LeftSpec {
+    float appNameWidth = 0.0f;
+    int desktops = 0;
 };
 
 // Every rect the bar paints, in DIPs. Pure math: no device, no window.
@@ -79,9 +96,12 @@ struct BarLayout {
     D2D1_RECT_F pauseButton{};
     D2D1_RECT_F play{};
 
-    D2D1_POINT_2F accentDot{};
-    D2D1_POINT_2F workspaceDot[2]{};
-    D2D1_RECT_F clipboard{};
+    // Left pill: the account avatar, the focused app's name (clipped to the room it
+    // got; empty when there is none) and one dot per virtual desktop.
+    D2D1_RECT_F avatar{};
+    D2D1_RECT_F appName{};
+    D2D1_POINT_2F desktopDot[kMaxDesktops]{};
+    int desktopCount = 0;
 
     IconRow systemIcons{};
 
@@ -113,6 +133,6 @@ BarContent ContentForWidth(float widthDip);
 // and the media block, and an overflow button for the rest. `trayMore` asks for
 // that button even when everything fits (some icons are hidden on purpose).
 BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons = 0,
-                           bool trayMore = false);
+                           bool trayMore = false, const LeftSpec& leftSpec = {});
 
 } // namespace bruma::ui
