@@ -1,20 +1,33 @@
 #pragma once
 #include <d2d1.h>
 
+#include <algorithm>
+
 namespace bruma::ui {
 
 // A horizontally repeated row of icon slots. Placing icons through this row keeps
 // the spacing formula in one place (layout.cpp) instead of duplicated in paint code.
+// The battery's slot is wider than an icon: the percentage sits beside it. It is the
+// fifth of the six system icons, so only the settings icon comes after it.
+inline constexpr int kBatterySlotIndex = 4;
+inline constexpr float kBatteryExtraDip = 38.0f;
+
 struct IconRow {
     float x = 0.0f;
     float y = 0.0f;
     float size = 0.0f;
     float gap = 0.0f;
     int count = 0;
+    // One slot can be wider (the battery's, with its percentage beside it): it takes
+    // `wideExtra` more, and the slots after it shift right by that much.
+    int wideIndex = -1;
+    float wideExtra = 0.0f;
 
     D2D1_RECT_F At(int index) const {
-        const float left = x + static_cast<float>(index) * (size + gap);
-        return D2D1::RectF(left, y, left + size, y + size);
+        const bool shifted = wideIndex >= 0 && index > wideIndex;
+        const float left = x + static_cast<float>(index) * (size + gap) + (shifted ? wideExtra : 0.0f);
+        const float extra = index == wideIndex ? wideExtra : 0.0f;
+        return D2D1::RectF(left, y, left + size + extra, y + size);
     }
 
     // Hit-testing uses a target larger than the glyph (Microsoft's 23 epx
@@ -24,7 +37,9 @@ struct IconRow {
         const float cx = (slot.left + slot.right) * 0.5f;
         const float cy = (slot.top + slot.bottom) * 0.5f;
         const float half = hitSize * 0.5f;
-        return D2D1::RectF(cx - half, cy - half, cx + half, cy + half);
+        // A widened slot is hit across its whole width.
+        const float halfWidth = (std::max)(half, (slot.right - slot.left) * 0.5f);
+        return D2D1::RectF(cx - halfWidth, cy - half, cx + halfWidth, cy + half);
     }
 
     int IndexAt(D2D1_POINT_2F point, float hitSize) const {
@@ -46,7 +61,7 @@ struct BarContent {
     bool workspaceDots = true;
     bool clipboard = true;
     bool clockDate = true;
-    int systemIcons = 5;
+    int systemIcons = 6;
 };
 
 // Every rect the bar paints, in DIPs. Pure math: no device, no window.

@@ -8,6 +8,7 @@
 
 #include "gfx/surface.h"
 #include "platform/audio.h"
+#include "platform/battery.h"
 #include "platform/network.h"
 #include "shell/slot.h"
 #include "shell/tray_images.h"
@@ -22,6 +23,8 @@ public:
     using Slot = shell::Slot;
 
     bool Init(gfx::Device& device, platform::Audio& audio, platform::Network& network);
+    // The battery the last system icon shows; without one it stays a plain bolt.
+    void SetBattery(const platform::Battery* battery) { battery_ = battery; }
     bool Paint(gfx::Device& device, gfx::Surface& surface);
 
     // Updates the clock; returns true when any rendered text changed.
@@ -64,6 +67,7 @@ private:
 
     platform::Audio* audio_ = nullptr;
     platform::Network* network_ = nullptr;
+    const platform::Battery* battery_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> ui_;

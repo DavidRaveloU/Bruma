@@ -27,17 +27,20 @@ constexpr float kClockShortWidth = 90.0f;
 constexpr float kRightGapCount = 2.0f;
 
 // Breakpoints in DIPs, derived from the fixed widths rather than picked by eye.
-// Media plus the short clock needs 716 with the five-icon row; 740 keeps a
-// cushion. Media plus the full clock needs 836; 860 does. Workspace dots cost
+// The media block is centred, so every DIP the right-hand pill grows costs twice
+// that in width. Media plus the short clock needs 836 with the six-icon row (the
+// battery and its percentage included); 860 keeps a cushion. Media plus the full
+// clock needs 956; 980 does. Workspace dots cost
 // 23 DIP inside the left pill and collide with nothing, so they get their own
-// low breakpoint. The icons drop one at a time from the tail of the row, and the
-// fifth icon costs one icon plus one gap (22 DIP), so its band sits that much
-// above the four-icon one.
-constexpr float kBreakMedia = 740.0f;
-constexpr float kBreakClockDate = 860.0f;
+// low breakpoint. The icons drop one at a time from the tail of the row, and each
+// icon past the fourth costs one icon plus one gap (22 DIP), so its band sits that
+// much above the one before.
+constexpr float kBreakMedia = 860.0f;
+constexpr float kBreakClockDate = 980.0f;
 constexpr float kBreakWorkspaceDots = 520.0f;
 constexpr float kBreakClipboard = 320.0f;
-constexpr float kBreakAllIcons = 502.0f;
+constexpr float kBreakSixIcons = 562.0f;
+constexpr float kBreakAllIcons = 502.0f; // five icons
 constexpr float kBreakIconDrops = 480.0f;
 
 float LeftContentWidth(const BarContent& content) {
@@ -53,11 +56,13 @@ float LeftPillWidth(const BarContent& content) {
     return theme::PadX * 2.0f + LeftContentWidth(content);
 }
 
-// Width of the pill that holds `iconCount` icons; the full row is five (volume,
+// Width of the pill that holds `iconCount` icons; the full row is six (volume,
 // network, microphone, bluetooth, settings).
-float SystemPillWidth(int iconCount) {
+float SystemPillWidth(int iconCount, bool battery) {
+    // The battery is the sixth system icon and carries its percentage.
+    const float extra = battery ? kBatteryExtraDip : 0.0f;
     return theme::PadX * 2.0f + theme::IconSize * static_cast<float>(iconCount) +
-           theme::Gap * static_cast<float>(iconCount - 1);
+           theme::Gap * static_cast<float>(iconCount - 1) + extra;
 }
 
 float MediaWidth() {
@@ -76,7 +81,7 @@ int FitTraySlots(float widthDip, const BarContent& content, float leftPillRight,
     const float clockLimit = content.media ? (widthDip + MediaWidth()) * 0.5f + theme::Gap
                                            : leftPillRight + theme::Gap;
     const float room = right - (clockLimit + ClockWidth(content) + theme::Gap * kRightGapCount);
-    const float spare = room - SystemPillWidth(content.systemIcons);
+    const float spare = room - SystemPillWidth(content.systemIcons, content.systemIcons >= 6);
     if (spare <= 0.0f) return 0;
     return static_cast<int>(spare / (theme::IconSize + theme::Gap));
 }
@@ -93,6 +98,7 @@ BarContent ContentForWidth(float widthDip) {
     if (widthDip < kBreakClipboard) content.systemIcons = 2;
     else if (widthDip < kBreakIconDrops) content.systemIcons = 3;
     else if (widthDip < kBreakAllIcons) content.systemIcons = 4;
+    else if (widthDip < kBreakSixIcons) content.systemIcons = 5;
 
     return content;
 }
@@ -160,7 +166,7 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
             }
         }
 
-        const float pillLeft = right - SystemPillWidth(icons + slots);
+        const float pillLeft = right - SystemPillWidth(icons + slots, icons >= 6);
         out.systemPill = D2D1::RectF(pillLeft, out.pillTop, right, out.pillBottom);
 
         out.trayIcons.x = pillLeft + theme::PadX;
@@ -175,6 +181,10 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
         out.systemIcons.size = theme::IconSize;
         out.systemIcons.gap = theme::Gap;
         out.systemIcons.count = icons;
+        if (icons >= 6) {
+            out.systemIcons.wideIndex = kBatterySlotIndex;
+            out.systemIcons.wideExtra = kBatteryExtraDip;
+        }
 
         right = pillLeft - theme::Gap * kRightGapCount;
         out.clock = D2D1::RectF(right - ClockWidth(out.content), out.midY - 10.0f, right,

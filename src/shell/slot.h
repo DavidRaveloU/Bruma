@@ -6,8 +6,9 @@ namespace bruma::shell {
 // Mic has none and toggles capture mute instead. Power is the button after the
 // system pill, not one of its icons. Tray is the overflow button that lists the
 // tray icons; the icons themselves are not slots, they belong to their apps.
-enum class Slot { None, Volume, Network, Mic, Bluetooth, Settings, Power, Tray };
+// Battery is the last system icon and opens the power plans.
+enum class Slot { None, Volume, Network, Mic, Bluetooth, Settings, Power, Tray, Battery };
 
-constexpr int kSlotCount = 8;
+constexpr int kSlotCount = 9;
 
 } // namespace bruma::shell

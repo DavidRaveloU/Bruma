@@ -1,4 +1,8 @@
 #include <windows.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <string>
 #include <shellapi.h>
 
 #include "core/log.h"
@@ -6,12 +10,14 @@
 #include "gfx/device.h"
 #include "platform/appbar.h"
 #include "platform/audio.h"
+#include "platform/battery.h"
 #include "platform/bluetooth.h"
 #include "platform/display.h"
 #include "platform/network.h"
 #include "platform/notifications.h"
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
+#include "shell/battery_panel.h"
 #include "shell/bluetooth_panel.h"
 #include "platform/app_launch.h"
 #include "platform/brightness.h"
@@ -48,6 +54,8 @@ bruma::platform::Brightness gBrightness;
 bruma::platform::SettingsStore gSettings;
 bruma::shell::PowerPanel gPowerPanel;
 bruma::shell::TrayPanel gTrayPanel;
+bruma::platform::Battery gBattery;
+bruma::shell::BatteryPanel gBatteryPanel;
 bruma::platform::Tray gTray;
 bruma::core::TrayChoices gTrayChoices;
 
@@ -195,6 +203,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         gTray.Keepalive();
         if (gTrayDirty && SyncTray()) dirty = true;
         if (gBar.RefreshSystemState()) dirty = true;
+        if (gBattery.Poll()) dirty = true;
         if (gBar.SetUnread(gNotifications.Count() > 0)) dirty = true;
         // The Bluetooth model stays live whether or not its panel is open. While
         // the panel is on screen the model reads on the panel's own cadence, so a
@@ -343,6 +352,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     gRadio.Init();
     gNotifications.Init();
     gBrightness.Init();
+    // `debug.battery` in settings.ini pretends there is a battery, for machines
+    // without one: "55" is 55% on battery, "55c" charging, "55a" plugged in, "15"
+    // low. Delete the key to go back to the real state.
+    if (const std::string fake = gSettings.Get("debug.battery"); !fake.empty()) {
+        core::BatteryState state;
+        state.present = true;
+        state.percent = std::clamp(atoi(fake.c_str()), 0, 100);
+        const char suffix = fake.back();
+        state.charging = suffix == 'c';
+        state.onAc = suffix == 'c' || suffix == 'a';
+        state.minutesLeft = state.onAc ? -1 : state.percent * 3;
+        gBattery.Simulate(state);
+    }
+    gBattery.Poll();
+    gBar.SetBattery(&gBattery);
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
@@ -420,6 +444,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (SyncTray()) Paint(gBarWindow);
     });
     gPanels.Register(Slot::Tray, gTrayPanel);
+
+    if (!gBatteryPanel.Create(gDevice, instance, gBattery)) {
+        core::Log(L"app: battery panel create failed");
+    }
+    gPanels.Register(Slot::Battery, gBatteryPanel);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);

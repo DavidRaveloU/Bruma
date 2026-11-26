@@ -43,7 +43,7 @@ void CheckInvariants(float width) {
     CHECK(layout.clock.left >= cursor);
     CHECK(layout.clock.right <= layout.systemPill.left);
     CHECK(layout.systemIcons.count >= 2);
-    CHECK(layout.systemIcons.count <= 5);
+    CHECK(layout.systemIcons.count <= 6);
 
     for (int i = 0; i < layout.systemIcons.count; ++i) {
         const D2D1_RECT_F icon = layout.systemIcons.At(i);
@@ -81,26 +81,27 @@ void Breakpoints() {
     CHECK(wide.workspaceDots);
     CHECK(wide.clipboard);
     CHECK(wide.clockDate);
-    CHECK(wide.systemIcons == 5);
+    CHECK(wide.systemIcons == 6);
 
-    // 1366x768 at 150% is 911 DIP: still everything.
+    // 1366x768 at 150% is 911 DIP: media survives, the date does not (the battery's
+    // percentage took the room).
     CHECK(ContentForWidth(911.0f).media);
-    CHECK(ContentForWidth(911.0f).clockDate);
+    CHECK(!ContentForWidth(911.0f).clockDate);
 
-    // 1366x768 at 175% is 781 DIP: media survives, the date does not.
-    CHECK(ContentForWidth(781.0f).media);
-    CHECK(!ContentForWidth(781.0f).clockDate);
+    // 1366x768 at 175% is 781 DIP: too narrow for the media block now.
+    CHECK(!ContentForWidth(781.0f).media);
 
-    // Thinnest full layout: the five-icon row pushes the full clock to 860, so
-    // 1280x720 at 150% (853 DIP) keeps the media but loses the date.
+    // Thinnest full layout: the six-icon row with the battery pushes the full clock
+    // to 980; 1600x900 at 150% (1067 DIP) still has everything.
+    CHECK(ContentForWidth(980.0f).media);
+    CHECK(ContentForWidth(980.0f).clockDate);
+    CHECK(ContentForWidth(1067.0f).clockDate);
+    CHECK(!ContentForWidth(979.0f).clockDate);
+
+    // Media survives down to 860 with the short clock; the date is gone.
     CHECK(ContentForWidth(860.0f).media);
-    CHECK(ContentForWidth(860.0f).clockDate);
-    CHECK(!ContentForWidth(853.0f).clockDate);
-
-    // Media survives down to 740 with the short clock; the date is gone.
-    CHECK(ContentForWidth(740.0f).media);
-    CHECK(!ContentForWidth(740.0f).clockDate);
-    CHECK(!ContentForWidth(739.0f).media);
+    CHECK(!ContentForWidth(860.0f).clockDate);
+    CHECK(!ContentForWidth(859.0f).media);
 
     // Workspace dots have their own, much lower breakpoint.
     CHECK(ContentForWidth(600.0f).workspaceDots);
@@ -108,6 +109,8 @@ void Breakpoints() {
 
     // The fifth icon costs one icon plus one gap (22 DIP), so the band that keeps
     // the full row starts 22 DIP above the four-icon one.
+    CHECK(ContentForWidth(562.0f).systemIcons == 6);
+    CHECK(ContentForWidth(561.0f).systemIcons == 5);
     CHECK(ContentForWidth(502.0f).systemIcons == 5);
     CHECK(ContentForWidth(501.0f).systemIcons == 4);
 
@@ -190,7 +193,7 @@ void TrayNeverCrowdsTheBar() {
 }
 
 void TrayWithoutIconsChangesNothing() {
-    for (float width : {320.0f, 502.0f, 860.0f, 1920.0f}) {
+    for (float width : {320.0f, 502.0f, 980.0f, 1920.0f}) {
         const BarLayout plain = ComputeBarLayout(width, kWindowHeight);
         CHECK(plain.trayIcons.count == 0 && plain.trayShown == 0 && !plain.trayOverflow);
     }
@@ -204,9 +207,30 @@ void TrayWithoutIconsChangesNothing() {
     CHECK(moreAndSix.trayShown == 6 && moreAndSix.trayOverflow && moreAndSix.trayIcons.count == 7);
 }
 
+// The battery is the wide fifth slot and settings follows it, so only the power
+// button comes after the control centre.
+void BatterySlotIsWideAndSettingsFollowsIt() {
+    const BarLayout layout = ComputeBarLayout(1920.0f, kWindowHeight);
+    const auto& row = layout.systemIcons;
+    CHECK(row.count == 6 && row.wideIndex == 4);
+    const float plainWidth = row.size;
+    CHECK_NEAR(row.At(4).right - row.At(4).left, plainWidth + bruma::ui::kBatteryExtraDip, 0.001);
+    CHECK_NEAR(row.At(5).right - row.At(5).left, plainWidth, 0.001);
+    CHECK_NEAR(row.At(5).left - row.At(4).right, row.gap, 0.001);
+    CHECK(row.At(5).right <= layout.systemPill.right);
+    CHECK(layout.power.left >= layout.systemPill.right);
+    // The wide slot is hit across its whole width, its neighbours do not overlap it.
+    const D2D1_RECT_F wideHit = row.HitAt(4, 26.0f);
+    CHECK(wideHit.right - wideHit.left >= row.At(4).right - row.At(4).left - 0.001f);
+    CHECK(row.HitAt(3, 26.0f).right <= wideHit.left + 6.0f);
+    // Below six icons there is no battery and no wide slot.
+    CHECK(ComputeBarLayout(520.0f, kWindowHeight).systemIcons.wideIndex == -1);
+}
+
 } // namespace
 
 void RunLayoutTests() {
+    BatterySlotIsWideAndSettingsFollowsIt();
     PropertyAcrossAllWidths();
     Breakpoints();
     MediaStaysCentred();

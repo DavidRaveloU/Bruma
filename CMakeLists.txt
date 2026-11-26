@@ -13,6 +13,7 @@ include(cmake/BrumaWarnings.cmake)
 # boundary honest without conventions.
 
 add_library(bruma_core STATIC
+    src/core/battery.cpp
     src/core/bluetooth_device.cpp
     src/core/bluetooth_panel.cpp
     src/core/bluetooth_refresh.cpp
@@ -40,6 +41,7 @@ add_library(bruma_platform STATIC
     src/platform/focus.cpp
     src/platform/network.cpp
     src/platform/app_launch.cpp
+    src/platform/battery.cpp
     src/platform/brightness.cpp
     src/platform/power.cpp
     src/platform/settings_store.cpp
@@ -62,6 +64,8 @@ add_library(bruma_ui STATIC
     src/ui/notification_list_layout.cpp
     src/ui/volume_panel_layout.cpp
     src/ui/power_panel_layout.cpp
+    src/ui/battery_icon.cpp
+    src/ui/battery_panel_layout.cpp
     src/ui/tray_panel_layout.cpp
     src/ui/primitives.cpp
 )
@@ -73,6 +77,7 @@ add_library(bruma_shell STATIC
     src/shell/network_panel.cpp
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
+    src/shell/battery_panel.cpp
     src/shell/tray_images.cpp
     src/shell/tray_panel.cpp
     src/shell/volume_popover.cpp
@@ -102,6 +107,9 @@ target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_u
 enable_testing()
 add_executable(bruma_tests
     tests/test_main.cpp
+    tests/battery_tests.cpp
+    tests/battery_icon_tests.cpp
+    tests/battery_panel_layout_tests.cpp
     tests/bluetooth_device_tests.cpp
     tests/bluetooth_panel_layout_tests.cpp
     tests/bluetooth_panel_tests.cpp

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "ui/battery_icon.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
 
@@ -15,13 +16,32 @@ namespace {
 
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
                                         th::glyph::Microphone, th::glyph::Bluetooth,
-                                        th::glyph::Settings};
-constexpr int kSystemGlyphCount = 5;
+                                        th::glyph::Settings, L""};
+constexpr int kSystemGlyphCount = 6;
 constexpr int kVolumeIndex = 0;
 constexpr int kNetworkIndex = 1;
 constexpr int kMicIndex = 2;
 constexpr int kBluetoothIndex = 3;
 constexpr int kSettingsIndex = 4;
+constexpr int kBatteryIndex = 5; // drawn, not a glyph
+
+// The constants above name items, not positions. With the battery shown (six
+// icons) it sits before settings, so only the power button comes after the
+// control centre; with fewer icons the battery is gone and the rest keep their order.
+constexpr int kWithBattery[] = {kVolumeIndex, kNetworkIndex, kMicIndex,
+                                kBluetoothIndex, kBatteryIndex, kSettingsIndex};
+
+int ItemAt(int position, int count) {
+    return count >= 6 ? kWithBattery[position] : position;
+}
+
+// Position of an item in a row of `count` icons, or -1 when it is not shown.
+int PositionOf(int item, int count) {
+    for (int i = 0; i < count && i < 6; ++i) {
+        if (ItemAt(i, count) == item) return i;
+    }
+    return -1;
+}
 
 // Where each clickable slot sits in the system pill; the one place that maps the
 // two.
@@ -33,10 +53,17 @@ constexpr SlotIcon kSlotIcons[] = {{Slot::Volume, kVolumeIndex},
                                    {Slot::Network, kNetworkIndex},
                                    {Slot::Mic, kMicIndex},
                                    {Slot::Bluetooth, kBluetoothIndex},
-                                   {Slot::Settings, kSettingsIndex}};
+                                   {Slot::Settings, kSettingsIndex},
+                                   {Slot::Battery, kBatteryIndex}};
 constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
 constexpr float kStateDotRadius = 2.5f;
+
+// The battery slot is wider than a glyph slot (the layout adds the room): the
+// picture sits at its left edge and the percentage follows it.
+constexpr float kBatteryWidth = 17.0f;
+constexpr float kBatteryHeight = 9.0f;
+constexpr float kBatteryTextGap = 5.0f;
 
 // Muted-microphone slash: 1.5 DIP wide, inset from the glyph slot so it clears
 // the microphone outline instead of running into the slot edges.
@@ -171,10 +198,13 @@ int Bar::TrayIconAt(float xDip, float yDip) const {
 Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
     if (InsideRect(PowerHitRect(Layout()), xDip, yDip)) return Slot::Power;
     const int index = IndexAt(xDip, yDip);
-    for (const SlotIcon& icon : kSlotIcons) {
-        if (icon.index == index) return icon.slot;
-    }
     const ui::BarLayout layout = Layout();
+    if (index >= 0) {
+        const int item = ItemAt(index, layout.systemIcons.count);
+        for (const SlotIcon& icon : kSlotIcons) {
+            if (icon.index == item) return icon.slot;
+        }
+    }
     if (layout.trayOverflow && TraySlotAt(layout, xDip, yDip) == layout.trayShown) {
         return Slot::Tray;
     }
@@ -202,9 +232,9 @@ D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
         return layout.trayIcons.HitAt(layout.trayShown, kHitSize);
     }
     for (const SlotIcon& icon : kSlotIcons) {
-        if (icon.slot == slot && icon.index < layout.systemIcons.count) {
-            return layout.systemIcons.HitAt(icon.index, kHitSize);
-        }
+        if (icon.slot != slot) continue;
+        const int position = PositionOf(icon.index, layout.systemIcons.count);
+        if (position >= 0) return layout.systemIcons.HitAt(position, kHitSize);
     }
     return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
 }
@@ -295,27 +325,45 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         // The mute glyph means silence, so a real zero level uses it too.
         const bool silent = muted || (audio_ && audio_->Level() < kSilentLevel);
         for (int i = 0; i < layout.systemIcons.count && i < kSystemGlyphCount; ++i) {
-            const wchar_t* glyph = kSystemGlyphs[i];
-            if (i == kVolumeIndex && silent) glyph = th::glyph::Mute;
-            if (i == kNetworkIndex && network_) glyph = NetworkGlyph(network_->State());
+            const int item = ItemAt(i, layout.systemIcons.count);
+            const wchar_t* glyph = kSystemGlyphs[item];
+            if (item == kVolumeIndex && silent) glyph = th::glyph::Mute;
+            if (item == kNetworkIndex && network_) glyph = NetworkGlyph(network_->State());
 
             // Volume and microphone carry their state in colour; the rest stay neutral.
             ID2D1Brush* brush = text.Get();
-            if (i == kVolumeIndex) brush = silent ? danger.Get() : dim.Get();
-            else if (i == kMicIndex) brush = micMuted ? danger.Get() : text.Get();
+            if (item == kVolumeIndex) brush = silent ? danger.Get() : dim.Get();
+            else if (item == kMicIndex) brush = micMuted ? danger.Get() : text.Get();
 
             const D2D1_RECT_F slot = layout.systemIcons.At(i);
+            if (item == kBatteryIndex) {
+                // Icon on the left of the widened slot, the percentage after it.
+                const core::BatteryState state = core::BatteryForDisplay(
+                    battery_ ? battery_->State() : core::BatteryState{});
+                const float cy = (slot.top + slot.bottom) * 0.5f;
+                ID2D1Brush* ink = state.Low() ? danger.Get() : text.Get();
+                ui::DrawBatteryIcon(context,
+                                    D2D1::RectF(slot.left, cy - kBatteryHeight * 0.5f,
+                                                slot.left + kBatteryWidth, cy + kBatteryHeight * 0.5f),
+                                    state, text.Get(), text.Get(), danger.Get(), group.Get());
+                const std::wstring percent = core::BatteryTitle(state);
+                context->DrawText(percent.c_str(), static_cast<UINT32>(percent.size()), ui_.Get(),
+                                  D2D1::RectF(slot.left + kBatteryWidth + kBatteryTextGap,
+                                              slot.top, slot.right, slot.bottom),
+                                  ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                continue;
+            }
             ui::DrawGlyph(context, glyph, icons_.Get(), brush, slot);
 
             // A muted microphone keeps its own glyph and gets a slash, so it never
             // reads as "sound off".
-            if (i == kMicIndex && micMuted) {
+            if (item == kMicIndex && micMuted) {
                 ui::DrawSlash(context, danger.Get(), slot, kMicSlashWidth, kMicSlashInset);
             }
 
             // Something waits in the notification history. Accent, not danger: it
             // is news, not a fault.
-            if (i == kSettingsIndex && unread_) {
+            if (item == kSettingsIndex && unread_) {
                 ui::DrawDot(context, accent.Get(),
                             D2D1::Point2F(slot.right - kStateDotRadius, slot.top + kStateDotRadius),
                             kStateDotRadius);
@@ -323,7 +371,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
 
             // Linked but no internet: same glyph plus a problem marker, so the
             // state stays readable at a glance.
-            if (i == kNetworkIndex && network_ &&
+            if (item == kNetworkIndex && network_ &&
                 network_->State() == core::LinkState::NoInternet) {
                 ui::DrawDot(context, danger.Get(),
                             D2D1::Point2F(slot.right - kStateDotRadius, slot.top + kStateDotRadius),
