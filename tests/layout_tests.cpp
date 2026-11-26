@@ -92,6 +92,28 @@ void PropertyAcrossAllWidths() {
     }
 }
 
+void IdleIslandFollowsItsText() {
+    const LeftSpec spec{0.0f, 0};
+    for (float width = 860.0f; width <= 2560.0f; width += 20.0f) {
+        const BarLayout asked = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 120.0f);
+        const BarLayout media = ComputeBarLayout(width, kWindowHeight, 0, false, spec);
+
+        // The pill is as wide as it was asked, centred, and the default is the small button.
+        CHECK_NEAR(asked.idleIsland.right - asked.idleIsland.left, 120.0f, 0.01);
+        CHECK_NEAR((asked.idleIsland.left + asked.idleIsland.right) * 0.5f, width * 0.5f, 0.01);
+        CHECK_NEAR(media.idleIsland.right - media.idleIsland.left, bruma::ui::kIdleIslandMin, 0.01);
+
+        // Too little or too much is held to what the island block can take.
+        const BarLayout tiny = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 4.0f);
+        CHECK_NEAR(tiny.idleIsland.right - tiny.idleIsland.left, bruma::ui::kIdleIslandMin, 0.01);
+        const BarLayout huge = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 5000.0f);
+        CHECK(huge.idleIsland.left >= huge.albumArt.left);
+        CHECK(huge.idleIsland.right <= huge.playPause.right);
+        CHECK(huge.idleIsland.left >= huge.leftPill.right);
+        CHECK(huge.idleIsland.right <= huge.clock.left);
+    }
+}
+
 void Breakpoints() {
     // Wide: everything on.
     const BarContent wide = ContentForWidth(1920.0f);
@@ -246,6 +268,7 @@ void RunLayoutTests() {
     BatterySlotIsWideAndSettingsFollowsIt();
     PropertyAcrossAllWidths();
     Breakpoints();
+    IdleIslandFollowsItsText();
     MediaStaysCentred();
     HitTargets();
     TrayNeverCrowdsTheBar();

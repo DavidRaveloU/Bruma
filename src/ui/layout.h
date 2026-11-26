@@ -76,6 +76,10 @@ inline constexpr float kDesktopDotRadiusHover = 8.0f;
 // wide the focused app's name is once drawn (the bar measures it) and how many
 // desktops there are. Both are asks, not promises: the layout shrinks or drops them
 // when the room is not there.
+// The idle island (nothing playing) is a pill as wide as its text; `kIdleIslandMin` is the
+// least it can be, and it never grows past the media block it stands in for.
+inline constexpr float kIdleIslandMin = 22.0f;
+
 struct LeftSpec {
     float appNameWidth = 0.0f;
     int desktops = 0;
@@ -131,6 +135,7 @@ BarContent ContentForWidth(float widthDip);
 // and the media block, and an overflow button for the rest. `trayMore` asks for
 // that button even when everything fits (some icons are hidden on purpose).
 BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons = 0,
-                           bool trayMore = false, const LeftSpec& leftSpec = {});
+                           bool trayMore = false, const LeftSpec& leftSpec = {},
+                           float idleIslandWidth = kIdleIslandMin);
 
 } // namespace bruma::ui

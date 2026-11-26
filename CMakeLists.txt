@@ -17,7 +17,9 @@ add_library(bruma_core STATIC
     src/core/calendar.cpp
     src/core/clipboard_history.cpp
     src/core/timers.cpp
+    src/core/weather.cpp
     src/platform/timers.cpp
+    src/platform/weather.cpp
     src/core/media.cpp
     src/core/names.cpp
     src/core/desktops.cpp
@@ -129,7 +131,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -154,6 +156,7 @@ add_executable(bruma_tests
     tests/banner_sky_tests.cpp
     tests/clipboard_history_tests.cpp
     tests/timers_tests.cpp
+    tests/weather_tests.cpp
     tests/timer_layout_tests.cpp
     tests/media_tests.cpp
     tests/calendar_layout_tests.cpp

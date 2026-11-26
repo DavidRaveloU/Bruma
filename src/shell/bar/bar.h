@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/media.h"
+#include "core/weather.h"
 #include "gfx/surface.h"
 #include "platform/audio.h"
 #include "platform/battery.h"
@@ -77,6 +78,9 @@ public:
         bool operator==(const TimerGlance&) const = default;
     };
     bool SetTimer(const TimerGlance& glance);
+    // The weather the idle island shows beside the date; an invalid one leaves the date
+    // alone. Returns true when the bar changed.
+    bool SetWeather(const core::Weather& weather);
     // Whether the collapsed island shows the timer rather than the music; then its
     // button pauses / resumes (or stops) the timer.
     bool ShowsTimer() const {
@@ -108,6 +112,8 @@ private:
     int TraySlotAt(const ui::BarLayout& layout, float xDip, float yDip) const;
 
     ui::BarLayout Layout() const;
+    // Rebuilds the idle island's text and the width it asks the layout for.
+    void RefreshIdle();
     D2D1_RECT_F IslandRect(const ui::BarLayout& layout) const;
     ID2D1Bitmap* AvatarBitmap(ID2D1DeviceContext* context);
     ID2D1Bitmap* ArtBitmap(ID2D1DeviceContext* context);
@@ -137,6 +143,10 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap> artBitmap_;
     bool hoverPlay_ = false;
     bool hoverIdle_ = false;
+    core::Weather weather_;
+    wchar_t idleDate_[64] = L"";
+    std::wstring idleText_; // what the idle island says: the date, then the weather
+    float idleWidth_ = 0.0f;
     int desktops_ = 0;
     int activeDesktop_ = 0;
 

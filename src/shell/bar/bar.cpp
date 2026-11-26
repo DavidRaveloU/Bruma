@@ -64,6 +64,8 @@ constexpr SlotIcon kSlotIcons[] = {{Slot::Volume, kVolumeIndex},
                                    {Slot::Battery, kBatteryIndex}};
 constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
+// Room between the idle island's edge and its text.
+constexpr float kIdlePadX = 10.0f;
 constexpr float kStateDotRadius = 2.5f;
 
 // The battery slot is wider than a glyph slot (the layout adds the room): the
@@ -143,7 +145,8 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
 
 ui::BarLayout Bar::Layout() const {
     return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
-                                trayMore_, ui::LeftSpec{appNameWidth_, desktops_});
+                                trayMore_, ui::LeftSpec{appNameWidth_, desktops_},
+                                idleWidth_);
 }
 
 bool Bar::SetAppName(const std::wstring& name) {
@@ -184,6 +187,27 @@ bool Bar::SetMedia(const core::MediaState& state) {
     hoverPlay_ = false;
     hoverIdle_ = false;
     return true;
+}
+
+bool Bar::SetWeather(const core::Weather& weather) {
+    if (weather == weather_) return false;
+    weather_ = weather;
+    RefreshIdle();
+    return true;
+}
+
+void Bar::RefreshIdle() {
+    idleText_ = core::IdleIslandText(idleDate_, weather_);
+    idleWidth_ = 0.0f;
+    if (idleText_.empty() || !dwrite_ || !ui_) return;
+    ComPtr<IDWriteTextLayout> measure;
+    if (SUCCEEDED(dwrite_->CreateTextLayout(idleText_.c_str(), static_cast<UINT32>(idleText_.size()),
+                                            ui_.Get(), 1000.0f, 40.0f, measure.GetAddressOf()))) {
+        DWRITE_TEXT_METRICS metrics{};
+        if (SUCCEEDED(measure->GetMetrics(&metrics))) {
+            idleWidth_ = std::ceil(metrics.widthIncludingTrailingWhitespace) + kIdlePadX * 2.0f;
+        }
+    }
 }
 
 bool Bar::SetTimer(const TimerGlance& glance) {
@@ -425,10 +449,20 @@ bool Bar::Tick() {
     wchar_t full[128] = L"";
     swprintf_s(full, L"%s  \u00B7  %s", time, date);
 
-    if (wcscmp(full, clockFull_) == 0 && wcscmp(time, clockShort_) == 0) return false;
+    // The idle island's date: "Thu 26 Nov", in the user's own order and language.
+    wchar_t day[64] = L"";
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"ddd d MMM", day, 64, nullptr);
+
+    const bool clockSame = wcscmp(full, clockFull_) == 0 && wcscmp(time, clockShort_) == 0;
+    const bool daySame = wcscmp(day, idleDate_) == 0;
+    if (clockSame && daySame) return false;
 
     wcscpy_s(clockFull_, full);
     wcscpy_s(clockShort_, time);
+    if (!daySame) {
+        wcscpy_s(idleDate_, day);
+        RefreshIdle();
+    }
     return true;
 }
 
@@ -584,16 +618,17 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         ui::DrawGlyph(context, layout.content.clockDate ? clockFull_ : clockShort_, clock_.Get(),
                       text.Get(), layout.clock);
 
-        // Center, nothing playing: a small button that opens the island.
+        // Center, nothing playing: the date and weather, which open the island.
         if (layout.content.media && !media_.active && !ShowsTimer()) {
-            const D2D1_RECT_F button = layout.idleIsland;
+            const D2D1_RECT_F pill = layout.idleIsland;
             if (hoverIdle_) {
-                ui::DrawDot(context, hover.Get(),
-                            D2D1::Point2F((button.left + button.right) * 0.5f, layout.midY),
-                            (button.right - button.left) * 0.5f + 2.0f);
+                ui::FillPill(context, hover.Get(),
+                             ui::RoundedRect(pill, (pill.bottom - pill.top) * 0.5f));
             }
-            ui::DrawGlyph(context, th::glyph::Clipboard, icons_.Get(),
-                          hoverIdle_ ? text.Get() : dim.Get(), button);
+            context->DrawText(idleText_.c_str(), static_cast<UINT32>(idleText_.size()), ui_.Get(),
+                              D2D1::RectF(pill.left + kIdlePadX, pill.top, pill.right - kIdlePadX,
+                                          pill.bottom),
+                              hoverIdle_ ? text.Get() : dim.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
 
         // Center: the foremost timer, when it has the island.

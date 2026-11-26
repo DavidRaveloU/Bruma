@@ -61,7 +61,7 @@ the left pill by ADR 0014, will live inside the expanded island later.
 - **Timers.** `core::TimerSet` is pure: up to eight countdowns, each with an optional
   label, running, paused or ringing, with +/- one minute and snooze. Times are
   wall-clock milliseconds, so timers keep counting through sleep, and
-  `platform::TimerService` saves them to `%LOCALAPPDATA%\Bruma	imers.txt` (a
+  `platform::TimerService` saves them to `%LOCALAPPDATA%\Bruma\timers.txt` (a
   temporary file renamed over the real one). A timer whose time passed while Bruma was
   closed comes back ringing. A ringing timer beeps every two seconds (`MessageBeep`,
   the user's own Exclamation sound) until dismissed or snoozed, and the island opens by
@@ -71,9 +71,31 @@ the left pill by ADR 0014, will live inside the expanded island later.
   timer runs moves its end with it: wall-clock time is the shortcut to survive
   restarts; a monotonic base would be needed to resist manual clock changes.
 
+- **Idle island.** With nothing playing and no timer, the island is a pill as wide as
+  its text: the date (`ddd d MMM`, the user's locale) and, once there is a reading, a
+  symbol and the temperature. Its width is measured in `Bar` and handed to the layout,
+  which clamps it to the media block it stands in for. It is the same click target as
+  before, so it still opens the island (on the clipboard page); hovering lights it.
+- **Weather.** `core::ParseForecast` / `ParseLocation` read the answers (pure, tested);
+  `platform::WeatherService` fetches on a worker thread with short timeouts, every 15
+  minutes and with a growing retry (1, 2, 5, 15 min) after a failure. The reading is
+  Open-Meteo (free for personal use, no key, WMO codes), the place the public IP through
+  ipwho.is (no key) unless `weather.lat` / `weather.lon` are set in settings.ini, with
+  `weather=0` turning the whole thing off. Coordinates are rounded to two decimals
+  before they leave the machine. Fahrenheit follows the locale's measurement system.
+  A reading older than two hours is hidden rather than shown stale. The wttr.in used by
+  the Windhawk mod this was compared against was rejected: it is a hobby service that
+  rate-limits and answers errors with a page, which the mod had to guard against.
+
 ## Consequences
 
 - Seeking by clicking the progress bar is not built yet.
+- IP geolocation is city-level at best and can be wrong by hundreds of kilometres;
+  `weather.lat` / `weather.lon` pin the place.
+- The weather symbols are Segoe UI Symbol glyphs (sun, cloud, umbrella, snowflake,
+  bolt): monochrome like the rest of the bar, but thin next to the text.
+- The first reading arrives about three seconds after start; until then, and while
+  offline, the idle island shows only the date.
 - A player that reports no timeline shows an empty track and no times.
 - The position runs on from the app's last report while playing, so it can drift a
   little for apps that report rarely.

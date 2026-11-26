@@ -28,6 +28,7 @@
 #include "shell/clipboard_page.h"
 #include "shell/timer_page.h"
 #include "platform/timers.h"
+#include "platform/weather.h"
 #include "shell/island_panel.h"
 #include "shell/media_page.h"
 #include "shell/app_menu_panel.h"
@@ -82,6 +83,7 @@ bruma::shell::IslandPanel gIslandPanel;
 bruma::shell::MediaPage gMediaPage;
 bruma::shell::ClipboardPage gClipboardPage;
 bruma::platform::TimerService gTimers;
+bruma::platform::WeatherService gWeather;
 bruma::shell::TimerPage gTimerPage;
 // The collapsed island goes to the widget that saw activity last: when music began
 // playing, or when a timer was last started, paused or changed.
@@ -301,6 +303,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         if (gBar.SetMedia(gMedia.State())) dirty = true;
         if (SyncTimers()) dirty = true;
+        if (gBar.SetWeather(gWeather.Current())) dirty = true;
         {
             std::vector<uint8_t> art;
             int artPx = 0;
@@ -505,6 +508,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gAccount.Start(128);
     gMedia.Start();
     gTimers.Start();
+    // The island's weather asks the network, so it can be switched off in settings.ini
+    // (`weather=0`) and pinned to a place (`weather.lat`, `weather.lon`) instead of
+    // being found from the public IP.
+    if (gSettings.GetBool("weather", true)) {
+        bruma::platform::WeatherService::Place place;
+        const std::string lat = gSettings.Get("weather.lat");
+        const std::string lon = gSettings.Get("weather.lon");
+        if (!lat.empty() && !lon.empty()) {
+            char* latEnd = nullptr;
+            char* lonEnd = nullptr;
+            const double latitude = std::strtod(lat.c_str(), &latEnd);
+            const double longitude = std::strtod(lon.c_str(), &lonEnd);
+            place.fixed = *latEnd == '\0' && *lonEnd == '\0' && latitude >= -90.0 &&
+                          latitude <= 90.0 && longitude >= -180.0 && longitude <= 180.0;
+            place.latitude = latitude;
+            place.longitude = longitude;
+        }
+        gWeather.Start(place);
+    }
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
