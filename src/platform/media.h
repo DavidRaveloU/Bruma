@@ -27,6 +27,12 @@ public:
     // without a cover gives an empty buffer and px 0, so the old one is dropped.
     bool TakeArt(std::vector<std::uint8_t>& bgra, int& px);
 
+    // Every app with a media session. The island follows the last one to start
+    // playing; Select makes it follow another one instead (an index into this list)
+    // until a different app starts playing.
+    std::vector<core::MediaSource> Sources() const;
+    void Select(int index);
+
     // Where the track is now. While it plays the position runs on from the app's last
     // report, so the progress bar moves smoothly between polls.
     core::MediaTimeline Timeline() const;

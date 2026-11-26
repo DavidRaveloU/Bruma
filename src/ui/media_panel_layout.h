@@ -4,6 +4,9 @@
 namespace bruma::ui {
 
 inline constexpr float kMediaPanelWidthDip = 320.0f;
+// The most sources the footer lists; with more, the rest can only be the one that
+// played last.
+inline constexpr int kMaxMediaChips = 4;
 
 // Where everything sits in the expanded island, in the panel's own DIPs.
 struct MediaPanelLayout {
@@ -22,10 +25,15 @@ struct MediaPanelLayout {
     D2D1_RECT_F previous{};
     D2D1_RECT_F playPause{};
     D2D1_RECT_F next{};
+
+    // The footer that picks the source, one chip per app. Empty with fewer than two:
+    // a single source needs no choosing.
+    D2D1_RECT_F chip[kMaxMediaChips]{};
+    int chipCount = 0;
 };
 
-// Pure geometry, no GPU. Everything lies inside the panel and the rows stack
-// downward without overlapping.
-MediaPanelLayout ComputeMediaPanelLayout();
+// Pure geometry, no GPU. `sources` is how many apps have a media session. Everything
+// lies inside the panel and the rows stack downward without overlapping.
+MediaPanelLayout ComputeMediaPanelLayout(int sources);
 
 } // namespace bruma::ui

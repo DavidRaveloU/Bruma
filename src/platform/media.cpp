@@ -2,11 +2,14 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <map>
 #include <mutex>
 #include <thread>
 
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Media.Control.h>
@@ -54,9 +57,12 @@ struct Media::Impl {
     mutable std::mutex mutex;
     std::condition_variable wake;
     bool stop = false;
+    bool kick = false; // the UI asks for a poll now
     std::thread worker;
 
     core::MediaState state;
+    std::vector<core::MediaSource> sources;
+    std::wstring pinned; // the app the user picked, empty for none
     core::MediaTimeline timeline;
     bool timelineRunning = false;
     std::chrono::steady_clock::time_point timelineAt;
@@ -78,29 +84,95 @@ struct Media::Impl {
             return;
         }
 
-        std::wstring trackKey;
         std::unique_lock<std::mutex> lock(mutex);
         while (!stop) {
+            kick = false;
             lock.unlock();
-            Poll(manager, trackKey);
+            Poll(manager);
             lock.lock();
-            wake.wait_for(lock, kPollEvery, [this] { return stop; });
+            wake.wait_for(lock, kPollEvery, [this] { return stop || kick; });
         }
     }
 
-    void Poll(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager,
-              std::wstring& trackKey) {
+    // What the worker knows between polls.
+    std::wstring trackKey;
+    unsigned long long startCounter = 0;
+    std::map<std::wstring, unsigned long long> startedAt; // by app id
+    std::map<std::wstring, bool> wasPlaying;
+    std::wstring lastListing;
+
+    void Poll(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager) {
         core::MediaState next;
         core::MediaTimeline timelineNext;
         std::vector<std::uint8_t> cover;
+        std::vector<core::MediaSource> list;
         bool coverRead = false;
         wmc::GlobalSystemMediaTransportControlsSession current{nullptr};
         try {
-            current = manager.GetCurrentSession();
+            // Every app with a session, and which of them started playing last.
+            std::vector<wmc::GlobalSystemMediaTransportControlsSession> sessions;
+            bool newPlayer = false;
+            for (const auto& candidate : manager.GetSessions()) {
+                core::MediaSource source;
+                source.id = candidate.SourceAppUserModelId().c_str();
+                source.name = core::SourceName(source.id);
+                source.playing =
+                    candidate.GetPlaybackInfo().PlaybackStatus() ==
+                    wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+                if (source.playing && !wasPlaying[source.id]) {
+                    startedAt[source.id] = ++startCounter;
+                    newPlayer = true;
+                }
+                wasPlaying[source.id] = source.playing;
+                source.startedAt = startedAt[source.id];
+                list.push_back(source);
+                sessions.push_back(candidate);
+            }
+
+            // An app that closed is forgotten, so starting it again counts as a new start.
+            for (auto it = wasPlaying.begin(); it != wasPlaying.end();) {
+                const bool alive = std::any_of(list.begin(), list.end(), [&](const auto& source) {
+                    return source.id == it->first;
+                });
+                if (alive) {
+                    ++it;
+                } else {
+                    startedAt.erase(it->first);
+                    it = wasPlaying.erase(it);
+                }
+            }
+
+            std::wstring pinnedId;
+            {
+                std::lock_guard<std::mutex> guard(mutex);
+                // Something new started playing: the user's pick no longer stands.
+                if (newPlayer) pinned.clear();
+                pinnedId = pinned;
+            }
+            int systemChoice = -1;
+            const auto systemCurrent = manager.GetCurrentSession();
+            if (systemCurrent) {
+                const std::wstring id = systemCurrent.SourceAppUserModelId().c_str();
+                for (size_t i = 0; i < list.size(); ++i) {
+                    if (list[i].id == id) systemChoice = static_cast<int>(i);
+                }
+            }
+            const int chosen = core::ChooseSource(list, pinnedId, systemChoice);
+            next.sources = static_cast<int>(list.size());
+            next.selected = chosen < 0 ? 0 : chosen;
+
+            // Log the listing when it changes, which is how a missing app shows up.
+            std::wstring listing;
+            for (const auto& source : list) listing += source.id + (source.playing ? L"*," : L",");
+            if (listing != lastListing) {
+                lastListing = listing;
+                core::Log(L"media: sessions %s", listing.empty() ? L"(none)" : listing.c_str());
+            }
+
+            if (chosen >= 0) current = sessions[static_cast<size_t>(chosen)];
             if (current) {
                 next.active = true;
-                next.playing = current.GetPlaybackInfo().PlaybackStatus() ==
-                               wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+                next.playing = list[static_cast<size_t>(chosen)].playing;
                 const auto properties = current.TryGetMediaPropertiesAsync().get();
                 const auto line = current.GetTimelineProperties();
                 timelineNext.durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -112,7 +184,8 @@ struct Media::Impl {
                 next.title = properties.Title().c_str();
                 next.artist = properties.Artist().c_str();
                 // The cover is decoded only when the track changes.
-                const std::wstring key = next.title + L"\n" + next.artist;
+                const std::wstring key = list[static_cast<size_t>(chosen)].id + L"\n" + next.title +
+                                         L"\n" + next.artist;
                 if (key != trackKey) {
                     cover = ReadArt(properties);
                     coverRead = true;
@@ -131,6 +204,7 @@ struct Media::Impl {
 
         std::lock_guard<std::mutex> guard(mutex);
         state = next;
+        sources = list;
         timeline = timelineNext;
         timelineRunning = next.playing;
         timelineAt = std::chrono::steady_clock::now();
@@ -179,6 +253,21 @@ void Media::Start() {
 core::MediaState Media::State() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->state;
+}
+
+std::vector<core::MediaSource> Media::Sources() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->sources;
+}
+
+void Media::Select(int index) {
+    {
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        if (index < 0 || index >= static_cast<int>(impl_->sources.size())) return;
+        impl_->pinned = impl_->sources[static_cast<size_t>(index)].id;
+        impl_->kick = true;
+    }
+    impl_->wake.notify_all();
 }
 
 core::MediaTimeline Media::Timeline() const {

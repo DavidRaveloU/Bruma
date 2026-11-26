@@ -6,6 +6,7 @@
 #include "core/names.h"
 
 #include "ui/battery_icon.h"
+#include "ui/media_panel_layout.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
 
@@ -26,6 +27,10 @@ constexpr int kMicIndex = 2;
 constexpr int kBluetoothIndex = 3;
 constexpr int kSettingsIndex = 4;
 constexpr int kBatteryIndex = 5; // drawn, not a glyph
+
+// The dots in the collapsed island that tell how many media sources there are.
+constexpr float kSourceDotRadius = 1.6f;
+constexpr float kSourceDotStep = 5.5f;
 
 // The constants above name items, not positions. With the battery shown (six
 // icons) it sits before settings, so only the power button comes after the
@@ -578,6 +583,18 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
             const std::wstring caption = core::MediaCaption(media_);
             context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
                               layout.mediaText, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+            // One dot per app with a session, the followed one in the accent colour.
+            if (media_.sources >= 2) {
+                const int shown = (std::min)(media_.sources, ui::kMaxMediaChips);
+                const float cx = (layout.sourceDots.left + layout.sourceDots.right) * 0.5f;
+                const float top = layout.midY - kSourceDotStep * static_cast<float>(shown - 1) * 0.5f;
+                for (int i = 0; i < shown; ++i) {
+                    ui::DrawDot(context, i == media_.selected ? accent.Get() : dim.Get(),
+                                D2D1::Point2F(cx, top + kSourceDotStep * static_cast<float>(i)),
+                                kSourceDotRadius);
+                }
+            }
 
             if (hoverPlay_) {
                 ui::DrawDot(context, hover.Get(),

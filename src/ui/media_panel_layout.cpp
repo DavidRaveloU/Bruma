@@ -1,37 +1,43 @@
 #include "ui/media_panel_layout.h"
 
+#include <algorithm>
+
 namespace bruma::ui {
 
 namespace {
-constexpr float kInset = 16.0f;
-constexpr float kCoverSize = 80.0f;
+constexpr float kInset = 20.0f;
+constexpr float kCoverSize = 132.0f;
 constexpr float kCoverGap = 14.0f;
-constexpr float kTitleHeight = 24.0f;
+constexpr float kTitleHeight = 26.0f;
 constexpr float kArtistHeight = 20.0f;
-constexpr float kTrackGap = 18.0f;
+constexpr float kTrackGap = 16.0f;
 constexpr float kTrackHeight = 4.0f;
 constexpr float kTimeHeight = 16.0f;
 constexpr float kTimeWidth = 48.0f;
-constexpr float kControlsGap = 10.0f;
+constexpr float kControlsGap = 8.0f;
 constexpr float kSideButton = 36.0f;
-constexpr float kMainButton = 44.0f;
-constexpr float kButtonGap = 18.0f;
+constexpr float kMainButton = 48.0f;
+constexpr float kButtonGap = 20.0f;
+constexpr float kChipsGap = 14.0f;
+constexpr float kChipHeight = 28.0f;
+constexpr float kChipSpacing = 8.0f;
+constexpr float kBottomInset = 16.0f;
 } // namespace
 
-MediaPanelLayout ComputeMediaPanelLayout() {
+MediaPanelLayout ComputeMediaPanelLayout(int sources) {
     MediaPanelLayout layout;
     layout.widthDip = kMediaPanelWidthDip;
 
-    layout.cover = D2D1::RectF(kInset, kInset, kInset + kCoverSize, kInset + kCoverSize);
+    // The cover is the face of the panel: large, centred, with the text under it.
+    const float coverLeft = (layout.widthDip - kCoverSize) * 0.5f;
+    layout.cover = D2D1::RectF(coverLeft, kInset, coverLeft + kCoverSize, kInset + kCoverSize);
 
-    // The two text lines sit together, centred on the cover's height.
-    const float textLeft = layout.cover.right + kCoverGap;
-    const float textTop = layout.cover.top + (kCoverSize - kTitleHeight - kArtistHeight) * 0.5f;
-    layout.title = D2D1::RectF(textLeft, textTop, layout.widthDip - kInset, textTop + kTitleHeight);
-    layout.artist = D2D1::RectF(textLeft, layout.title.bottom, layout.widthDip - kInset,
+    layout.title = D2D1::RectF(kInset, layout.cover.bottom + kCoverGap, layout.widthDip - kInset,
+                               layout.cover.bottom + kCoverGap + kTitleHeight);
+    layout.artist = D2D1::RectF(kInset, layout.title.bottom, layout.widthDip - kInset,
                                 layout.title.bottom + kArtistHeight);
 
-    const float trackTop = layout.cover.bottom + kTrackGap;
+    const float trackTop = layout.artist.bottom + kTrackGap;
     layout.track = D2D1::RectF(kInset, trackTop, layout.widthDip - kInset, trackTop + kTrackHeight);
     const float timeTop = layout.track.bottom + 6.0f;
     layout.elapsed = D2D1::RectF(kInset, timeTop, kInset + kTimeWidth, timeTop + kTimeHeight);
@@ -51,7 +57,21 @@ MediaPanelLayout ComputeMediaPanelLayout() {
     layout.next = D2D1::RectF(x, rowMid - kSideButton * 0.5f, x + kSideButton,
                               rowMid + kSideButton * 0.5f);
 
-    layout.heightDip = layout.playPause.bottom + kInset;
+    float bottom = layout.playPause.bottom;
+    if (sources >= 2) {
+        layout.chipCount = std::min(sources, kMaxMediaChips);
+        const float top = bottom + kChipsGap;
+        const float room = layout.widthDip - kInset * 2.0f;
+        const float width = (room - kChipSpacing * static_cast<float>(layout.chipCount - 1)) /
+                            static_cast<float>(layout.chipCount);
+        for (int i = 0; i < layout.chipCount; ++i) {
+            const float left = kInset + (width + kChipSpacing) * static_cast<float>(i);
+            layout.chip[i] = D2D1::RectF(left, top, left + width, top + kChipHeight);
+        }
+        bottom = top + kChipHeight;
+    }
+
+    layout.heightDip = bottom + kBottomInset;
     return layout;
 }
 

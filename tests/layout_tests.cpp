@@ -72,7 +72,8 @@ void CheckInvariants(float width, const LeftSpec& spec) {
     if (layout.content.media) {
         // Cover, text and button run left to right without touching.
         CHECK(layout.albumArt.right <= layout.mediaText.left);
-        CHECK(layout.mediaText.right <= layout.playPause.left);
+        CHECK(layout.mediaText.right <= layout.sourceDots.left);
+        CHECK(layout.sourceDots.right <= layout.playPause.left);
     }
 }
 

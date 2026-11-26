@@ -35,6 +35,20 @@ the left pill by ADR 0014, will live inside the expanded island later.
 - **Pure parts.** `core::MediaCaption`, `FormatClock`, `MediaProgress` and
   `ui::ComputeMediaPanelLayout` carry no Windows types and are covered by tests.
 
+- **Several players.** Every app with a session is listed (`GetSessions`), not only
+  the one Windows calls current. The island follows the last app to *start* playing
+  (`core::ChooseSource`); the user can pick another from a footer of chips in the
+  expanded panel, and that pick holds until a different app starts playing, or its
+  app closes. With a single source there is no footer and no dots: nothing to choose.
+  The collapsed island shows one dot per source (at most four), the followed one in
+  the accent colour. A source is named from its app id (`core::SourceName`), with a
+  documented shortcut for browsers, whose ids end in a hash.
+- **Widgets.** The island will host more than media (clipboard, timer). That is built
+  with the second widget, not before: tabs of icons on top of the panel (only with two
+  or more widgets), the media source chips at the bottom, and the collapsed island
+  showing the widget with the most recent activity. The panel layout takes its content
+  from a function of the state, so the tab strip is an added row rather than a rewrite.
+
 ## Consequences
 
 - Seeking by clicking the progress bar and showing the clipboard inside the expanded

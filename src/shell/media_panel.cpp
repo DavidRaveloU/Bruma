@@ -22,6 +22,9 @@ constexpr float kRadius = 12.0f;
 constexpr float kStrokeWidth = 1.0f;
 constexpr float kCoverRadius = 10.0f;
 constexpr float kTrackRadius = 2.0f;
+constexpr float kChipRadius = 14.0f;
+constexpr float kChipTextInset = 12.0f;
+constexpr float kPlayingDotRadius = 3.0f;
 // The island grows from the middle of its top edge.
 constexpr float kPivotX = 0.5f;
 
@@ -38,7 +41,7 @@ D2D1_POINT_2F Centre(const D2D1_RECT_F& rect) {
 bool MediaPanel::Create(gfx::Device& device, HINSTANCE instance, platform::Media& media) {
     device_ = &device;
     media_ = &media;
-    layout_ = ui::ComputeMediaPanelLayout();
+    layout_ = ui::ComputeMediaPanelLayout(1);
 
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf())))) {
@@ -62,9 +65,10 @@ bool MediaPanel::Create(gfx::Device& device, HINSTANCE instance, platform::Media
         }
         return true;
     };
-    if (!make(th::UiFont, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, title_) ||
-        !make(th::UiFont, th::TextSize, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING,
+    if (!make(th::UiFont, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, title_) ||
+        !make(th::UiFont, th::TextSize, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER,
               artist_) ||
+        !make(th::UiFont, 11.0f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, chip_) ||
         !make(th::UiFont, 11.0f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, elapsed_) ||
         !make(th::UiFont, 11.0f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING, total_) ||
         !make(th::IconFont, 16.0f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) {
@@ -118,14 +122,30 @@ int MediaPanel::ControlAt(float xDip, float yDip) const {
     if (Inside(layout_.playPause, xDip, yDip)) return 1;
     if (Inside(layout_.previous, xDip, yDip)) return 0;
     if (Inside(layout_.next, xDip, yDip)) return 2;
+    for (int i = 0; i < layout_.chipCount; ++i) {
+        if (Inside(layout_.chip[i], xDip, yDip)) return kChipBase + i;
+    }
     return -1;
+}
+
+void MediaPanel::Relayout(int sources) {
+    sources_ = sources;
+    layout_ = ui::ComputeMediaPanelLayout(sources);
+    if (!visible_) return;
+    // Same left edge and top, new height.
+    RECT now{};
+    GetWindowRect(hwnd_, &now);
+    const int heightPx = MulDiv(static_cast<int>(layout_.heightDip), static_cast<int>(Dpi()), 96);
+    SetWindowPos(hwnd_, nullptr, now.left, now.top, now.right - now.left, heightPx,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 bool MediaPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     if (!hwnd_ || !device_ || !media_) return false;
     if (!media_->State().active) return false;
 
-    layout_ = ui::ComputeMediaPanelLayout();
+    sources_ = media_->State().sources;
+    layout_ = ui::ComputeMediaPanelLayout(sources_);
     hover_ = -1;
     cover_.Reset();
     coverFrom_ = nullptr;
@@ -214,6 +234,12 @@ void MediaPanel::Tick() {
         Hide();
         return;
     }
+    // A source came or went: the footer appears or disappears and the panel resizes.
+    if (state.sources != sources_) {
+        Relayout(state.sources);
+        Paint();
+        return;
+    }
     const long long second = media_->Timeline().positionMs / 1000;
     if (!(state == painted_) || second != paintedSecond_ || media_->Art().data() != paintedCover_) {
         Paint();
@@ -235,6 +261,7 @@ void MediaPanel::Paint() {
 
     const core::MediaState state = media_->State();
     const core::MediaTimeline timeline = media_->Timeline();
+    const std::vector<core::MediaSource> sources = media_->Sources();
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> background, border, track, accent, accentSoft, dim, text,
@@ -309,6 +336,27 @@ void MediaPanel::Paint() {
         ui::DrawGlyph(context, state.playing ? th::glyph::Pause : th::glyph::Play, icons_.Get(),
                       background.Get(), layout_.playPause);
 
+        // The source picker: one chip per app, the followed one lit, a dot on those
+        // that are playing.
+        for (int i = 0; i < layout_.chipCount && i < static_cast<int>(sources.size()); ++i) {
+            const D2D1_RECT_F rect = layout_.chip[i];
+            const core::MediaSource& source = sources[static_cast<size_t>(i)];
+            const bool selected = i == state.selected;
+            ID2D1Brush* fill = selected ? accentSoft.Get()
+                                        : (hover_ == kChipBase + i ? hoverBg.Get() : track.Get());
+            ui::FillPill(context, fill, ui::RoundedRect(rect, kChipRadius));
+            D2D1_RECT_F label = rect;
+            label.left += kChipTextInset;
+            label.right -= kChipTextInset;
+            if (source.playing) {
+                ui::DrawDot(context, accent.Get(),
+                            D2D1::Point2F(rect.left + kChipTextInset, (rect.top + rect.bottom) * 0.5f),
+                            kPlayingDotRadius);
+                label.left += kPlayingDotRadius * 2.0f + 4.0f;
+            }
+            drawText(source.name, chip_.Get(), label, selected ? text.Get() : dim.Get());
+        }
+
         ui::StrokePill(context, border.Get(), ui::RoundedRect(bounds, kRadius), kStrokeWidth);
     });
 
@@ -364,7 +412,11 @@ LRESULT MediaPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         case 0: media_->Previous(); break;
         case 1: media_->PlayPause(); break;
         case 2: media_->Next(); break;
-        default: break;
+        default: {
+            const int control = ControlAt(xDip, yDip);
+            if (control >= kChipBase) media_->Select(control - kChipBase);
+            break;
+        }
         }
         return 0;
     }

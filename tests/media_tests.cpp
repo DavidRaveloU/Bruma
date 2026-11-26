@@ -38,6 +38,36 @@ void RunMediaTests() {
     CHECK(MediaProgress(MediaTimeline{200000, 120000}) == 1.0f);
     CHECK(MediaProgress(MediaTimeline{-10, 120000}) == 0.0f);
 
+    // Readable names from the identities Windows reports.
+    using bruma::core::SourceName;
+    CHECK(SourceName(L"Spotify.exe") == L"Spotify");
+    CHECK(SourceName(L"chrome.exe") == L"Chrome");
+    CHECK(SourceName(L"TelegramMessenger.TelegramDesktop_8wekyb3d8bbwe!App") == L"TelegramDesktop");
+    CHECK(SourceName(L"SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") == L"SpotifyMusic");
+    CHECK(SourceName(L"Helium.SS726HZ4YZ7OP5WFYCTIVQFP5Y") == L"Helium");
+    CHECK(SourceName(L"").empty());
+
+    // Which source the island follows.
+    using bruma::core::ChooseSource;
+    using bruma::core::MediaSource;
+    const auto source = [](const wchar_t* id, unsigned long long startedAt) {
+        MediaSource s;
+        s.id = id;
+        s.startedAt = startedAt;
+        return s;
+    };
+    CHECK(ChooseSource({}, L"", -1) == -1);
+    // The last to start playing wins...
+    CHECK(ChooseSource({source(L"a", 1), source(L"b", 3), source(L"c", 2)}, L"", -1) == 1);
+    // ...unless the user picked one that still exists...
+    CHECK(ChooseSource({source(L"a", 1), source(L"b", 3)}, L"a", -1) == 0);
+    // ...and a pick that has gone is forgotten.
+    CHECK(ChooseSource({source(L"a", 1), source(L"b", 3)}, L"zz", -1) == 1);
+    // Nothing ever played: what Windows considers current, else the first.
+    CHECK(ChooseSource({source(L"a", 0), source(L"b", 0)}, L"", 1) == 1);
+    CHECK(ChooseSource({source(L"a", 0), source(L"b", 0)}, L"", -1) == 0);
+    CHECK(ChooseSource({source(L"a", 0)}, L"", 7) == 0);
+
     // Equality drives repaint decisions: any visible change must differ.
     MediaState a, b;
     a.active = b.active = true;
@@ -47,5 +77,8 @@ void RunMediaTests() {
     CHECK(!(a == b));
     b.playing = false;
     b.artist = L"y";
+    CHECK(!(a == b));
+    b.artist.clear();
+    b.sources = 2;
     CHECK(!(a == b));
 }

@@ -95,6 +95,9 @@ struct BarLayout {
     // The collapsed island: the cover, one line of text and the play/pause button.
     D2D1_RECT_F albumArt{};
     D2D1_RECT_F mediaText{};
+    // A thin column between the text and the button where one dot per media source
+    // goes, drawn only when there are two or more.
+    D2D1_RECT_F sourceDots{};
     D2D1_RECT_F playPause{};
 
     // Left pill: the account avatar, the focused app's name (clipped to the room it

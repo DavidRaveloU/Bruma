@@ -17,7 +17,8 @@ constexpr float kAppNameMin = 48.0f;
 constexpr float kArtSize = 20.0f;
 // The text takes what the old placeholder (dots and two buttons) took, so the
 // breakpoints below still hold.
-constexpr float kMediaTextWidth = 122.0f;
+constexpr float kMediaTextWidth = 108.0f;
+constexpr float kSourceDotsWidth = 6.0f;
 constexpr float kPlayPauseSize = 22.0f;
 
 // Clock widths: with and without the date.
@@ -54,7 +55,8 @@ float SystemPillWidth(int iconCount, bool battery) {
 }
 
 float MediaWidth() {
-    return kArtSize + theme::Gap + kMediaTextWidth + theme::Gap + kPlayPauseSize;
+    return kArtSize + theme::Gap + kMediaTextWidth + theme::Gap + kSourceDotsWidth + theme::Gap +
+           kPlayPauseSize;
 }
 
 float ClockWidth(const BarContent& content) {
@@ -237,6 +239,9 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
 
         out.mediaText = D2D1::RectF(x, out.midY - 10.0f, x + kMediaTextWidth, out.midY + 10.0f);
         x += kMediaTextWidth + theme::Gap;
+
+        out.sourceDots = D2D1::RectF(x, out.midY - 10.0f, x + kSourceDotsWidth, out.midY + 10.0f);
+        x += kSourceDotsWidth + theme::Gap;
 
         out.playPause = D2D1::RectF(x, out.midY - kPlayPauseSize * 0.5f, x + kPlayPauseSize,
                                     out.midY + kPlayPauseSize * 0.5f);
