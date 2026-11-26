@@ -8,6 +8,7 @@
 
 #include "core/wifi_connection.h"
 #include "gfx/surface.h"
+#include "shell/panel_motion.h"
 #include "platform/network.h"
 #include "platform/radio.h"
 #include "shell/panel.h"
@@ -185,6 +186,7 @@ private:
     platform::Network* network_ = nullptr;
     platform::Radio* radio_ = nullptr;
     gfx::Surface surface_;
+    PanelMotion motion_;
     HWND hwnd_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;

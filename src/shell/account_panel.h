@@ -5,6 +5,7 @@
 #include <wrl/client.h>
 
 #include "gfx/surface.h"
+#include "shell/panel_motion.h"
 #include "platform/user_account.h"
 #include "shell/panel.h"
 #include "ui/account_panel_layout.h"
@@ -38,6 +39,7 @@ private:
     gfx::Device* device_ = nullptr;
     const platform::UserAccount* account_ = nullptr;
     gfx::Surface surface_;
+    PanelMotion motion_;
     HWND hwnd_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;

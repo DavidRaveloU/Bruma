@@ -129,18 +129,22 @@ bool CalendarPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
                          static_cast<int>(info.rcMonitor.bottom) - margin - heightPx);
     }
 
+    motion_.Cancel(hwnd_);
+    SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx, SWP_NOACTIVATE);
+    Paint();
+    motion_.Prepare(*device_, surface_, PanelMotion::PivotFor(iconPx, left, widthPx));
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
     platform::BringToFront(hwnd_);
-    Paint();
     visible_ = surface_.Valid();
+    if (visible_) motion_.Open(hwnd_, *device_, surface_);
     return visible_;
 }
 
 void CalendarPanel::Hide() {
     if (!visible_) return;
-    ShowWindow(hwnd_, SW_HIDE);
     visible_ = false;
+    if (!motion_.Close(hwnd_, *device_, surface_)) ShowWindow(hwnd_, SW_HIDE);
 }
 
 void CalendarPanel::Tick() {
@@ -349,6 +353,9 @@ LRESULT CalendarPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
     const float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) * scale;
 
     switch (message) {
+    case WM_TIMER:
+        if (motion_.OnTimer(hwnd_, wParam)) return 0;
+        break;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {

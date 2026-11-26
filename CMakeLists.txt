@@ -108,6 +108,7 @@ add_library(bruma_shell STATIC
     src/shell/island_panel.cpp
     src/shell/media_page.cpp
     src/shell/clipboard_page.cpp
+    src/shell/panel_motion.cpp
     src/shell/weather_page.cpp
     src/shell/timer_page.cpp
     src/shell/tray_images.cpp

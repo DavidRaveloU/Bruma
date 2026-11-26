@@ -1020,6 +1020,13 @@ bool NetworkPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
                          static_cast<int>(info.rcMonitor.bottom) - margin - heightPx);
     }
 
+    motion_.Cancel(hwnd_);
+    SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx, SWP_NOACTIVATE);
+    // The panel may land on a monitor with another DPI than the one it was
+    // created on; the native field does not follow that on its own.
+    ApplyEditFont();
+    Paint();
+    motion_.Prepare(*device_, surface_, PanelMotion::PivotFor(iconPx, left, widthPx));
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
     // The panel is a flyout: taking the foreground is what gives it the
@@ -1027,11 +1034,8 @@ bool NetworkPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     // call goes through AttachThreadInput because a process that is not the
     // foreground owner is refused (see platform/focus.h).
     platform::BringToFront(hwnd_);
-    // The panel may land on a monitor with another DPI than the one it was
-    // created on; the native field does not follow that on its own.
-    ApplyEditFont();
-    Paint();
     visible_ = surface_.Valid();
+    if (visible_) motion_.Open(hwnd_, *device_, surface_);
     return visible_;
 }
 
@@ -1047,8 +1051,14 @@ void NetworkPanel::Hide() {
     // Cancel button does. Before the window goes, so nothing flashes.
     if (formOpen_ && network_) network_->CancelCreatedProfile();
 
-    ShowWindow(hwnd_, SW_HIDE);
+    // Closing a form resizes the window back to the list's height, which must not
+    // show over the fade: with a form open the panel goes at once, as it always did.
+    const bool fades = !formOpen_;
     visible_ = false;
+    if (!fades || !motion_.Close(hwnd_, *device_, surface_)) {
+        motion_.Cancel(hwnd_);
+        ShowWindow(hwnd_, SW_HIDE);
+    }
     // The menu goes with the panel: it belongs to a row of a list that is no
     // longer on screen, and nothing may outlive the window that owns it.
     CloseMenu();
@@ -1378,6 +1388,7 @@ LRESULT NetworkPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         return 0;
     case WM_TIMER:
+        if (motion_.OnTimer(hwnd_, wParam)) return 0;
         if (wParam == kHideCheckTimerId) {
             KillTimer(hwnd_, kHideCheckTimerId);
             HideIfOutside();

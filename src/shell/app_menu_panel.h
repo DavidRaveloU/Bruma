@@ -8,6 +8,7 @@
 
 #include "core/window_menu.h"
 #include "gfx/surface.h"
+#include "shell/panel_motion.h"
 #include "platform/foreground_app.h"
 #include "shell/panel.h"
 #include "ui/power_panel_layout.h"
@@ -41,6 +42,7 @@ private:
     gfx::Device* device_ = nullptr;
     const platform::ForegroundApp* app_ = nullptr;
     gfx::Surface surface_;
+    PanelMotion motion_;
     HWND hwnd_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;

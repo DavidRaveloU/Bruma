@@ -10,6 +10,7 @@
 #include "core/bluetooth_device.h"
 #include "core/control_center_model.h"
 #include "gfx/surface.h"
+#include "shell/panel_motion.h"
 #include "platform/audio.h"
 #include "platform/bluetooth.h"
 #include "platform/brightness.h"
@@ -67,10 +68,6 @@ private:
         bool operator==(const State& other) const;
     };
 
-    // Open and close fade and scale the whole surface on the compositor; the
-    // window's one-shot timer only marks where the motion ends.
-    enum class Phase { Idle, Opening, Closing };
-
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
 
@@ -84,9 +81,6 @@ private:
     void Activate(const core::ControlModule& module);
     void SetLevelAt(float xDip);
     float Dpi() const;
-
-    void BeginMotion(Phase phase);
-    void EndMotion();
 
     gfx::Device* device_ = nullptr;
     platform::Audio* audio_ = nullptr;
@@ -109,7 +103,7 @@ private:
     State painted_;
     std::function<void(Slot)> onDetail_;
 
-    Phase phase_ = Phase::Idle;
+    PanelMotion motion_; // fade and scale on open and close, shared by every panel
     float scroll_ = 0.0f;
     int hover_ = -1;
     int pressed_ = -1;

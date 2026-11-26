@@ -485,6 +485,12 @@ bool BluetoothPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
                          static_cast<int>(info.rcMonitor.bottom) - margin - heightPx);
     }
 
+    motion_.Cancel(hwnd_);
+    SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx, SWP_NOACTIVATE);
+    visible_ = true;
+    Paint();
+    visible_ = surface_.Valid();
+    motion_.Prepare(*device_, surface_, PanelMotion::PivotFor(iconPx, left, widthPx));
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
     // The panel is a flyout: taking the foreground is what gives it the
@@ -492,10 +498,8 @@ bool BluetoothPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     // behind platform::BringToFront because a process that does not own the
     // foreground is refused.
     platform::BringToFront(hwnd_);
-    visible_ = true;
-    Paint();
-    visible_ = surface_.Valid();
     SyncSpinnerTimer();
+    if (visible_) motion_.Open(hwnd_, *device_, surface_);
     return visible_;
 }
 
@@ -511,8 +515,8 @@ void BluetoothPanel::Hide() {
     // searching for a panel that is not on screen.
     if (session_.ScanOpen() && bluetooth_) bluetooth_->StopScan();
 
-    ShowWindow(hwnd_, SW_HIDE);
     visible_ = false;
+    if (!motion_.Close(hwnd_, *device_, surface_)) ShowWindow(hwnd_, SW_HIDE);
     CloseMenu();
     // Nothing on screen is left to turn, so the spinner's clock stops with the
     // window: a hidden panel must not keep a timer awake.
@@ -922,6 +926,7 @@ LRESULT BluetoothPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         if (LOWORD(wParam) == WA_INACTIVE) ArmHideCheck();
         return 0;
     case WM_TIMER:
+        if (motion_.OnTimer(hwnd_, wParam)) return 0;
         if (wParam == kHideCheckTimerId) {
             KillTimer(hwnd_, kHideCheckTimerId);
             HideIfOutside();

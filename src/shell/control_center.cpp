@@ -18,8 +18,6 @@ namespace th = ui::theme;
 namespace {
 
 constexpr wchar_t kClassName[] = L"BrumaControlCenter";
-constexpr UINT_PTR kMotionTimer = 1;
-constexpr UINT kMotionSlackMs = 20;
 
 // Geometry in DIPs; the grid itself comes from ui::ComputeControlCenterLayout.
 constexpr float kRadius = 16.0f;
@@ -230,24 +228,20 @@ bool ControlCenter::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
 
     // Sized and painted while still hidden, and set to the start of the motion
     // before it appears, so the first frame is never the finished panel.
-    KillTimer(hwnd_, kMotionTimer);
-    phase_ = Phase::Idle;
+    motion_.Cancel(hwnd_);
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx, SWP_NOACTIVATE);
     hover_ = -1;
     pressed_ = -1;
     scroll_ = 0.0f;
     Paint();
-    const bool animate = platform::AnimationsEnabled();
-    if (surface_.Valid()) {
-        surface_.SetMotion(*device_, animate ? 0.0f : 1.0f,
-                           animate ? th::motion::PanelScaleFrom : 1.0f);
-    }
+    // It hangs from the right edge of the bar, so it grows from there.
+    motion_.Prepare(*device_, surface_, 1.0f);
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
     platform::BringToFront(hwnd_);
 
     visible_ = surface_.Valid();
-    if (visible_ && animate) BeginMotion(Phase::Opening);
+    if (visible_) motion_.Open(hwnd_, *device_, surface_);
     return visible_;
 }
 
@@ -259,36 +253,7 @@ void ControlCenter::Hide() {
     hover_ = -1;
     visible_ = false;
 
-    if (platform::AnimationsEnabled() && IsWindowVisible(hwnd_)) {
-        BeginMotion(Phase::Closing);
-        return;
-    }
-    KillTimer(hwnd_, kMotionTimer);
-    phase_ = Phase::Idle;
-    ShowWindow(hwnd_, SW_HIDE);
-}
-
-void ControlCenter::BeginMotion(Phase phase) {
-    const bool opening = phase == Phase::Opening;
-    const int durationMs = opening ? th::motion::PanelOpenMs : th::motion::PanelCloseMs;
-    if (!surface_.Animate(*device_, opening, durationMs, th::motion::PanelScaleFrom)) {
-        // Without motion a closing panel must still go away, and an opening one is
-        // already at its resting state.
-        phase_ = Phase::Idle;
-        if (!opening) ShowWindow(hwnd_, SW_HIDE);
-        return;
-    }
-    phase_ = phase;
-    // The compositor runs the curve; this single shot only marks where it ends, so
-    // a closed panel can be hidden.
-    SetTimer(hwnd_, kMotionTimer, static_cast<UINT>(durationMs) + kMotionSlackMs, nullptr);
-}
-
-void ControlCenter::EndMotion() {
-    KillTimer(hwnd_, kMotionTimer);
-    const Phase finished = phase_;
-    phase_ = Phase::Idle;
-    if (finished == Phase::Closing) ShowWindow(hwnd_, SW_HIDE);
+    if (!motion_.Close(hwnd_, *device_, surface_)) ShowWindow(hwnd_, SW_HIDE);
 }
 
 void ControlCenter::Tick() {
@@ -597,8 +562,8 @@ LRESULT ControlCenter::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     case WM_TIMER:
-        if (wParam == kMotionTimer) EndMotion();
-        return 0;
+        if (motion_.OnTimer(hwnd_, wParam)) return 0;
+        break;
     case WM_ACTIVATE:
         // Losing activation is the click-away: the panel has no other close.
         if (LOWORD(wParam) == WA_INACTIVE) Hide();

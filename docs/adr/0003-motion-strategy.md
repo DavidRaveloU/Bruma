@@ -30,3 +30,18 @@ Motion is a **final pass**, but its seams are built from the first panel:
 - Adding motion later costs one transform object plus a timeline per element, not a rewrite.
 - Every new panel inherits the constraint automatically because it is built on `gfx::Surface`.
 - Until then, panels are static. Static is correct; a janky approximation is not.
+
+## Update: the standard panel motion
+
+Panels no longer stay static. `shell::PanelMotion` is the one implementation of the
+standard: a 180 ms fade and a scale from 96% on open, 150 ms on close (the `motion`
+tokens in `ui/theme.h`), run by the compositor, anchored at the point along the panel's
+width where its icon sits (`PanelMotion::PivotFor`). Every bar panel owns one and calls
+it at the same four points: Show (size and paint while hidden, `Prepare`, show, `Open`),
+Hide (`Close`, hiding at once only when it says nothing animates), `WM_TIMER`
+(`OnTimer`) and nothing else. A new panel gets the standard by following that sequence.
+With Windows' animation effects off, everything happens at once, as before.
+
+Left out on purpose: the island and the toast banner, which have their own, longer
+motion tokens, and the network panel while a form is open (closing a form resizes the
+window, which must not show over a fade, so that close stays immediate).
