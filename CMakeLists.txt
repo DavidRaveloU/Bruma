@@ -14,6 +14,7 @@ include(cmake/BrumaWarnings.cmake)
 
 add_library(bruma_core STATIC
     src/core/battery.cpp
+    src/core/calendar.cpp
     src/core/bluetooth_device.cpp
     src/core/bluetooth_panel.cpp
     src/core/bluetooth_refresh.cpp
@@ -66,6 +67,7 @@ add_library(bruma_ui STATIC
     src/ui/power_panel_layout.cpp
     src/ui/battery_icon.cpp
     src/ui/battery_panel_layout.cpp
+    src/ui/calendar_layout.cpp
     src/ui/tray_panel_layout.cpp
     src/ui/primitives.cpp
 )
@@ -78,6 +80,7 @@ add_library(bruma_shell STATIC
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
     src/shell/battery_panel.cpp
+    src/shell/calendar_panel.cpp
     src/shell/tray_images.cpp
     src/shell/tray_panel.cpp
     src/shell/volume_popover.cpp
@@ -108,6 +111,8 @@ enable_testing()
 add_executable(bruma_tests
     tests/test_main.cpp
     tests/battery_tests.cpp
+    tests/calendar_tests.cpp
+    tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp
     tests/bluetooth_device_tests.cpp
