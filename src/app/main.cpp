@@ -13,6 +13,8 @@
 #include "platform/battery.h"
 #include "platform/desktops.h"
 #include "platform/foreground_app.h"
+#include "core/clipboard_history.h"
+#include "platform/clipboard.h"
 #include "platform/media.h"
 #include "platform/user_account.h"
 #include "platform/bluetooth.h"
@@ -66,6 +68,8 @@ bruma::platform::Battery gBattery;
 bruma::platform::ForegroundApp gForeground;
 bruma::platform::UserAccount gAccount;
 bruma::platform::Media gMedia;
+bruma::core::ClipboardHistory gClipboardHistory;
+bruma::platform::ClipboardWatcher gClipboardWatcher;
 bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::shell::AppMenuPanel gAppMenuPanel;
@@ -536,6 +540,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         core::Log(L"app: media panel create failed");
     }
     gPanels.Register(Slot::Media, gMediaPanel);
+
+    // Only the length is logged: what was copied stays out of the log.
+    if (!gClipboardWatcher.Start(instance, [](const std::wstring& text) {
+            if (gClipboardHistory.Add(text)) core::Log(L"clipboard: kept %zu characters", text.size());
+        })) {
+        core::Log(L"app: clipboard watcher failed");
+    }
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);

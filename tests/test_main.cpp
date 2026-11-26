@@ -37,6 +37,7 @@ void RunDesktopsTests();
 void RunWindowMenuTests();
 void RunAccountPanelLayoutTests();
 void RunBannerSkyTests();
+void RunClipboardHistoryTests();
 void RunMediaTests();
 void RunMediaPanelLayoutTests();
 void RunCalendarLayoutTests();
@@ -71,6 +72,7 @@ int main() {
     RunWindowMenuTests();
     RunAccountPanelLayoutTests();
     RunBannerSkyTests();
+    RunClipboardHistoryTests();
     RunMediaTests();
     RunMediaPanelLayoutTests();
     RunCalendarLayoutTests();

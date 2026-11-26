@@ -15,6 +15,7 @@ include(cmake/BrumaWarnings.cmake)
 add_library(bruma_core STATIC
     src/core/battery.cpp
     src/core/calendar.cpp
+    src/core/clipboard_history.cpp
     src/core/media.cpp
     src/core/names.cpp
     src/core/desktops.cpp
@@ -48,6 +49,7 @@ add_library(bruma_platform STATIC
     src/platform/window_actions.cpp
     src/platform/foreground_app.cpp
     src/platform/user_account.cpp
+    src/platform/clipboard.cpp
     src/platform/media.cpp
     src/platform/network.cpp
     src/platform/app_launch.cpp
@@ -140,6 +142,7 @@ add_executable(bruma_tests
     tests/account_panel_layout_tests.cpp
     tests/media_panel_layout_tests.cpp
     tests/banner_sky_tests.cpp
+    tests/clipboard_history_tests.cpp
     tests/media_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
