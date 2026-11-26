@@ -1,5 +1,6 @@
 #include "shell/bar/bar.h"
 
+#include <algorithm>
 #include <cwchar>
 
 #include "ui/primitives.h"
@@ -97,7 +98,10 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
     return true;
 }
 
-ui::BarLayout Bar::Layout() const { return ui::ComputeBarLayout(widthDip_, heightDip_); }
+ui::BarLayout Bar::Layout() const {
+    return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
+                                trayMore_);
+}
 
 int Bar::IndexAt(float xDip, float yDip) const {
     const ui::BarLayout layout = Layout();
@@ -117,20 +121,51 @@ static bool InsideRect(const D2D1_RECT_F& rect, float x, float y) {
     return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
 }
 
+// The tray slot under the point (an icon or the overflow button), or -1. Where a
+// tray slot and a system icon overlap, the system icon keeps it.
+int Bar::TraySlotAt(const ui::BarLayout& layout, float xDip, float yDip) const {
+    if (layout.systemIcons.IndexAt(D2D1::Point2F(xDip, yDip), kHitSize) >= 0) return -1;
+    return layout.trayIcons.IndexAt(D2D1::Point2F(xDip, yDip), kHitSize);
+}
+
 bool Bar::OnMouseMove(float xDip, float yDip) {
+    const ui::BarLayout layout = Layout();
     const int next = IndexAt(xDip, yDip);
-    const bool power = InsideRect(PowerHitRect(Layout()), xDip, yDip);
-    if (next == hoverIndex_ && power == hoverPower_) return false;
+    const int tray = TraySlotAt(layout, xDip, yDip);
+    const bool power = InsideRect(PowerHitRect(layout), xDip, yDip);
+    if (next == hoverIndex_ && tray == hoverTray_ && power == hoverPower_) return false;
     hoverIndex_ = next;
+    hoverTray_ = tray;
     hoverPower_ = power;
     return true;
 }
 
 bool Bar::OnMouseLeave() {
-    if (hoverIndex_ < 0 && !hoverPower_) return false;
+    if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_) return false;
     hoverIndex_ = -1;
+    hoverTray_ = -1;
     hoverPower_ = false;
     return true;
+}
+
+bool Bar::SetTray(const std::vector<HICON>& icons, bool more, unsigned revision) {
+    // A handle can be reused by a different icon, so a new revision drops every image.
+    const bool changed = icons != trayIcons_ || more != trayMore_ || revision != trayRevision_;
+    if (!changed) return false;
+    if (revision != trayRevision_) trayImages_.Clear();
+    trayRevision_ = revision;
+    trayIcons_ = icons;
+    trayMore_ = more;
+    trayImages_.Retain(trayIcons_);
+    // The pointer may now be over something else.
+    hoverTray_ = -1;
+    return true;
+}
+
+int Bar::TrayIconAt(float xDip, float yDip) const {
+    const ui::BarLayout layout = Layout();
+    const int slot = TraySlotAt(layout, xDip, yDip);
+    return slot >= 0 && slot < layout.trayShown ? slot : -1;
 }
 
 Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
@@ -138,6 +173,10 @@ Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
     const int index = IndexAt(xDip, yDip);
     for (const SlotIcon& icon : kSlotIcons) {
         if (icon.index == index) return icon.slot;
+    }
+    const ui::BarLayout layout = Layout();
+    if (layout.trayOverflow && TraySlotAt(layout, xDip, yDip) == layout.trayShown) {
+        return Slot::Tray;
     }
     return Slot::None;
 }
@@ -158,6 +197,10 @@ bool Bar::SetUnread(bool unread) {
 D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     const ui::BarLayout layout = Layout();
     if (slot == Slot::Power) return PowerHitRect(layout);
+    if (slot == Slot::Tray) {
+        if (!layout.trayOverflow) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+        return layout.trayIcons.HitAt(layout.trayShown, kHitSize);
+    }
     for (const SlotIcon& icon : kSlotIcons) {
         if (icon.slot == slot && icon.index < layout.systemIcons.count) {
             return layout.systemIcons.HitAt(icon.index, kHitSize);
@@ -190,7 +233,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         widthDip_ = width;
         heightDip_ = height;
 
-        const ui::BarLayout layout = ui::ComputeBarLayout(width, height);
+        const ui::BarLayout layout = Layout();
 
         ComPtr<ID2D1SolidColorBrush> background, border, group, hover, accent, accentSoft, text,
             dim, danger;
@@ -228,6 +271,23 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         if (hoverIndex_ >= 0 && hoverIndex_ < layout.systemIcons.count) {
             const D2D1_RECT_F hit = layout.systemIcons.HitAt(hoverIndex_, kHitSize);
             ui::FillPill(context, hover.Get(), ui::RoundedRect(hit, kHoverRadius));
+        }
+
+        // The tray: apps' icons in one ink, then the button that lists them all.
+        if (hoverTray_ >= 0 && hoverTray_ < layout.trayIcons.count) {
+            const D2D1_RECT_F hit = layout.trayIcons.HitAt(hoverTray_, kHitSize);
+            ui::FillPill(context, hover.Get(), ui::RoundedRect(hit, kHoverRadius));
+        }
+        for (int i = 0; i < layout.trayShown && i < static_cast<int>(trayIcons_.size()); ++i) {
+            if (ID2D1Bitmap* bitmap = trayImages_.Get(context, trayIcons_[static_cast<size_t>(i)])) {
+                context->DrawBitmap(bitmap, layout.trayIcons.At(i), 1.0f,
+                                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }
+        }
+        if (layout.trayOverflow) {
+            ui::DrawGlyph(context, th::glyph::More, icons_.Get(),
+                          hoverTray_ == layout.trayShown ? text.Get() : dim.Get(),
+                          layout.trayIcons.At(layout.trayShown));
         }
 
         const bool muted = audio_ && audio_->Muted();

@@ -150,6 +150,60 @@ void HitTargets() {
     }
 }
 
+// Tray icons grow the system pill leftwards. At every width, however many are
+// asked for, the bar keeps its invariants and the tray never reaches the clock.
+void TrayNeverCrowdsTheBar() {
+    for (float width = 320.0f; width <= 4096.0f; width += 7.0f) {
+        const BarLayout plain = ComputeBarLayout(width, kWindowHeight);
+        for (int wanted : {0, 1, 3, 8, 40})
+        for (bool more : {false, true}) {
+            const BarLayout layout = ComputeBarLayout(width, kWindowHeight, wanted, more);
+
+            CHECK(layout.trayShown <= wanted);
+            CHECK(layout.trayShown <= layout.trayIcons.count);
+            // An overflow button takes the last slot; without overflow every slot is an icon.
+            // Asking for the button gets it whenever there is room for any tray slot.
+            const bool crowded = layout.trayShown < wanted;
+            CHECK(layout.trayOverflow == ((crowded || more) && layout.trayIcons.count > 0));
+            CHECK(layout.trayIcons.count == layout.trayShown + (layout.trayOverflow ? 1 : 0));
+
+            // The system icons stay where the pill's right end puts them, and the tray
+            // sits to their left inside the pill.
+            CHECK_NEAR(layout.systemPill.right, plain.systemPill.right, 0.001);
+            CHECK_NEAR(layout.systemIcons.At(layout.systemIcons.count - 1).right,
+                       plain.systemIcons.At(plain.systemIcons.count - 1).right, 0.001);
+            if (layout.trayIcons.count > 0) {
+                CHECK(layout.trayIcons.At(0).left >= layout.systemPill.left);
+                CHECK(layout.trayIcons.At(layout.trayIcons.count - 1).right <=
+                      layout.systemIcons.At(0).left);
+            }
+
+            // The clock keeps its place against the pill and clear of the media block.
+            CHECK(layout.clock.right <= layout.systemPill.left);
+            if (layout.content.media) {
+                CHECK(layout.clock.left >= layout.play.right);
+            } else {
+                CHECK(layout.clock.left >= layout.leftPill.right);
+            }
+        }
+    }
+}
+
+void TrayWithoutIconsChangesNothing() {
+    for (float width : {320.0f, 502.0f, 860.0f, 1920.0f}) {
+        const BarLayout plain = ComputeBarLayout(width, kWindowHeight);
+        CHECK(plain.trayIcons.count == 0 && plain.trayShown == 0 && !plain.trayOverflow);
+    }
+    // A wide bar has room for several icons and no overflow button.
+    const BarLayout wide = ComputeBarLayout(1920.0f, kWindowHeight, 6);
+    CHECK(wide.trayShown == 6 && !wide.trayOverflow);
+    // Hidden icons still get their button, even with no icon shown.
+    const BarLayout more = ComputeBarLayout(1920.0f, kWindowHeight, 0, true);
+    CHECK(more.trayShown == 0 && more.trayOverflow && more.trayIcons.count == 1);
+    const BarLayout moreAndSix = ComputeBarLayout(1920.0f, kWindowHeight, 6, true);
+    CHECK(moreAndSix.trayShown == 6 && moreAndSix.trayOverflow && moreAndSix.trayIcons.count == 7);
+}
+
 } // namespace
 
 void RunLayoutTests() {
@@ -157,4 +211,6 @@ void RunLayoutTests() {
     Breakpoints();
     MediaStaysCentred();
     HitTargets();
+    TrayNeverCrowdsTheBar();
+    TrayWithoutIconsChangesNothing();
 }

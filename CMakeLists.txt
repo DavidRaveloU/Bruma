@@ -18,6 +18,10 @@ add_library(bruma_core STATIC
     src/core/bluetooth_refresh.cpp
     src/core/brightness.cpp
     src/core/power_action.cpp
+    src/core/settings.cpp
+    src/core/tray_registry.cpp
+    src/core/tray_glyph.cpp
+    src/core/tray_choice.cpp
     src/core/link_state.cpp
     src/core/log.cpp
     src/core/notification.cpp
@@ -38,6 +42,9 @@ add_library(bruma_platform STATIC
     src/platform/app_launch.cpp
     src/platform/brightness.cpp
     src/platform/power.cpp
+    src/platform/settings_store.cpp
+    src/platform/tray.cpp
+    src/platform/tray_icon.cpp
     src/platform/notifications.cpp
     src/platform/toast_suppressor.cpp
     src/platform/radio.cpp
@@ -55,6 +62,7 @@ add_library(bruma_ui STATIC
     src/ui/notification_list_layout.cpp
     src/ui/volume_panel_layout.cpp
     src/ui/power_panel_layout.cpp
+    src/ui/tray_panel_layout.cpp
     src/ui/primitives.cpp
 )
 
@@ -65,6 +73,8 @@ add_library(bruma_shell STATIC
     src/shell/network_panel.cpp
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
+    src/shell/tray_images.cpp
+    src/shell/tray_panel.cpp
     src/shell/volume_popover.cpp
 )
 
@@ -99,6 +109,11 @@ add_executable(bruma_tests
     tests/brightness_tests.cpp
     tests/volume_panel_layout_tests.cpp
     tests/power_tests.cpp
+    tests/settings_tests.cpp
+    tests/tray_registry_tests.cpp
+    tests/tray_glyph_tests.cpp
+    tests/tray_choice_tests.cpp
+    tests/tray_panel_layout_tests.cpp
     tests/control_center_layout_tests.cpp
     tests/layout_tests.cpp
     tests/link_state_tests.cpp

@@ -69,6 +69,18 @@ float ClockWidth(const BarContent& content) {
     return content.clockDate ? kClockFullWidth : kClockShortWidth;
 }
 
+// How many tray slots fit left of the system icons without touching the clock,
+// which has to stay clear of the media block (or of the left pill when there is no
+// media). `right` is where the system pill ends.
+int FitTraySlots(float widthDip, const BarContent& content, float leftPillRight, float right) {
+    const float clockLimit = content.media ? (widthDip + MediaWidth()) * 0.5f + theme::Gap
+                                           : leftPillRight + theme::Gap;
+    const float room = right - (clockLimit + ClockWidth(content) + theme::Gap * kRightGapCount);
+    const float spare = room - SystemPillWidth(content.systemIcons);
+    if (spare <= 0.0f) return 0;
+    return static_cast<int>(spare / (theme::IconSize + theme::Gap));
+}
+
 } // namespace
 
 BarContent ContentForWidth(float widthDip) {
@@ -85,7 +97,7 @@ BarContent ContentForWidth(float widthDip) {
     return content;
 }
 
-BarLayout ComputeBarLayout(float widthDip, float heightDip) {
+BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool trayMore) {
     (void)heightDip;
 
     BarLayout out{};
@@ -130,10 +142,35 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip) {
         right -= theme::PowerWidth + theme::Gap;
 
         const int icons = out.content.systemIcons;
-        const float pillLeft = right - SystemPillWidth(icons);
+
+        // Tray slots: as many icons as fit, and when some do not, the last slot
+        // turns into the button that lists them all.
+        int slots = 0;
+        const int need = trayIcons + (trayMore ? 1 : 0);
+        if (need > 0) {
+            const int fit = FitTraySlots(widthDip, out.content, out.leftPill.right, right);
+            if (need <= fit) {
+                slots = need;
+                out.trayShown = trayIcons;
+                out.trayOverflow = trayMore;
+            } else if (fit > 0) {
+                slots = fit;
+                out.trayShown = fit - 1;
+                out.trayOverflow = true;
+            }
+        }
+
+        const float pillLeft = right - SystemPillWidth(icons + slots);
         out.systemPill = D2D1::RectF(pillLeft, out.pillTop, right, out.pillBottom);
 
-        out.systemIcons.x = pillLeft + theme::PadX;
+        out.trayIcons.x = pillLeft + theme::PadX;
+        out.trayIcons.y = out.midY - theme::IconSize * 0.5f;
+        out.trayIcons.size = theme::IconSize;
+        out.trayIcons.gap = theme::Gap;
+        out.trayIcons.count = slots;
+
+        out.systemIcons.x =
+            out.trayIcons.x + static_cast<float>(slots) * (theme::IconSize + theme::Gap);
         out.systemIcons.y = out.midY - theme::IconSize * 0.5f;
         out.systemIcons.size = theme::IconSize;
         out.systemIcons.gap = theme::Gap;

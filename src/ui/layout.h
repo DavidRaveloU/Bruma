@@ -70,6 +70,13 @@ struct BarLayout {
 
     IconRow systemIcons{};
 
+    // The tray: slots at the left end of the system pill, before the system icons.
+    // The first `trayShown` hold an icon; when some did not fit, one more slot holds
+    // the button that lists them all, and `trayOverflow` is set.
+    IconRow trayIcons{};
+    int trayShown = 0;
+    bool trayOverflow = false;
+
     float dotsX0 = 0.0f;
     float dotsY = 0.0f;
     float dotsStep = 0.0f;
@@ -86,7 +93,11 @@ struct BarLayout {
 // Breakpoints are in DIPs, so they behave the same at 100% and 300% scaling.
 BarContent ContentForWidth(float widthDip);
 
-// `widthDip` / `heightDip` are the surface size in DIPs.
-BarLayout ComputeBarLayout(float widthDip, float heightDip);
+// `widthDip` / `heightDip` are the surface size in DIPs. `trayIcons` is how many
+// tray icons the bar would like to show; it shows as many as fit beside the clock
+// and the media block, and an overflow button for the rest. `trayMore` asks for
+// that button even when everything fits (some icons are hidden on purpose).
+BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons = 0,
+                           bool trayMore = false);
 
 } // namespace bruma::ui

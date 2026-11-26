@@ -15,6 +15,16 @@ std::wstring LocalAppData() {
     return path;
 }
 
+std::wstring RoamingAppData() {
+    PWSTR raw = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &raw))) {
+        return {};
+    }
+    std::wstring path(raw ? raw : L"");
+    CoTaskMemFree(raw);
+    return path;
+}
+
 std::wstring Join(const std::wstring& base, const wchar_t* leaf) {
     if (base.empty()) return leaf ? leaf : L"";
     if (!leaf || !*leaf) return base;

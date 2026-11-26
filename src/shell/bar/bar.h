@@ -1,11 +1,16 @@
 #pragma once
+#include <d2d1.h>
 #include <dwrite.h>
+#include <windows.h>
 #include <wrl/client.h>
+
+#include <vector>
 
 #include "gfx/surface.h"
 #include "platform/audio.h"
 #include "platform/network.h"
 #include "shell/slot.h"
+#include "shell/tray_images.h"
 #include "ui/layout.h"
 
 namespace bruma::shell {
@@ -41,7 +46,19 @@ public:
     // the icon. Empty when the slot is not on the bar at this width.
     D2D1_RECT_F HitRectDip(Slot slot) const;
 
+    // The tray icons to show, left to right (the app's icon handles, which stay
+    // valid while the tray keeps them), and whether the overflow button must be
+    // there because some icons are kept off the bar. `revision` changes whenever
+    // any icon's picture may have. Returns true when that changed.
+    bool SetTray(const std::vector<HICON>& icons, bool more, unsigned revision);
+
+    // Which of the icons given to SetTray lies under the point, or -1. Icons that
+    // did not fit are not on the bar, so they are never hit.
+    int TrayIconAt(float xDip, float yDip) const;
+
 private:
+    int TraySlotAt(const ui::BarLayout& layout, float xDip, float yDip) const;
+
     ui::BarLayout Layout() const;
     int IndexAt(float xDip, float yDip) const;
 
@@ -59,7 +76,13 @@ private:
     float widthDip_ = 0.0f;
     float heightDip_ = 0.0f;
     int hoverIndex_ = -1;
+    int hoverTray_ = -1;
     bool hoverPower_ = false;
+
+    std::vector<HICON> trayIcons_;
+    bool trayMore_ = false;
+    unsigned trayRevision_ = 0;
+    TrayImages trayImages_;
     bool unread_ = false;
 };
 

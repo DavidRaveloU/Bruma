@@ -2,6 +2,7 @@
 #include <shellapi.h>
 
 #include "core/log.h"
+#include "core/tray_choice.h"
 #include "gfx/device.h"
 #include "platform/appbar.h"
 #include "platform/audio.h"
@@ -14,12 +15,15 @@
 #include "shell/bluetooth_panel.h"
 #include "platform/app_launch.h"
 #include "platform/brightness.h"
+#include "platform/settings_store.h"
 #include "platform/toast_suppressor.h"
+#include "platform/tray.h"
 #include "shell/control_center.h"
 #include "shell/toast_banner.h"
 #include "shell/network_panel.h"
 #include "shell/panel_host.h"
 #include "shell/power_panel.h"
+#include "shell/tray_panel.h"
 #include "shell/volume_popover.h"
 #include "ui/theme.h"
 
@@ -41,7 +45,19 @@ bruma::platform::Bluetooth gBluetooth;
 bruma::platform::Radio gRadio;
 bruma::platform::Notifications gNotifications;
 bruma::platform::Brightness gBrightness;
+bruma::platform::SettingsStore gSettings;
 bruma::shell::PowerPanel gPowerPanel;
+bruma::shell::TrayPanel gTrayPanel;
+bruma::platform::Tray gTray;
+bruma::core::TrayChoices gTrayChoices;
+
+// The icons on the bar, left to right: what the bar draws and what a click on it
+// means. Rebuilt whenever the tray or the user's choices change.
+std::vector<HICON> gBarIcons;
+std::vector<bruma::core::TrayId> gBarIconIds;
+// Set by the tray's window, which can be called into at any message; the bar
+// picks the change up on its next tick.
+bool gTrayDirty = true;
 
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
@@ -106,6 +122,33 @@ void Paint(HWND hwnd) {
     if (!gBar.Paint(gDevice, gSurface)) bruma::core::Log(L"app: paint failed");
 }
 
+// Brings the bar and the tray panel in line with the tray: of the icons apps have
+// not hidden themselves, only the ones the user chose to show are on the bar. The
+// "more" button is there whenever the tray has any icon, since it is the way to
+// choose.
+// Returns true when the bar must repaint.
+bool SyncTray() {
+    gTrayDirty = false;
+    gBarIcons.clear();
+    gBarIconIds.clear();
+    bool any = false;
+    for (const bruma::core::TrayIcon& icon : gTray.Registry().Icons()) {
+        if (icon.hidden || !icon.icon) continue;
+        any = true;
+        if (!gTrayChoices.Shown(gTray.StableName(icon))) continue;
+        gBarIcons.push_back(reinterpret_cast<HICON>(icon.icon));
+        gBarIconIds.push_back(icon.id);
+    }
+    gTrayPanel.Refresh();
+    return gBar.SetTray(gBarIcons, any, gTray.Revision());
+}
+
+void ClickTrayIcon(const bruma::core::TrayId& id, UINT button) {
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    gTray.Click(id, button, cursor);
+}
+
 void UpdateForFullscreen(HWND hwnd) {
     const bool fullscreen = bruma::platform::ForegroundIsFullscreen(hwnd);
     if (fullscreen == gHiddenForFullscreen) return;
@@ -149,6 +192,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         return 0;
     case WM_TIMER: {
         bool dirty = gBar.Tick();
+        gTray.Keepalive();
+        if (gTrayDirty && SyncTray()) dirty = true;
         if (gBar.RefreshSystemState()) dirty = true;
         if (gBar.SetUnread(gNotifications.Count() > 0)) dirty = true;
         // The Bluetooth model stays live whether or not its panel is open. While
@@ -202,6 +247,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     }
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
+        // An app's tray icon: the click belongs to that app.
+        const int trayIcon = gBar.TrayIconAt(point.x, point.y);
+        if (trayIcon >= 0 && trayIcon < static_cast<int>(gBarIconIds.size())) {
+            gPanels.HideAll();
+            ClickTrayIcon(gBarIconIds[static_cast<size_t>(trayIcon)], WM_LBUTTONUP);
+            return 0;
+        }
         const Slot slot = gBar.SlotAt(point.x, point.y);
         UINT dpi = GetDpiForWindow(hwnd);
         if (dpi == 0) dpi = 96;
@@ -229,9 +281,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         Paint(hwnd);
         return 0;
     }
-    case WM_RBUTTONUP:
+    case WM_RBUTTONUP: {
+        // A right click on an app's tray icon is that app's menu.
+        const D2D1_POINT_2F point = ToDip(hwnd, lParam);
+        const int trayIcon = gBar.TrayIconAt(point.x, point.y);
+        if (trayIcon >= 0 && trayIcon < static_cast<int>(gBarIconIds.size())) {
+            gPanels.HideAll();
+            ClickTrayIcon(gBarIconIds[static_cast<size_t>(trayIcon)], WM_RBUTTONUP);
+            return 0;
+        }
         DestroyWindow(hwnd);
         return 0;
+    }
     case WM_DESTROY:
         platform::UnregisterAppBar(hwnd);
         PostQuitMessage(0);
@@ -273,6 +334,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                     MB_ICONERROR);
         return 1;
     }
+    gSettings.Load();
     gAudio.Init();
     gAudio.InitCapture();
     gNetwork.Init();
@@ -304,7 +366,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         core::Log(L"app: control center create failed");
     }
     if (!gToast.Create(gDevice, instance)) core::Log(L"app: toast banner create failed");
-    gToast.SetQuietHandler([](bool quiet) { gToastSuppressor.MuteSound(quiet); });
+    gToast.SetQuietHandler([](bool quiet) {
+        gToastSuppressor.MuteSound(quiet);
+        gSettings.SetBool("quiet", quiet);
+    });
+    // Do Not Disturb survives a restart. Set after the handler so the sound is
+    // muted again too, not only the banner.
+    if (gSettings.GetBool("quiet", false)) gToast.SetQuiet(true);
     // Like Windows' own banner: a click opens the app that sent it and the
     // notification is handled, so it leaves the history too.
     gToast.SetClickHandler([](const core::NotificationEntry& entry) {
@@ -325,6 +393,33 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     gPanels.Register(Slot::Volume, gVolumePopover);
     gPanels.Register(Slot::Network, gNetworkPanel);
     gPanels.Register(Slot::Bluetooth, gBluetoothPanel);
+
+    if (!gTrayPanel.Create(gDevice, instance)) core::Log(L"app: tray panel create failed");
+    gTrayChoices = core::TrayChoices::Parse(gSettings.Get("tray.shown"));
+    gTrayPanel.SetProvider([] {
+        std::vector<shell::TrayPanelEntry> entries;
+        for (const core::TrayIcon& icon : gTray.Registry().Icons()) {
+            if (icon.hidden || !icon.icon) continue;
+            shell::TrayPanelEntry entry;
+            entry.id = icon.id;
+            entry.icon = reinterpret_cast<HICON>(icon.icon);
+            entry.label = gTray.Name(icon);
+            entry.onBar = gTrayChoices.Shown(gTray.StableName(icon));
+            entries.push_back(entry);
+        }
+        return entries;
+    });
+    gTrayPanel.SetClickHandler(
+        [](const core::TrayId& id, UINT button) { ClickTrayIcon(id, button); });
+    gTrayPanel.SetToggleHandler([](const core::TrayId& id) {
+        const core::TrayIcon* icon = gTray.Registry().Find(id);
+        if (!icon) return;
+        const std::string name = gTray.StableName(*icon);
+        gTrayChoices.SetShown(name, !gTrayChoices.Shown(name));
+        gSettings.Set("tray.shown", gTrayChoices.Serialize());
+        if (SyncTray()) Paint(gBarWindow);
+    });
+    gPanels.Register(Slot::Tray, gTrayPanel);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
@@ -359,12 +454,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     Paint(hwnd);
     SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
+    // Last: apps that were already running are told to send their icons again, and
+    // the bar must be there to receive them.
+    if (!gTray.Start(instance, [] { gTrayDirty = true; })) core::Log(L"app: tray start failed");
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    // Hands every icon back to the Windows taskbar.
+    gTray.Stop();
     gNetwork.Shutdown();
     // Release the watcher before the apartment goes away.
     gBluetooth.Shutdown();
