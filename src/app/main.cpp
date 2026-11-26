@@ -27,6 +27,8 @@
 #include "shell/account_panel.h"
 #include "shell/clipboard_page.h"
 #include "shell/timer_page.h"
+#include "platform/lyrics.h"
+#include "shell/lyrics_page.h"
 #include "shell/weather_page.h"
 #include "platform/timers.h"
 #include "platform/weather.h"
@@ -85,6 +87,8 @@ bruma::shell::MediaPage gMediaPage;
 bruma::shell::ClipboardPage gClipboardPage;
 bruma::platform::TimerService gTimers;
 bruma::platform::WeatherService gWeather;
+bruma::platform::LyricsService gLyrics;
+bruma::shell::LyricsPage gLyricsPage;
 bruma::shell::TimerPage gTimerPage;
 bruma::shell::WeatherPage gWeatherPage;
 // The collapsed island goes to the widget that saw activity last: when music began
@@ -510,6 +514,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gAccount.Start(128);
     gMedia.Start();
     gTimers.Start();
+    // The lyrics ask lrclib.net for the song on show, and only once the lyrics tab is
+    // opened. `lyrics=0` in settings.ini removes the tab; `lyrics.offset` (ms) shifts
+    // the timing, positive for earlier.
+    if (gSettings.GetBool("lyrics", true)) {
+        gLyrics.Start();
+        gLyricsPage.SetOffsetMs(std::atoi(gSettings.Get("lyrics.offset").c_str()));
+    }
     // The island's weather asks the network, so it can be switched off in settings.ini
     // (`weather=0`) and pinned to a place (`weather.lat`, `weather.lon`) instead of
     // being found from the public IP.
@@ -631,12 +642,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
 
     if (!gIslandPanel.Create(gDevice, instance) ||
         !gMediaPage.Create(gIslandPanel.Factory(), gMedia) ||
+        !gLyricsPage.Create(gIslandPanel.Factory(), gMedia, gLyrics) ||
         !gTimerPage.Create(gIslandPanel.Factory(), gTimers) ||
         !gWeatherPage.Create(gIslandPanel.Factory(), gWeather) ||
         !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory)) {
         core::Log(L"app: island panel create failed");
     }
     gIslandPanel.AddPage(gMediaPage);
+    if (gSettings.GetBool("lyrics", true)) gIslandPanel.AddPage(gLyricsPage);
     gIslandPanel.AddPage(gTimerPage);
     // After the timers, so a running timer is what opens first; before the clipboard, so
     // with nothing playing the island opens on the weather (the clipboard when there is none).

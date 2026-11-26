@@ -21,6 +21,7 @@ add_library(bruma_core STATIC
     src/platform/timers.cpp
     src/platform/weather.cpp
     src/core/media.cpp
+    src/core/lyrics.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -54,6 +55,8 @@ add_library(bruma_platform STATIC
     src/platform/foreground_app.cpp
     src/platform/user_account.cpp
     src/platform/clipboard.cpp
+    src/platform/http.cpp
+    src/platform/lyrics.cpp
     src/platform/media.cpp
     src/platform/network.cpp
     src/platform/app_launch.cpp
@@ -108,6 +111,7 @@ add_library(bruma_shell STATIC
     src/shell/app_menu_panel.cpp
     src/shell/account_panel.cpp
     src/shell/island_panel.cpp
+    src/shell/lyrics_page.cpp
     src/shell/media_page.cpp
     src/shell/clipboard_page.cpp
     src/shell/panel_motion.cpp
@@ -166,6 +170,7 @@ add_executable(bruma_tests
     tests/timer_layout_tests.cpp
     tests/weather_layout_tests.cpp
     tests/media_tests.cpp
+    tests/lyrics_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

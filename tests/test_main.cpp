@@ -44,6 +44,7 @@ void RunTimerLayoutTests();
 void RunWeatherLayoutTests();
 void RunMediaTests();
 void RunMediaPanelLayoutTests();
+void RunLyricsTests();
 void RunTransportIconTests();
 void RunIslandLayoutTests();
 void RunClipboardLayoutTests();
@@ -86,6 +87,7 @@ int main() {
     RunWeatherLayoutTests();
     RunMediaTests();
     RunMediaPanelLayoutTests();
+    RunLyricsTests();
     RunTransportIconTests();
     RunIslandLayoutTests();
     RunClipboardLayoutTests();

@@ -156,3 +156,29 @@ from that by more than 1.5 s, and a backward jump waits for a second report that
 with it (within 300 ms, tighter than the 500 ms poll, so a merely stuck position never
 passes for a seek). A new track, a pause or a change of length re-anchors at once, and a
 seek by the user moves the clock immediately. Pure, with tests.
+
+## Lyrics as karaoke
+
+A fifth page, after the music one, shows the lyrics of the song that is playing: five
+lines with the one being sung in the middle, a sweep of the accent colour running across
+it as it is sung, and the lines gliding up in the last 380 ms before the next one. A line
+wider than the page is scaled down (to 72 % at most) instead of cut. Lyrics with no timing
+show as still text. The position comes from `core::MediaClock`, so the sweep needs no
+extra reading, and the page repaints every frame only while the song plays.
+
+They come from LRCLIB (lrclib.net, an open database, no key), following the Windhawk
+island's strategy: the song as reported, then with the title and artist cleaned of version
+notes and guests, then a search by text, then by title alone, stopping at the first synced
+result. Candidates are scored in `core::ConsiderLyricsBody`: another title is out, a length
+more than 10 s off is out (the timing would be wrong), a different artist only counts when
+the length matches, instrumentals are skipped, and synced beats plain. The lookup runs on a
+worker (`platform::LyricsService`, sharing `platform::HttpGet` with the weather), waits
+600 ms so skipping through a playlist asks nothing, keeps the answers of the session in
+memory and retries a failed one after 20 s, 1 min and 3 min.
+
+Privacy: the title, artist and length of the song go to lrclib.net, and only once the
+lyrics tab is opened. `lyrics=0` in settings.ini removes the tab and the lookup;
+`lyrics.offset` (milliseconds, positive for earlier) shifts the timing.
+
+Not done: a disk cache (the session cache is lost on restart), per-word timing (LRCLIB has
+none; the sweep is paced by the length of each line), and lyrics on the collapsed island.
