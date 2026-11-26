@@ -16,6 +16,7 @@ add_library(bruma_core STATIC
     src/core/battery.cpp
     src/core/calendar.cpp
     src/core/clipboard_history.cpp
+    src/core/timers.cpp
     src/core/media.cpp
     src/core/names.cpp
     src/core/desktops.cpp
@@ -149,6 +150,7 @@ add_executable(bruma_tests
     tests/clipboard_layout_tests.cpp
     tests/banner_sky_tests.cpp
     tests/clipboard_history_tests.cpp
+    tests/timers_tests.cpp
     tests/media_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
