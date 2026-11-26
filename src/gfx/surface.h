@@ -7,6 +7,59 @@
 
 namespace bruma::gfx {
 
+// Logs a failed step of drawing into a composition surface.
+void LogDrawFailure(const wchar_t* stage, HRESULT hr);
+
+// Draws into one DirectComposition surface: `fn(context, widthDip, heightDip)` gets a
+// device context already targeted at it and sized in DIPs, cleared to transparent, so
+// painting code never touches pixels. Shared by Surface and the carousel's layers.
+template <class Fn>
+bool DrawOnSurface(Device& device, IDCompositionSurface* surface, float dpi, int widthPx,
+                   int heightPx, Fn&& fn) {
+    if (!surface) return false;
+
+    POINT offset{};
+    Microsoft::WRL::ComPtr<IUnknown> object;
+    HRESULT hr = surface->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext),
+                                     reinterpret_cast<void**>(object.GetAddressOf()), &offset);
+    if (FAILED(hr)) {
+        LogDrawFailure(L"BeginDraw", hr);
+        return false;
+    }
+
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> context;
+    hr = object.As(&context);
+    if (FAILED(hr)) {
+        LogDrawFailure(L"As(ID2D1DeviceContext)", hr);
+        surface->EndDraw();
+        return false;
+    }
+
+    const float scale = 96.0f / dpi;
+    context->SetDpi(dpi, dpi);
+    context->SetTransform(
+        D2D1::Matrix3x2F::Translation(offset.x * scale, offset.y * scale));
+    context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+
+    fn(context.Get(), widthPx * scale, heightPx * scale);
+
+    hr = context->EndDraw();
+    context.Reset();
+    if (FAILED(hr)) {
+        LogDrawFailure(L"context EndDraw", hr);
+        surface->EndDraw();
+        return false;
+    }
+    hr = surface->EndDraw();
+    if (FAILED(hr)) {
+        LogDrawFailure(L"surface EndDraw", hr);
+        return false;
+    }
+
+    device.comp->Commit();
+    return true;
+}
+
 // A DirectComposition surface bound to one HWND: per-pixel alpha, no redirection
 // bitmap, no WS_EX_LAYERED. Draw() hands you a device context already targeted at
 // the surface and sized in DIPs, so painting code never touches pixels.
@@ -18,49 +71,11 @@ public:
 
     template <class Fn>
     bool Draw(Device& device, Fn&& fn) {
-        if (!surface_) return false;
-
-        POINT offset{};
-        Microsoft::WRL::ComPtr<IUnknown> object;
-        HRESULT hr = surface_->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext),
-                                         reinterpret_cast<void**>(object.GetAddressOf()), &offset);
-        if (FAILED(hr)) {
-            LogFailure(L"BeginDraw", hr);
-            return false;
-        }
-
-        Microsoft::WRL::ComPtr<ID2D1DeviceContext> context;
-        hr = object.As(&context);
-        if (FAILED(hr)) {
-            LogFailure(L"As(ID2D1DeviceContext)", hr);
-            surface_->EndDraw();
-            return false;
-        }
-
-        const float scale = 96.0f / dpi_;
-        context->SetDpi(dpi_, dpi_);
-        context->SetTransform(
-            D2D1::Matrix3x2F::Translation(offset.x * scale, offset.y * scale));
-        context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-
-        fn(context.Get(), widthPx_ * scale, heightPx_ * scale);
-
-        hr = context->EndDraw();
-        context.Reset();
-        if (FAILED(hr)) {
-            LogFailure(L"context EndDraw", hr);
-            surface_->EndDraw();
-            return false;
-        }
-        hr = surface_->EndDraw();
-        if (FAILED(hr)) {
-            LogFailure(L"surface EndDraw", hr);
-            return false;
-        }
-
-        device.comp->Commit();
-        return true;
+        return DrawOnSurface(device, surface_.Get(), dpi_, widthPx_, heightPx_, static_cast<Fn&&>(fn));
     }
+
+    // The root visual, for effects that add child visuals over the surface (gfx::Carousel).
+    IDCompositionVisual* Root() const { return visual_.Get(); }
 
     // Fades the whole surface and scales it about its top-right corner. It runs on
     // the compositor, so an animation never repaints the content.

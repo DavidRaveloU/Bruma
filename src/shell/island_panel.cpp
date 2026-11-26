@@ -16,6 +16,7 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"BrumaIsland";
 constexpr UINT_PTR kMotionTimer = 1;
+constexpr UINT_PTR kSlideTimer = 2;
 constexpr UINT kMotionSlackMs = 20;
 
 constexpr float kRadius = 12.0f;
@@ -107,11 +108,53 @@ void IslandPanel::Relayout() {
 
 void IslandPanel::SwitchTo(int index) {
     if (index < 0 || index >= static_cast<int>(pages_.size()) || index == current_) return;
+    const int from = current_;
     current_ = index;
     pages_[static_cast<size_t>(current_)]->Opened();
     hoverControl_ = -1;
     Relayout();
+    if (!SlidePages(from, index)) Paint();
+}
+
+void IslandPanel::EndSlide() {
+    KillTimer(hwnd_, kSlideTimer);
+    if (!carousel_.Active()) return;
+    carousel_.End(*device_);
     Paint();
+}
+
+bool IslandPanel::SlidePages(int from, int to) {
+    EndSlide();
+    if (!visible_ || !surface_.Valid() || !platform::AnimationsEnabled()) return false;
+
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const float dpi = Dpi();
+    const auto px = [dpi](float dip) { return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96); };
+    IslandPage& leaving = *pages_[static_cast<size_t>(from)];
+    IslandPage& arriving = *pages_[static_cast<size_t>(to)];
+    const RECT viewport{0, px(layout_.pageTop), client.right, client.bottom};
+    const int layerHeight = (std::max)(px(leaving.HeightDip()), px(arriving.HeightDip()));
+    if (!carousel_.Begin(*device_, surface_, viewport, layerHeight, dpi)) return false;
+
+    const auto paintPage = [](IslandPage& page) {
+        return [&page](ID2D1DeviceContext* context, float, float) {
+            IslandPalette palette;
+            palette.Create(context);
+            page.Paint(context, palette, -1);
+        };
+    };
+    carousel_.DrawOutgoing(*device_, paintPage(leaving));
+    carousel_.DrawIncoming(*device_, paintPage(arriving));
+    // The frame (background, tabs, border) repaints without the page: the two layers
+    // carry it for the length of the slide.
+    Paint();
+    if (!carousel_.Run(*device_, to > from ? 1 : -1, th::motion::PageSlideMs)) {
+        EndSlide();
+        return true;
+    }
+    SetTimer(hwnd_, kSlideTimer, static_cast<UINT>(th::motion::PageSlideMs) + kMotionSlackMs, nullptr);
+    return true;
 }
 
 bool IslandPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
@@ -163,6 +206,10 @@ bool IslandPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     // before it appears, so the first frame is never the finished panel.
     KillTimer(hwnd_, kMotionTimer);
     phase_ = Phase::Idle;
+    if (carousel_.Active()) {
+        KillTimer(hwnd_, kSlideTimer);
+        carousel_.End(*device_);
+    }
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx, SWP_NOACTIVATE);
     Paint();
     const bool animate = platform::AnimationsEnabled();
@@ -276,9 +323,11 @@ void IslandPanel::Paint() {
         // The page paints in its own coordinates, below the tabs.
         D2D1_MATRIX_3X2_F base;
         context->GetTransform(&base);
-        context->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, layout_.pageTop) * base);
-        page.Paint(context, palette, hoverControl_);
-        context->SetTransform(base);
+        if (!carousel_.Active()) {
+            context->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, layout_.pageTop) * base);
+            page.Paint(context, palette, hoverControl_);
+            context->SetTransform(base);
+        }
 
         ui::StrokePill(context, palette.border.Get(), ui::RoundedRect(bounds, kRadius),
                        kStrokeWidth);
@@ -316,6 +365,7 @@ LRESULT IslandPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
     }
     case WM_TIMER:
         if (wParam == kMotionTimer) EndMotion();
+        if (wParam == kSlideTimer) EndSlide();
         return 0;
     case WM_ACTIVATE:
         // Losing activation is the click-away: the panel has no other close.
@@ -384,7 +434,11 @@ LRESULT IslandPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         const auto* target = reinterpret_cast<const RECT*>(lParam);
         SetWindowPos(hwnd_, nullptr, target->left, target->top, target->right - target->left,
                      target->bottom - target->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        if (device_) surface_.Detach(*device_);
+        if (device_) {
+            KillTimer(hwnd_, kSlideTimer);
+            carousel_.End(*device_);
+            surface_.Detach(*device_);
+        }
         Paint();
         return 0;
     }

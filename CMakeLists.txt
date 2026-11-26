@@ -71,6 +71,7 @@ add_library(bruma_platform STATIC
 add_library(bruma_gfx STATIC
     src/gfx/device.cpp
     src/gfx/surface.cpp
+    src/gfx/carousel.cpp
 )
 
 add_library(bruma_ui STATIC

@@ -107,3 +107,13 @@ the left pill by ADR 0014, will live inside the expanded island later.
 - A player that reports no timeline shows an empty track and no times.
 - The position runs on from the app's last report while playing, so it can drift a
   little for apps that report rarely.
+
+## Switching pages
+
+Changing tab slides the page area sideways (`gfx::Carousel`, 240 ms ease-out): the page
+that leaves and the one that arrives are painted once into a visual each, under a viewport
+clipped to the area below the tabs, and the compositor moves them. The frame (background,
+tabs, border) stays still and is repainted without the page while the slide runs. The
+direction follows the tab order, so going to a later tab brings the page in from the right.
+The window height still changes at once, as before. With animations off the page swaps
+immediately.

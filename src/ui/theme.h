@@ -41,6 +41,8 @@ inline constexpr float PanelScaleFrom = 0.96f;
 inline constexpr int IslandOpenMs = 260;
 inline constexpr int IslandCloseMs = 200;
 inline constexpr float IslandScaleFrom = 0.6f;
+// The island swaps one page for another by sliding them sideways.
+inline constexpr int PageSlideMs = 240;
 
 // A banner that arrives on its own is allowed to be noticed: it slides in.
 inline constexpr int ToastOpenMs = 320;

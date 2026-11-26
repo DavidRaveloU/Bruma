@@ -6,6 +6,7 @@
 
 #include <vector>
 
+#include "gfx/carousel.h"
 #include "gfx/surface.h"
 #include "shell/island_page.h"
 #include "shell/panel.h"
@@ -55,11 +56,16 @@ private:
     void SwitchTo(int index);
     // Lays the frame out for the current page, and resizes the window if it is up.
     void Relayout();
+    // Slides the page area from one page to the other on the compositor; false when it
+    // cannot (hidden, animations off), and the caller repaints at once.
+    bool SlidePages(int from, int to);
+    void EndSlide();
     void BeginMotion(Phase phase);
     void EndMotion();
 
     gfx::Device* device_ = nullptr;
     gfx::Surface surface_;
+    gfx::Carousel carousel_;
     HWND hwnd_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;

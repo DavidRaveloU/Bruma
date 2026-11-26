@@ -4,8 +4,12 @@
 
 namespace bruma::gfx {
 
-void Surface::LogFailure(const wchar_t* stage, HRESULT hr) {
+void LogDrawFailure(const wchar_t* stage, HRESULT hr) {
     core::Log(L"gfx: %s failed 0x%08lX", stage, static_cast<unsigned long>(hr));
+}
+
+void Surface::LogFailure(const wchar_t* stage, HRESULT hr) {
+    LogDrawFailure(stage, hr);
 }
 
 bool Surface::Attach(Device& device, HWND hwnd, int widthPx, int heightPx, float dpi) {
