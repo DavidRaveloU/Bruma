@@ -45,4 +45,6 @@ that has the focus, one dot per virtual desktop.
   window that had the focus. Actions are `WM_SYSCOMMAND` messages, the same the
   title-bar buttons send, so Close lets the app ask to save; a window of an elevated
   app ignores them. No "quit app" that ends the process: it can lose work.
-- The avatar has no action yet.
+- The avatar opens a profile panel: banner, large picture, name, sign-in name (or
+  email), kind of account and computer name, and a button that opens Settings >
+  Your info. Lock and sign out are not repeated: the power panel already has them.

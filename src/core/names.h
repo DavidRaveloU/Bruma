@@ -16,4 +16,9 @@ std::wstring PickAppName(const std::wstring& productName, const std::wstring& fi
 // letter. "?" when there is nothing to take a letter from.
 std::wstring Initials(const std::wstring& name);
 
+// What kind of account the user signs in with, from the principal name Windows
+// reports (an email-like "user@domain" for Microsoft and work accounts, nothing for
+// a local one).
+std::wstring AccountLabel(const std::wstring& principal);
+
 } // namespace bruma::core

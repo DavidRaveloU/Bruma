@@ -216,10 +216,12 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
     const int tray = TraySlotAt(layout, xDip, yDip);
     const bool power = InsideRect(PowerHitRect(layout), xDip, yDip);
     const int desktop = DesktopAt(xDip, yDip);
+    const bool avatar = OnAvatar(xDip, yDip);
     if (next == hoverIndex_ && tray == hoverTray_ && power == hoverPower_ &&
-        desktop == hoverDesktop_) {
+        desktop == hoverDesktop_ && avatar == hoverAvatar_) {
         return false;
     }
+    hoverAvatar_ = avatar;
     hoverIndex_ = next;
     hoverTray_ = tray;
     hoverPower_ = power;
@@ -228,7 +230,10 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
 }
 
 bool Bar::OnMouseLeave() {
-    if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_ && hoverDesktop_ < 0) return false;
+    if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_ && hoverDesktop_ < 0 && !hoverAvatar_) {
+        return false;
+    }
+    hoverAvatar_ = false;
     hoverDesktop_ = -1;
     hoverIndex_ = -1;
     hoverTray_ = -1;
@@ -263,6 +268,10 @@ int Bar::DesktopAt(float xDip, float yDip) const {
     return -1;
 }
 
+bool Bar::OnAvatar(float xDip, float yDip) const {
+    return InsideRect(Layout().avatar, xDip, yDip);
+}
+
 int Bar::TrayIconAt(float xDip, float yDip) const {
     const ui::BarLayout layout = Layout();
     const int slot = TraySlotAt(layout, xDip, yDip);
@@ -275,6 +284,7 @@ Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
     const ui::BarLayout layout = Layout();
     if (InsideRect(layout.clock, xDip, yDip)) return Slot::Clock;
     if (InsideRect(layout.appName, xDip, yDip)) return Slot::App;
+    if (InsideRect(layout.avatar, xDip, yDip)) return Slot::Avatar;
     if (index >= 0) {
         const int item = ItemAt(index, layout.systemIcons.count);
         for (const SlotIcon& icon : kSlotIcons) {
@@ -305,6 +315,7 @@ D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     if (slot == Slot::Power) return PowerHitRect(layout);
     if (slot == Slot::Clock) return layout.clock;
     if (slot == Slot::App) return layout.appName;
+    if (slot == Slot::Avatar) return layout.avatar;
     if (slot == Slot::Tray) {
         if (!layout.trayOverflow) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
         return layout.trayIcons.HitAt(layout.trayShown, kHitSize);
@@ -370,20 +381,12 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
             const D2D1_ELLIPSE disc = D2D1::Ellipse(
                 D2D1::Point2F((box.left + box.right) * 0.5f, (box.top + box.bottom) * 0.5f),
                 size * 0.5f, size * 0.5f);
-            ID2D1Bitmap* picture = AvatarBitmap(context);
-            ComPtr<ID2D1BitmapBrush1> pictureBrush;
-            if (picture) {
-                context->CreateBitmapBrush(
-                    picture,
-                    D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
-                                                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC),
-                    pictureBrush.GetAddressOf());
+            if (hoverAvatar_) {
+                context->FillEllipse(D2D1::Ellipse(disc.point, size * 0.5f + 3.0f, size * 0.5f + 3.0f),
+                                     hover.Get());
             }
-            if (pictureBrush) {
-                const float scale = size / static_cast<float>(avatarPx_);
-                pictureBrush->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
-                                           D2D1::Matrix3x2F::Translation(box.left, box.top));
-                context->FillEllipse(disc, pictureBrush.Get());
+            if (ID2D1Bitmap* picture = AvatarBitmap(context)) {
+                ui::FillEllipseWithBitmap(context, picture, disc);
             } else {
                 context->FillEllipse(disc, accentSoft.Get());
                 context->DrawText(initials_.c_str(), static_cast<UINT32>(initials_.size()),

@@ -37,6 +37,13 @@ std::wstring ReadName() {
     return L"";
 }
 
+std::wstring ReadPrincipal() {
+    wchar_t name[256] = {};
+    ULONG size = static_cast<ULONG>(std::size(name));
+    // Fails for a local account: there is no principal name to report.
+    return GetUserNameExW(NameUserPrincipal, name, &size) ? name : L"";
+}
+
 } // namespace
 
 struct UserAccount::Impl {
@@ -96,6 +103,13 @@ UserAccount::~UserAccount() {
 
 void UserAccount::Start(int px) {
     name_ = ReadName();
+    wchar_t login[UNLEN + 1] = {};
+    DWORD loginSize = static_cast<DWORD>(std::size(login));
+    login_ = GetUserNameW(login, &loginSize) ? login : L"";
+    principal_ = ReadPrincipal();
+    wchar_t device[MAX_COMPUTERNAME_LENGTH + 1] = {};
+    DWORD deviceSize = static_cast<DWORD>(std::size(device));
+    device_ = GetComputerNameW(device, &deviceSize) ? device : L"";
     if (impl_->worker.joinable()) return;
     impl_->worker = std::thread([this, px] { impl_->Read(px); });
 }
@@ -106,6 +120,8 @@ bool UserAccount::TakePicture(std::vector<uint8_t>& bgra, int& px) {
     bgra = std::move(impl_->pixels);
     px = impl_->px;
     impl_->ready = false;
+    held_ = bgra;
+    heldPx_ = px;
     return true;
 }
 

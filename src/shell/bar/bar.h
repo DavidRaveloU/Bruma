@@ -54,6 +54,8 @@ public:
     int ActiveDesktop() const { return activeDesktop_; }
     // Which desktop dot lies under the point, or -1.
     int DesktopAt(float xDip, float yDip) const;
+    // Whether the point is on the account avatar.
+    bool OnAvatar(float xDip, float yDip) const;
 
     // Whether the notification history holds anything; shown as a dot on the
     // Control Center icon. Returns true when that changed.
@@ -107,6 +109,7 @@ private:
     int hoverIndex_ = -1;
     int hoverTray_ = -1;
     int hoverDesktop_ = -1;
+    bool hoverAvatar_ = false;
     bool hoverPower_ = false;
 
     std::vector<HICON> trayIcons_;

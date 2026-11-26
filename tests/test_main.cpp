@@ -35,6 +35,7 @@ void RunCalendarTests();
 void RunNamesTests();
 void RunDesktopsTests();
 void RunWindowMenuTests();
+void RunAccountPanelLayoutTests();
 void RunCalendarLayoutTests();
 void RunBatteryIconTests();
 void RunBatteryPanelLayoutTests();
@@ -65,6 +66,7 @@ int main() {
     RunNamesTests();
     RunDesktopsTests();
     RunWindowMenuTests();
+    RunAccountPanelLayoutTests();
     RunCalendarLayoutTests();
     RunBatteryIconTests();
     RunBatteryPanelLayoutTests();

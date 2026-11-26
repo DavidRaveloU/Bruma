@@ -72,6 +72,7 @@ add_library(bruma_ui STATIC
     src/ui/notification_list_layout.cpp
     src/ui/volume_panel_layout.cpp
     src/ui/power_panel_layout.cpp
+    src/ui/account_panel_layout.cpp
     src/ui/battery_icon.cpp
     src/ui/battery_panel_layout.cpp
     src/ui/calendar_layout.cpp
@@ -89,6 +90,7 @@ add_library(bruma_shell STATIC
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
     src/shell/app_menu_panel.cpp
+    src/shell/account_panel.cpp
     src/shell/tray_images.cpp
     src/shell/tray_panel.cpp
     src/shell/volume_popover.cpp
@@ -130,6 +132,7 @@ add_executable(bruma_tests
     tests/names_tests.cpp
     tests/desktops_tests.cpp
     tests/window_menu_tests.cpp
+    tests/account_panel_layout_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

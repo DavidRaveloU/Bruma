@@ -32,4 +32,7 @@ void RunNamesTests() {
     CHECK(Initials(L"") == L"?");
     CHECK(Initials(L"  ... ") == L"?");
     CHECK(Initials(L"ángel pérez") == L"ÁP"); // accents survive
+
+    CHECK(bruma::core::AccountLabel(L"ada@example.com") == L"Online account");
+    CHECK(bruma::core::AccountLabel(L"") == L"Local account");
 }

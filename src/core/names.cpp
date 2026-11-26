@@ -68,4 +68,8 @@ std::wstring Initials(const std::wstring& name) {
     return out;
 }
 
+std::wstring AccountLabel(const std::wstring& principal) {
+    return principal.find(L'@') != std::wstring::npos ? L"Online account" : L"Local account";
+}
+
 } // namespace bruma::core

@@ -15,6 +15,10 @@ void StrokePill(ID2D1DeviceContext* context, ID2D1Brush* brush, const D2D1_ROUND
 void DrawGlyph(ID2D1DeviceContext* context, const wchar_t* text, IDWriteTextFormat* format,
                ID2D1Brush* brush, const D2D1_RECT_F& rect);
 
+// Fills `disc` with `bitmap`, scaled to the disc's bounding square. For round avatars.
+void FillEllipseWithBitmap(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap,
+                           const D2D1_ELLIPSE& disc);
+
 void DrawDot(ID2D1DeviceContext* context, ID2D1Brush* brush, D2D1_POINT_2F center, float radius);
 
 // Draws a diagonal slash from the bottom-left to the top-right of `rect`, inset by

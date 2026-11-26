@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <shellapi.h>
+
 #include <shobjidl_core.h>
 #include <wrl/client.h>
 
@@ -10,6 +12,13 @@
 #include "core/log.h"
 
 namespace bruma::platform {
+
+void OpenSettingsPage(const wchar_t* uri) {
+    const auto result = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(nullptr, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL));
+    // ShellExecute reports success with a value above 32.
+    if (result <= 32) core::Log(L"settings: could not open %ls (%d)", uri, static_cast<int>(result));
+}
 
 void ActivateApp(std::wstring aumid) {
     if (aumid.empty()) return;

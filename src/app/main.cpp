@@ -21,6 +21,7 @@
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
 #include "shell/battery_panel.h"
+#include "shell/account_panel.h"
 #include "shell/app_menu_panel.h"
 #include "shell/calendar_panel.h"
 #include "shell/bluetooth_panel.h"
@@ -65,6 +66,7 @@ bruma::platform::UserAccount gAccount;
 bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::shell::AppMenuPanel gAppMenuPanel;
+bruma::shell::AccountPanel gAccountPanel;
 bruma::platform::Tray gTray;
 bruma::core::TrayChoices gTrayChoices;
 
@@ -411,7 +413,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     gBattery.Poll();
     gBar.SetBattery(&gBattery);
-    gAccount.Start(48);
+    gAccount.Start(128);
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
@@ -506,6 +508,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         core::Log(L"app: app menu create failed");
     }
     gPanels.Register(Slot::App, gAppMenuPanel);
+
+    if (!gAccountPanel.Create(gDevice, instance, gAccount)) {
+        core::Log(L"app: account panel create failed");
+    }
+    gPanels.Register(Slot::Avatar, gAccountPanel);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
