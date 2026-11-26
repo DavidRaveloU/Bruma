@@ -83,4 +83,60 @@ float MediaProgress(const MediaTimeline& timeline) {
     return progress < 0.0f ? 0.0f : (progress > 1.0f ? 1.0f : progress);
 }
 
+void MediaClock::Reset() {
+    *this = MediaClock{};
+}
+
+long long MediaClock::Position(long long nowMs) const {
+    long long position = anchorMs_;
+    if (playing_ && nowMs > anchorAt_) position += nowMs - anchorAt_;
+    if (durationMs_ > 0 && position > durationMs_) position = durationMs_;
+    return position < 0 ? 0 : position;
+}
+
+void MediaClock::SeekTo(long long positionMs, long long nowMs) {
+    anchorMs_ = positionMs;
+    anchorAt_ = nowMs;
+    pending_ = false;
+}
+
+void MediaClock::Update(long long reportedMs, long long ageMs, long long durationMs, bool playing,
+                        const std::wstring& trackKey, long long nowMs) {
+    // The report is of the past: the track has moved on since.
+    long long estimate = reportedMs;
+    if (playing && ageMs > 0 && ageMs < kMaxAgeMs) estimate += ageMs;
+
+    const bool continuing =
+        known_ && playing && playing_ && trackKey == key_ && durationMs == durationMs_;
+    if (continuing) {
+        const long long diff = estimate - Position(nowMs);
+        if (diff >= -kJitterMs && diff <= kJitterMs) {
+            // Agrees with the clock within the noise: keep running smoothly.
+            pending_ = false;
+            return;
+        }
+        if (diff < 0) {
+            // Backwards: believed only when the next report agrees with it, since the
+            // jitter looks the same.
+            const long long expected = pendingMs_ + (nowMs - pendingAt_);
+            const long long gap = estimate - expected;
+            const bool confirmed = pending_ && gap >= -kConfirmMs && gap <= kConfirmMs;
+            if (!confirmed) {
+                pending_ = true;
+                pendingMs_ = estimate;
+                pendingAt_ = nowMs;
+                return;
+            }
+        }
+    }
+
+    pending_ = false;
+    anchorMs_ = estimate;
+    anchorAt_ = nowMs;
+    durationMs_ = durationMs;
+    playing_ = playing;
+    key_ = trackKey;
+    known_ = true;
+}
+
 } // namespace bruma::core

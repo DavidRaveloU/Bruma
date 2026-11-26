@@ -63,9 +63,7 @@ struct Media::Impl {
     core::MediaState state;
     std::vector<core::MediaSource> sources;
     std::wstring pinned; // the app the user picked, empty for none
-    core::MediaTimeline timeline;
-    bool timelineRunning = false;
-    std::chrono::steady_clock::time_point timelineAt;
+    core::MediaClock clock; // where the track is, between the reports of the app
     wmc::GlobalSystemMediaTransportControlsSession session{nullptr};
     std::vector<std::uint8_t> art;
     bool artReady = false;
@@ -103,7 +101,10 @@ struct Media::Impl {
 
     void Poll(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager) {
         core::MediaState next;
-        core::MediaTimeline timelineNext;
+        long long reportedMs = 0;
+        long long ageMs = 0;
+        long long durationMs = 0;
+        std::wstring clockKey;
         std::vector<std::uint8_t> cover;
         std::vector<core::MediaSource> list;
         bool coverRead = false;
@@ -175,17 +176,23 @@ struct Media::Impl {
                 next.playing = list[static_cast<size_t>(chosen)].playing;
                 const auto properties = current.TryGetMediaPropertiesAsync().get();
                 const auto line = current.GetTimelineProperties();
-                timelineNext.durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                              line.EndTime() - line.StartTime())
-                                              .count();
-                timelineNext.positionMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                              line.Position() - line.StartTime())
-                                              .count();
+                durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 line.EndTime() - line.StartTime())
+                                 .count();
+                reportedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 line.Position() - line.StartTime())
+                                 .count();
+                // Position() is where the track was when the app last updated it, not
+                // now: how long ago that was is what the clock adds back.
+                ageMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            winrt::clock::now() - line.LastUpdatedTime())
+                            .count();
                 next.title = properties.Title().c_str();
                 next.artist = properties.Artist().c_str();
                 // The cover is decoded only when the track changes.
                 const std::wstring key = list[static_cast<size_t>(chosen)].id + L"\n" + next.title +
                                          L"\n" + next.artist;
+                clockKey = key;
                 if (key != trackKey) {
                     cover = ReadArt(properties);
                     coverRead = true;
@@ -205,9 +212,14 @@ struct Media::Impl {
         std::lock_guard<std::mutex> guard(mutex);
         state = next;
         sources = list;
-        timeline = timelineNext;
-        timelineRunning = next.playing;
-        timelineAt = std::chrono::steady_clock::now();
+        const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now().time_since_epoch())
+                                    .count();
+        if (next.active) {
+            clock.Update(reportedMs, ageMs, durationMs, next.playing, clockKey, nowMs);
+        } else {
+            clock.Reset();
+        }
         session = current;
         // A new cover, or no session any more and a stale cover to drop.
         if (coverRead || (!next.active && !art.empty())) {
@@ -272,13 +284,12 @@ void Media::Select(int index) {
 
 core::MediaTimeline Media::Timeline() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    core::MediaTimeline line = impl_->timeline;
-    if (impl_->timelineRunning) {
-        line.positionMs += std::chrono::duration_cast<std::chrono::milliseconds>(
-                               std::chrono::steady_clock::now() - impl_->timelineAt)
-                               .count();
-    }
-    if (line.durationMs > 0 && line.positionMs > line.durationMs) line.positionMs = line.durationMs;
+    const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+    core::MediaTimeline line;
+    line.durationMs = impl_->clock.Duration();
+    line.positionMs = impl_->clock.Position(nowMs);
     return line;
 }
 
@@ -302,10 +313,12 @@ void Media::PlayPause() {
 void Media::Seek(long long positionMs) {
     {
         std::lock_guard<std::mutex> lock(impl_->mutex);
-        if (impl_->timeline.durationMs <= 0) return;
-        positionMs = std::clamp<long long>(positionMs, 0, impl_->timeline.durationMs);
-        impl_->timeline.positionMs = positionMs;
-        impl_->timelineAt = std::chrono::steady_clock::now();
+        const long long duration = impl_->clock.Duration();
+        if (duration <= 0) return;
+        positionMs = std::clamp<long long>(positionMs, 0, duration);
+        impl_->clock.SeekTo(positionMs, std::chrono::duration_cast<std::chrono::milliseconds>(
+                                            std::chrono::steady_clock::now().time_since_epoch())
+                                            .count());
     }
     // The request is in 100 ns ticks, like the timeline's own times.
     impl_->Control([positionMs](auto& session) {

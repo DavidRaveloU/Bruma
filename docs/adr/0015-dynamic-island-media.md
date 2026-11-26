@@ -144,3 +144,15 @@ repainting per frame, bounded to the length of each transition. The curves and t
 
 The cover is told apart by a version counter (`Media::ArtVersion`), not by the buffer's
 address: a same-sized cover reuses the buffer, which left the old picture on screen.
+
+## The position is a clock, not a reading
+
+A media session reports `Position()` as of the moment the app last updated it, not as of
+now, and Spotify's desktop app refreshes that moment without moving the position. Showing
+each reading made the time hold still, step back a second and forward again, then jump.
+`core::MediaClock` replaces it (borrowing the approach of the Windhawk island): the
+position runs from an anchor on the steady clock, a report is trusted only when it differs
+from that by more than 1.5 s, and a backward jump waits for a second report that agrees
+with it (within 300 ms, tighter than the 500 ms poll, so a merely stuck position never
+passes for a seek). A new track, a pause or a change of length re-anchors at once, and a
+seek by the user moves the clock immediately. Pure, with tests.

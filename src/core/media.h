@@ -64,4 +64,45 @@ std::wstring FormatClock(long long ms);
 // How far along the track is, 0 to 1; 0 when the length is unknown.
 float MediaProgress(const MediaTimeline& timeline);
 
+// Where the track is, kept as a clock that runs on its own between the reports of the
+// app. A session reports its position as of the moment it last updated it, not as of
+// now, and some apps (Spotify's desktop one) refresh that moment without moving the
+// position, so a naive reading steps backwards and forwards. The clock extrapolates from
+// an anchor, trusts a report only when it disagrees with the extrapolation by more than
+// the tolerance, and holds a backward jump until a second report confirms it is a real
+// seek. Time is the caller's clock, in milliseconds.
+class MediaClock {
+public:
+    // How far a report may differ from the extrapolation before it counts as a seek.
+    static constexpr long long kJitterMs = 1500;
+    // How closely a second report must agree with a pending backward jump to confirm it.
+    // Tighter than the polling interval, so a position that is simply stuck (it is
+    // 500 ms behind where a real seek would be after one poll) never confirms.
+    static constexpr long long kConfirmMs = 300;
+    // A report older than this says nothing about where the track is now.
+    static constexpr long long kMaxAgeMs = 10000;
+
+    // A report: where the app says the track was `ageMs` ago. `trackKey` tells tracks
+    // apart; a change of track, of length or of playing state re-anchors at once.
+    void Update(long long reportedMs, long long ageMs, long long durationMs, bool playing,
+                const std::wstring& trackKey, long long nowMs);
+    // Jumps to a position the user chose.
+    void SeekTo(long long positionMs, long long nowMs);
+    void Reset();
+
+    long long Position(long long nowMs) const;
+    long long Duration() const { return durationMs_; }
+
+private:
+    long long anchorMs_ = 0;
+    long long anchorAt_ = 0;
+    long long durationMs_ = 0;
+    bool playing_ = false;
+    bool known_ = false;
+    std::wstring key_;
+    bool pending_ = false; // a backward jump waits for a second report
+    long long pendingMs_ = 0;
+    long long pendingAt_ = 0;
+};
+
 } // namespace bruma::core
