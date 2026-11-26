@@ -26,6 +26,8 @@
 #include "shell/battery_panel.h"
 #include "shell/account_panel.h"
 #include "shell/clipboard_page.h"
+#include "shell/timer_page.h"
+#include "platform/timers.h"
 #include "shell/island_panel.h"
 #include "shell/media_page.h"
 #include "shell/app_menu_panel.h"
@@ -79,6 +81,14 @@ bruma::shell::AccountPanel gAccountPanel;
 bruma::shell::IslandPanel gIslandPanel;
 bruma::shell::MediaPage gMediaPage;
 bruma::shell::ClipboardPage gClipboardPage;
+bruma::platform::TimerService gTimers;
+bruma::shell::TimerPage gTimerPage;
+// The collapsed island goes to the widget that saw activity last: when music began
+// playing, or when a timer was last started, paused or changed.
+long long gMediaStamp = 0;
+long long gTimerStamp = 0;
+bool gMediaWasPlaying = false;
+unsigned gTimerRevision = ~0u;
 bruma::platform::Tray gTray;
 bruma::core::TrayChoices gTrayChoices;
 
@@ -196,6 +206,58 @@ void UpdateForFullscreen(HWND hwnd) {
     Paint(hwnd);
 }
 
+// Runs the timers (fire, save, ring) and tells the bar what to show of the foremost one.
+// A timer that starts ringing brings the island to the front on its page. Returns true
+// when the bar changed.
+bool SyncTimers() {
+    namespace core = bruma::core;
+    const long long now = bruma::platform::TimerService::NowMs();
+    const bool rang = gTimers.Poll();
+
+    const bool playing = gMedia.State().playing;
+    if (playing && !gMediaWasPlaying) gMediaStamp = now;
+    gMediaWasPlaying = playing;
+    if (gTimers.Set().Revision() != gTimerRevision) {
+        gTimerRevision = gTimers.Set().Revision();
+        gTimerStamp = now;
+    }
+
+    bruma::shell::Bar::TimerGlance glance;
+    if (const core::Timer* timer = gTimers.Set().Foremost(now)) {
+        glance.active = true;
+        glance.ringing = timer->ringing;
+        glance.paused = timer->paused;
+        glance.flash = timer->ringing && ((now / 500) & 1) == 0;
+        glance.fraction = gTimers.Set().Fraction(*timer, now);
+        glance.time = core::FormatRemaining(gTimers.Set().Remaining(*timer, now));
+        glance.label = timer->label;
+        glance.preferred = gTimerStamp >= gMediaStamp;
+    }
+    const bool changed = gBar.SetTimer(glance);
+
+    if (rang && gBarWindow) {
+        UINT dpi = GetDpiForWindow(gBarWindow);
+        if (dpi == 0) dpi = 96;
+        RECT barRect{};
+        GetWindowRect(gBarWindow, &barRect);
+        gPanels.Show(Slot::Island, static_cast<float>(dpi), IconRectPx(gBarWindow, dpi, Slot::Island),
+                     barRect);
+    }
+    return changed;
+}
+
+// The button of the collapsed island while it shows a timer: a ringing one is
+// stopped, a paused one resumes, a running one pauses.
+void ToggleForemostTimer() {
+    const long long now = bruma::platform::TimerService::NowMs();
+    const bruma::core::Timer* timer = gTimers.Set().Foremost(now);
+    if (!timer) return;
+    const auto id = timer->id;
+    if (timer->ringing) gTimers.Set().Remove(id);
+    else if (timer->paused) gTimers.Set().Resume(id, now);
+    else gTimers.Set().Pause(id, now);
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     using namespace bruma;
 
@@ -238,6 +300,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             }
         }
         if (gBar.SetMedia(gMedia.State())) dirty = true;
+        if (SyncTimers()) dirty = true;
         {
             std::vector<uint8_t> art;
             int artPx = 0;
@@ -310,7 +373,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         if (gBar.OnPlayPause(point.x, point.y)) {
-            gMedia.PlayPause();
+            if (gBar.ShowsTimer()) ToggleForemostTimer();
+            else gMedia.PlayPause();
             return 0;
         }
         const int desktop = gBar.DesktopAt(point.x, point.y);
@@ -440,6 +504,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gBar.SetBattery(&gBattery);
     gAccount.Start(128);
     gMedia.Start();
+    gTimers.Start();
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
@@ -542,10 +607,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
 
     if (!gIslandPanel.Create(gDevice, instance) ||
         !gMediaPage.Create(gIslandPanel.Factory(), gMedia) ||
+        !gTimerPage.Create(gIslandPanel.Factory(), gTimers) ||
         !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory)) {
         core::Log(L"app: island panel create failed");
     }
     gIslandPanel.AddPage(gMediaPage);
+    gIslandPanel.AddPage(gTimerPage);
     gIslandPanel.AddPage(gClipboardPage);
     gPanels.Register(Slot::Island, gIslandPanel);
 

@@ -62,6 +62,26 @@ public:
     // (premultiplied BGRA, `px` x `px`; empty clears it). SetMedia returns true when
     // the bar changed.
     bool SetMedia(const core::MediaState& state);
+    // The foremost timer, for the same collapsed island. It takes the island's place
+    // when it rings, or when its widget saw activity more recently than the music
+    // (`preferred`), or when nothing plays. Returns true when the bar changed.
+    struct TimerGlance {
+        bool active = false;
+        bool preferred = false;
+        bool ringing = false;
+        bool paused = false;
+        bool flash = false; // the ringing flash, on for this half second
+        float fraction = 0.0f;
+        std::wstring time;  // "4:32"
+        std::wstring label;
+        bool operator==(const TimerGlance&) const = default;
+    };
+    bool SetTimer(const TimerGlance& glance);
+    // Whether the collapsed island shows the timer rather than the music; then its
+    // button pauses / resumes (or stops) the timer.
+    bool ShowsTimer() const {
+        return timer_.active && (timer_.ringing || timer_.preferred || !media_.active);
+    }
     void SetMediaArt(std::vector<std::uint8_t> bgra, int px);
     // Whether the point is on the island's play/pause button.
     bool OnPlayPause(float xDip, float yDip) const;
@@ -111,6 +131,7 @@ private:
     int avatarPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> avatarBitmap_;
     core::MediaState media_;
+    TimerGlance timer_;
     std::vector<std::uint8_t> artPixels_;
     int artPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> artBitmap_;

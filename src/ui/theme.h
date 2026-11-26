@@ -76,6 +76,8 @@ inline constexpr wchar_t BellOff[] = L"\uEA8F";
 inline constexpr wchar_t More[] = L"\uE712";
 inline constexpr wchar_t View[] = L"\uE7B3";
 inline constexpr wchar_t Hide[] = L"\uED1A";
+inline constexpr wchar_t Check[] = L"\uE73E";
+inline constexpr wchar_t Timer[] = L"\uE916";
 } // namespace glyph
 
 } // namespace bruma::ui::theme

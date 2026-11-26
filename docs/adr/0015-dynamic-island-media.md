@@ -53,7 +53,23 @@ the left pill by ADR 0014, will live inside the expanded island later.
   lists the in-memory history; a click copies an item back and closes the island, the
   cross forgets one, "Clear" forgets all. Switching tabs resizes the panel at once
   (no animated height yet). The collapsed island showing the widget with the most
-  recent activity waits for a second live widget (the timer).
+  recent activity is decided in `app/main.cpp` (`SyncTimers`): a ringing timer always
+  has the collapsed island; otherwise the widget whose activity is latest (music
+  starting to play, or a timer started or changed) does, and the other one shows as a
+  dim dot. The collapsed timer shows the ring, the time and label, and a button that
+  pauses, resumes or (ringing) stops it.
+- **Timers.** `core::TimerSet` is pure: up to eight countdowns, each with an optional
+  label, running, paused or ringing, with +/- one minute and snooze. Times are
+  wall-clock milliseconds, so timers keep counting through sleep, and
+  `platform::TimerService` saves them to `%LOCALAPPDATA%\Bruma	imers.txt` (a
+  temporary file renamed over the real one). A timer whose time passed while Bruma was
+  closed comes back ringing. A ringing timer beeps every two seconds (`MessageBeep`,
+  the user's own Exclamation sound) until dismissed or snoozed, and the island opens by
+  itself on the timer page, which no other notice replaces. New timers are made on the
+  page: time typed like a keypad (`core::DurationFromDigits`), chips for 1/3/5/10/15/30
+  minutes, an optional label (Tab switches field, Enter starts). A clock change while a
+  timer runs moves its end with it: wall-clock time is the shortcut to survive
+  restarts; a monotonic base would be needed to resist manual clock changes.
 
 ## Consequences
 

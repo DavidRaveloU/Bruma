@@ -115,12 +115,21 @@ void IslandPanel::SwitchTo(int index) {
 bool IslandPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     if (!hwnd_ || !device_ || pages_.empty()) return false;
 
-    // Open on the first widget that has something to show.
+    // Open on the widget that needs the user (a timer ringing), else on the first
+    // that has something to show.
     current_ = 0;
     for (size_t i = 0; i < pages_.size(); ++i) {
-        if (pages_[i]->Present()) {
+        if (pages_[i]->Urgent()) {
             current_ = static_cast<int>(i);
             break;
+        }
+    }
+    if (!pages_[static_cast<size_t>(current_)]->Urgent()) {
+        for (size_t i = 0; i < pages_.size(); ++i) {
+            if (pages_[i]->Present()) {
+                current_ = static_cast<int>(i);
+                break;
+            }
         }
     }
     pages_[static_cast<size_t>(current_)]->Opened();
@@ -314,6 +323,21 @@ LRESULT IslandPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         break;
+    case WM_CHAR: {
+        if (pages_.empty()) return 0;
+        const wchar_t ch = static_cast<wchar_t>(wParam);
+        // Escape closes (WM_KEYDOWN); the other control characters mean nothing.
+        if (ch < 32 && ch != 8 && ch != 9 && ch != 13) return 0;
+        switch (pages_[static_cast<size_t>(current_)]->Typed(ch)) {
+        case PageReaction::Close: Hide(); break;
+        case PageReaction::Repaint:
+            Relayout();
+            Paint();
+            break;
+        case PageReaction::None: break;
+        }
+        return 0;
+    }
     case WM_LBUTTONDOWN: {
         if (pages_.empty()) return 0;
         const Hit hit = HitTest(xDip, yDip);

@@ -11,7 +11,7 @@ namespace bruma::shell {
 // the panel around them agree.
 struct IslandPalette {
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> background, border, track, accent, accentSoft, dim,
-        text, hoverBg, shine;
+        text, hoverBg, shine, danger;
 
     void Create(ID2D1DeviceContext* context) {
         namespace th = ui::theme;
@@ -25,6 +25,7 @@ struct IslandPalette {
         context->CreateSolidColorBrush(th::HoverBg, hoverBg.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f),
                                        shine.ReleaseAndGetAddressOf());
+        context->CreateSolidColorBrush(th::Danger, danger.ReleaseAndGetAddressOf());
     }
 };
 
@@ -45,6 +46,9 @@ public:
     virtual bool Present() const = 0;
     // Whether something is going on in it (music playing): marked on its tab.
     virtual bool Live() const = 0;
+    // Whether it needs the user now (a timer is ringing): the island opens on it
+    // ahead of the other pages.
+    virtual bool Urgent() const { return false; }
 
     virtual float HeightDip() const = 0;
     // Whether what it shows differs from the last Paint.
@@ -57,6 +61,9 @@ public:
     // The control at a point, or -1. Control ids are the page's own.
     virtual int HitAt(float x, float y) const = 0;
     virtual PageReaction Click(int control) = 0;
+    // A typed character (WM_CHAR): printable ones, plus backspace (8), tab (9) and
+    // enter (13).
+    virtual PageReaction Typed(wchar_t) { return PageReaction::None; }
 };
 
 // A text format that never wraps and ends in an ellipsis, as every page needs.

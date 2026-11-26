@@ -17,6 +17,7 @@ add_library(bruma_core STATIC
     src/core/calendar.cpp
     src/core/clipboard_history.cpp
     src/core/timers.cpp
+    src/platform/timers.cpp
     src/core/media.cpp
     src/core/names.cpp
     src/core/desktops.cpp
@@ -81,6 +82,7 @@ add_library(bruma_ui STATIC
     src/ui/media_panel_layout.cpp
     src/ui/island_layout.cpp
     src/ui/clipboard_layout.cpp
+    src/ui/timer_layout.cpp
     src/ui/banner_sky.cpp
     src/ui/battery_icon.cpp
     src/ui/battery_panel_layout.cpp
@@ -103,6 +105,7 @@ add_library(bruma_shell STATIC
     src/shell/island_panel.cpp
     src/shell/media_page.cpp
     src/shell/clipboard_page.cpp
+    src/shell/timer_page.cpp
     src/shell/tray_images.cpp
     src/shell/tray_panel.cpp
     src/shell/volume_popover.cpp
@@ -151,6 +154,7 @@ add_executable(bruma_tests
     tests/banner_sky_tests.cpp
     tests/clipboard_history_tests.cpp
     tests/timers_tests.cpp
+    tests/timer_layout_tests.cpp
     tests/media_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp

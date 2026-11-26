@@ -186,6 +186,18 @@ bool Bar::SetMedia(const core::MediaState& state) {
     return true;
 }
 
+bool Bar::SetTimer(const TimerGlance& glance) {
+    if (glance == timer_) return false;
+    const bool shownBefore = ShowsTimer();
+    timer_ = glance;
+    // The island may have changed hands under the pointer.
+    if (shownBefore != ShowsTimer()) {
+        hoverPlay_ = false;
+        hoverIdle_ = false;
+    }
+    return true;
+}
+
 void Bar::SetMediaArt(std::vector<std::uint8_t> bgra, int px) {
     artPixels_ = std::move(bgra);
     artPx_ = px;
@@ -256,7 +268,7 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
     const int desktop = DesktopAt(xDip, yDip);
     const bool avatar = OnAvatar(xDip, yDip);
     const bool play = OnPlayPause(xDip, yDip);
-    const bool idle = !media_.active && InsideRect(IslandRect(layout), xDip, yDip);
+    const bool idle = !media_.active && !ShowsTimer() && InsideRect(IslandRect(layout), xDip, yDip);
     if (play != hoverPlay_ || idle != hoverIdle_) {
         hoverPlay_ = play;
         hoverIdle_ = idle;
@@ -325,7 +337,7 @@ int Bar::DesktopAt(float xDip, float yDip) const {
 // long as something plays. Empty otherwise, so it hits nothing.
 D2D1_RECT_F Bar::IslandRect(const ui::BarLayout& layout) const {
     if (!layout.content.media) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
-    if (!media_.active) {
+    if (!media_.active && !ShowsTimer()) {
         return D2D1::RectF(layout.idleIsland.left, layout.pillTop, layout.idleIsland.right,
                            layout.pillBottom);
     }
@@ -335,7 +347,8 @@ D2D1_RECT_F Bar::IslandRect(const ui::BarLayout& layout) const {
 
 bool Bar::OnPlayPause(float xDip, float yDip) const {
     const ui::BarLayout layout = Layout();
-    return layout.content.media && media_.active && InsideRect(layout.playPause, xDip, yDip);
+    return layout.content.media && (media_.active || ShowsTimer()) &&
+           InsideRect(layout.playPause, xDip, yDip);
 }
 
 bool Bar::OnAvatar(float xDip, float yDip) const {
@@ -572,7 +585,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                       text.Get(), layout.clock);
 
         // Center, nothing playing: a small button that opens the island.
-        if (layout.content.media && !media_.active) {
+        if (layout.content.media && !media_.active && !ShowsTimer()) {
             const D2D1_RECT_F button = layout.idleIsland;
             if (hoverIdle_) {
                 ui::DrawDot(context, hover.Get(),
@@ -583,8 +596,42 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                           hoverIdle_ ? text.Get() : dim.Get(), button);
         }
 
+        // Center: the foremost timer, when it has the island.
+        if (layout.content.media && ShowsTimer()) {
+            const D2D1_RECT_F ringBox = layout.albumArt;
+            const D2D1_POINT_2F centre = D2D1::Point2F((ringBox.left + ringBox.right) * 0.5f, layout.midY);
+            const float radius = (ringBox.right - ringBox.left) * 0.5f - 1.5f;
+            ID2D1Brush* tone = timer_.ringing ? danger.Get() : (timer_.paused ? dim.Get() : accent.Get());
+            context->DrawEllipse(D2D1::Ellipse(centre, radius, radius), hover.Get(), 2.0f);
+            ui::DrawRing(context, nullptr, centre, radius, timer_.ringing ? 1.0f : timer_.fraction,
+                         tone, 2.0f);
+
+            const std::wstring caption =
+                timer_.label.empty() ? timer_.time : timer_.time + L"  " + timer_.label;
+            const bool lit = timer_.ringing && timer_.flash;
+            context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
+                              layout.mediaText, timer_.ringing ? (lit ? text.Get() : danger.Get()) : text.Get(),
+                              D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+            // A dot says the music is playing behind it.
+            if (media_.active && media_.playing) {
+                ui::DrawDot(context, dim.Get(),
+                            D2D1::Point2F((layout.sourceDots.left + layout.sourceDots.right) * 0.5f, layout.midY),
+                            kSourceDotRadius);
+            }
+
+            if (hoverPlay_) {
+                ui::DrawDot(context, hover.Get(),
+                            D2D1::Point2F((layout.playPause.left + layout.playPause.right) * 0.5f, layout.midY),
+                            (layout.playPause.right - layout.playPause.left) * 0.5f);
+            }
+            ui::DrawGlyph(context,
+                          timer_.ringing ? th::glyph::Check : (timer_.paused ? th::glyph::Play : th::glyph::Pause),
+                          icons_.Get(), hoverPlay_ ? text.Get() : dim.Get(), layout.playPause);
+        }
+
         // Center: the collapsed island, only while something has a media session.
-        if (layout.content.media && media_.active) {
+        if (layout.content.media && media_.active && !ShowsTimer()) {
             const D2D1_RECT_F art = layout.albumArt;
             const D2D1_ROUNDED_RECT artShape = ui::RoundedRect(art, 4.0f);
             ID2D1Bitmap* cover = ArtBitmap(context);
@@ -605,12 +652,14 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                               layout.mediaText, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
             // One dot per app with a session, the followed one in the accent colour.
-            if (media_.sources >= 2) {
-                const int shown = (std::min)(media_.sources, ui::kMaxMediaChips);
+            const int sourceDots = media_.sources >= 2 ? (std::min)(media_.sources, ui::kMaxMediaChips) : 0;
+            if (sourceDots > 0 || timer_.active) {
+                // A timer running behind the music adds one more, dim, dot.
+                const int shown = sourceDots + (timer_.active ? 1 : 0);
                 const float cx = (layout.sourceDots.left + layout.sourceDots.right) * 0.5f;
                 const float top = layout.midY - kSourceDotStep * static_cast<float>(shown - 1) * 0.5f;
                 for (int i = 0; i < shown; ++i) {
-                    ui::DrawDot(context, i == media_.selected ? accent.Get() : dim.Get(),
+                    ui::DrawDot(context, (i < sourceDots && i == media_.selected) ? accent.Get() : dim.Get(),
                                 D2D1::Point2F(cx, top + kSourceDotStep * static_cast<float>(i)),
                                 kSourceDotRadius);
                 }

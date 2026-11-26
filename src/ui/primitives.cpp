@@ -1,5 +1,6 @@
 #include "ui/primitives.h"
 
+#include <cmath>
 #include <cwchar>
 
 #include <wrl/client.h>
@@ -54,6 +55,32 @@ void DrawSlash(ID2D1DeviceContext* context, ID2D1Brush* brush, const D2D1_RECT_F
     if (!context || !brush) return;
     context->DrawLine(D2D1::Point2F(rect.left + inset, rect.bottom - inset),
                       D2D1::Point2F(rect.right - inset, rect.top + inset), brush, width);
+}
+
+void DrawRing(ID2D1DeviceContext* context, ID2D1StrokeStyle* cap, D2D1_POINT_2F center,
+              float radius, float fraction, ID2D1Brush* brush, float width) {
+    if (fraction <= 0.0f) return;
+    if (fraction >= 0.999f) {
+        context->DrawEllipse(D2D1::Ellipse(center, radius, radius), brush, width);
+        return;
+    }
+    Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+    context->GetFactory(factory.GetAddressOf());
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> path;
+    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(path.GetAddressOf())) ||
+        FAILED(path->Open(sink.GetAddressOf()))) {
+        return;
+    }
+    constexpr float kPi = 3.14159265f;
+    const float angle = fraction * 2.0f * kPi;
+    sink->BeginFigure(D2D1::Point2F(center.x, center.y - radius), D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc(D2D1::ArcSegment(
+        D2D1::Point2F(center.x + radius * std::sin(angle), center.y - radius * std::cos(angle)),
+        D2D1::SizeF(radius, radius), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+        angle > kPi ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    if (SUCCEEDED(sink->Close())) context->DrawGeometry(path.Get(), brush, width, cap);
 }
 
 } // namespace bruma::ui
