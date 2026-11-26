@@ -42,4 +42,10 @@ bool SetDarkTheme(bool dark) {
     return true;
 }
 
+bool AnimationsEnabled() {
+    BOOL enabled = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
+    return enabled != FALSE;
+}
+
 } // namespace bruma::platform

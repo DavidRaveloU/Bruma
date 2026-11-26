@@ -88,6 +88,7 @@ private:
     int TraySlotAt(const ui::BarLayout& layout, float xDip, float yDip) const;
 
     ui::BarLayout Layout() const;
+    D2D1_RECT_F IslandRect(const ui::BarLayout& layout) const;
     ID2D1Bitmap* AvatarBitmap(ID2D1DeviceContext* context);
     ID2D1Bitmap* ArtBitmap(ID2D1DeviceContext* context);
     int IndexAt(float xDip, float yDip) const;

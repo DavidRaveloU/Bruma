@@ -27,6 +27,14 @@ public:
     // without a cover gives an empty buffer and px 0, so the old one is dropped.
     bool TakeArt(std::vector<std::uint8_t>& bgra, int& px);
 
+    // Where the track is now. While it plays the position runs on from the app's last
+    // report, so the progress bar moves smoothly between polls.
+    core::MediaTimeline Timeline() const;
+
+    // The cover last handed over by TakeArt, kept for the panel that draws it large.
+    const std::vector<std::uint8_t>& Art() const { return heldArt_; }
+    int ArtPx() const { return heldArtPx_; }
+
     // Controls for the current session; they do nothing when there is none or the
     // app does not offer them.
     void PlayPause();
@@ -36,6 +44,8 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    std::vector<std::uint8_t> heldArt_;
+    int heldArtPx_ = 0;
 };
 
 } // namespace bruma::platform

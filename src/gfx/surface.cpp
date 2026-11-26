@@ -48,21 +48,22 @@ bool Surface::CreateSurface(Device& device, int widthPx, int heightPx) {
     return true;
 }
 
-bool Surface::SetMotion(Device& device, float opacity, float scale) {
+bool Surface::SetMotion(Device& device, float opacity, float scale, float pivotX) {
     if (!visual_ || !device.comp) return false;
 
     Microsoft::WRL::ComPtr<IDCompositionVisual3> visual3;
     if (FAILED(visual_.As(&visual3))) return false;
     if (FAILED(visual3->SetOpacity(opacity))) return false;
     const D2D1_MATRIX_3X2_F transform = D2D1::Matrix3x2F::Scale(
-        scale, scale, D2D1::Point2F(static_cast<float>(widthPx_), 0.0f));
+        scale, scale, D2D1::Point2F(static_cast<float>(widthPx_) * pivotX, 0.0f));
     // The base interface owns the 2D matrix overload; Visual3 hides it.
     if (FAILED(visual_->SetTransform(transform))) return false;
     device.comp->Commit();
     return true;
 }
 
-bool Surface::Animate(Device& device, bool opening, int durationMs, float scaleFrom) {
+bool Surface::Animate(Device& device, bool opening, int durationMs, float scaleFrom,
+                      float pivotX) {
     if (!visual_ || !device.comp || durationMs <= 0) return false;
 
     Microsoft::WRL::ComPtr<IDCompositionVisual3> visual3;
@@ -93,7 +94,7 @@ bool Surface::Animate(Device& device, bool opening, int durationMs, float scaleF
     }
 
     if (FAILED(transform->SetScaleX(scale.Get())) || FAILED(transform->SetScaleY(scale.Get())) ||
-        FAILED(transform->SetCenterX(static_cast<float>(widthPx_))) ||
+        FAILED(transform->SetCenterX(static_cast<float>(widthPx_) * pivotX)) ||
         FAILED(transform->SetCenterY(0.0f))) {
         return false;
     }

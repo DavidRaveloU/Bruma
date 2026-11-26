@@ -92,13 +92,6 @@ bool Inside(const D2D1_RECT_F& rect, float x, float y) {
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
-// Honours Windows' "Animation effects" switch, so reduced motion is respected.
-bool AnimationsEnabled() {
-    BOOL enabled = TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
-    return enabled != FALSE;
-}
-
 bool MakeFormat(IDWriteFactory* factory, const wchar_t* family, float size,
                 DWRITE_TEXT_ALIGNMENT align, DWRITE_PARAGRAPH_ALIGNMENT paragraph,
                 ComPtr<IDWriteTextFormat>& out) {
@@ -244,7 +237,7 @@ bool ControlCenter::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     pressed_ = -1;
     scroll_ = 0.0f;
     Paint();
-    const bool animate = AnimationsEnabled();
+    const bool animate = platform::AnimationsEnabled();
     if (surface_.Valid()) {
         surface_.SetMotion(*device_, animate ? 0.0f : 1.0f,
                            animate ? th::motion::PanelScaleFrom : 1.0f);
@@ -266,7 +259,7 @@ void ControlCenter::Hide() {
     hover_ = -1;
     visible_ = false;
 
-    if (AnimationsEnabled() && IsWindowVisible(hwnd_)) {
+    if (platform::AnimationsEnabled() && IsWindowVisible(hwnd_)) {
         BeginMotion(Phase::Closing);
         return;
     }

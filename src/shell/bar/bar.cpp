@@ -312,6 +312,14 @@ int Bar::DesktopAt(float xDip, float yDip) const {
     return -1;
 }
 
+// The collapsed island as one target: from the cover to the play/pause button, for as
+// long as something plays. Empty otherwise, so it hits nothing.
+D2D1_RECT_F Bar::IslandRect(const ui::BarLayout& layout) const {
+    if (!layout.content.media || !media_.active) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+    return D2D1::RectF(layout.albumArt.left, layout.pillTop, layout.playPause.right,
+                       layout.pillBottom);
+}
+
 bool Bar::OnPlayPause(float xDip, float yDip) const {
     const ui::BarLayout layout = Layout();
     return layout.content.media && media_.active && InsideRect(layout.playPause, xDip, yDip);
@@ -334,6 +342,7 @@ Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
     if (InsideRect(layout.clock, xDip, yDip)) return Slot::Clock;
     if (InsideRect(layout.appName, xDip, yDip)) return Slot::App;
     if (InsideRect(layout.avatar, xDip, yDip)) return Slot::Avatar;
+    if (InsideRect(IslandRect(layout), xDip, yDip)) return Slot::Media;
     if (index >= 0) {
         const int item = ItemAt(index, layout.systemIcons.count);
         for (const SlotIcon& icon : kSlotIcons) {
@@ -365,6 +374,7 @@ D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     if (slot == Slot::Clock) return layout.clock;
     if (slot == Slot::App) return layout.appName;
     if (slot == Slot::Avatar) return layout.avatar;
+    if (slot == Slot::Media) return IslandRect(layout);
     if (slot == Slot::Tray) {
         if (!layout.trayOverflow) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
         return layout.trayIcons.HitAt(layout.trayShown, kHitSize);

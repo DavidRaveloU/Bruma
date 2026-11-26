@@ -1,0 +1,44 @@
+# ADR 0015: dynamic island, collapsed and expanded
+
+Status: accepted
+
+## Context
+
+S14 makes the centre of the bar a dynamic island: collapsed it shows the player, a
+click expands it, and it collapses on losing focus or Escape. The centre held a
+decorative placeholder (cover tile, dots, two buttons). The clipboard, moved out of
+the left pill by ADR 0014, will live inside the expanded island later.
+
+## Decisions
+
+- **Source.** What plays comes from the system media session
+  (`Windows.Media.Control`), the same one Windows shows in its own volume flyout, so
+  every player that integrates with Windows works without per-app code. A worker
+  thread polls twice a second and hands over snapshots (`platform::Media`); the UI
+  thread never waits on WinRT. The cover is decoded only when the track changes.
+- **Collapsed.** Cover, one line "Title - Artist" trimmed with an ellipsis, and a
+  play/pause button that controls the session. It takes the room the placeholder
+  took, so the breakpoints in `ui/layout.cpp` are unchanged. With no session the
+  island is not drawn and hits nothing.
+- **Expanded.** A panel under the bar, centred on the island (`shell::MediaPanel`,
+  slot `Media`): large cover, title, artist, progress with both times, previous,
+  play/pause, next. It closes on Escape or losing activation like every panel.
+  Growing in place, pushing the bar around, was rejected: the bar is one window and
+  the cost and risk are far above the gain.
+- **Motion.** Opening and closing scale from the middle of the panel's top edge and
+  fade, on the compositor (ADR 0003), so nothing repaints per frame. Island timings
+  are tokens (`IslandOpenMs`, `IslandCloseMs`, `IslandScaleFrom`), a little slower
+  and deeper than an ordinary panel because the island grows out of the bar.
+  `gfx::Surface::Animate` and `SetMotion` gained a pivot (default: the right edge, so
+  existing panels are unchanged). Windows' "Animation effects" switch is honoured
+  (`platform::AnimationsEnabled`, shared with the Control Center).
+- **Pure parts.** `core::MediaCaption`, `FormatClock`, `MediaProgress` and
+  `ui::ComputeMediaPanelLayout` carry no Windows types and are covered by tests.
+
+## Consequences
+
+- Seeking by clicking the progress bar and showing the clipboard inside the expanded
+  island are not built yet (T51 and later).
+- A player that reports no timeline shows an empty track and no times.
+- The position runs on from the app's last report while playing, so it can drift a
+  little for apps that report rarely.

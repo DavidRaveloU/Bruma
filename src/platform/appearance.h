@@ -10,4 +10,8 @@ bool AppsUseDarkTheme();
 // False when the registry refuses the write.
 bool SetDarkTheme(bool dark);
 
+// Windows' "Animation effects" switch. Panels that animate honour it, so reduced
+// motion is respected.
+bool AnimationsEnabled();
+
 } // namespace bruma::platform

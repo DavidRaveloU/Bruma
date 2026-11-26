@@ -21,7 +21,7 @@ namespace wgi = winrt::Windows::Graphics::Imaging;
 
 namespace {
 
-constexpr int kArtPx = 64;
+constexpr int kArtPx = 128;
 constexpr auto kPollEvery = std::chrono::milliseconds(500);
 
 // The cover decoded to premultiplied BGRA at kArtPx; empty when it cannot be read.
@@ -57,6 +57,9 @@ struct Media::Impl {
     std::thread worker;
 
     core::MediaState state;
+    core::MediaTimeline timeline;
+    bool timelineRunning = false;
+    std::chrono::steady_clock::time_point timelineAt;
     wmc::GlobalSystemMediaTransportControlsSession session{nullptr};
     std::vector<std::uint8_t> art;
     bool artReady = false;
@@ -88,6 +91,7 @@ struct Media::Impl {
     void Poll(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager,
               std::wstring& trackKey) {
         core::MediaState next;
+        core::MediaTimeline timelineNext;
         std::vector<std::uint8_t> cover;
         bool coverRead = false;
         wmc::GlobalSystemMediaTransportControlsSession current{nullptr};
@@ -98,6 +102,13 @@ struct Media::Impl {
                 next.playing = current.GetPlaybackInfo().PlaybackStatus() ==
                                wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
                 const auto properties = current.TryGetMediaPropertiesAsync().get();
+                const auto line = current.GetTimelineProperties();
+                timelineNext.durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                              line.EndTime() - line.StartTime())
+                                              .count();
+                timelineNext.positionMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                              line.Position() - line.StartTime())
+                                              .count();
                 next.title = properties.Title().c_str();
                 next.artist = properties.Artist().c_str();
                 // The cover is decoded only when the track changes.
@@ -120,6 +131,9 @@ struct Media::Impl {
 
         std::lock_guard<std::mutex> guard(mutex);
         state = next;
+        timeline = timelineNext;
+        timelineRunning = next.playing;
+        timelineAt = std::chrono::steady_clock::now();
         session = current;
         // A new cover, or no session any more and a stale cover to drop.
         if (coverRead || (!next.active && !art.empty())) {
@@ -167,6 +181,18 @@ core::MediaState Media::State() const {
     return impl_->state;
 }
 
+core::MediaTimeline Media::Timeline() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    core::MediaTimeline line = impl_->timeline;
+    if (impl_->timelineRunning) {
+        line.positionMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - impl_->timelineAt)
+                               .count();
+    }
+    if (line.durationMs > 0 && line.positionMs > line.durationMs) line.positionMs = line.durationMs;
+    return line;
+}
+
 bool Media::TakeArt(std::vector<std::uint8_t>& bgra, int& px) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->artReady) return false;
@@ -174,6 +200,8 @@ bool Media::TakeArt(std::vector<std::uint8_t>& bgra, int& px) {
     impl_->art.clear();
     px = bgra.empty() ? 0 : kArtPx;
     impl_->artReady = false;
+    heldArt_ = bgra;
+    heldArtPx_ = px;
     return true;
 }
 

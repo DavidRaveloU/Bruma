@@ -22,6 +22,22 @@ void RunMediaTests() {
     state.artist.clear();
     CHECK(MediaCaption(state).empty());
 
+    // Track time reads m:ss, grows an hours field, and never goes negative.
+    CHECK(bruma::core::FormatClock(0) == L"0:00");
+    CHECK(bruma::core::FormatClock(999) == L"0:00");
+    CHECK(bruma::core::FormatClock(65000) == L"1:05");
+    CHECK(bruma::core::FormatClock(3599000) == L"59:59");
+    CHECK(bruma::core::FormatClock(3600000) == L"1:00:00");
+    CHECK(bruma::core::FormatClock(-5) == L"0:00");
+
+    // Progress is a fraction, clamped, and zero for a stream with no length.
+    using bruma::core::MediaProgress;
+    using bruma::core::MediaTimeline;
+    CHECK(MediaProgress(MediaTimeline{30000, 120000}) == 0.25f);
+    CHECK(MediaProgress(MediaTimeline{500, 0}) == 0.0f);
+    CHECK(MediaProgress(MediaTimeline{200000, 120000}) == 1.0f);
+    CHECK(MediaProgress(MediaTimeline{-10, 120000}) == 0.0f);
+
     // Equality drives repaint decisions: any visible change must differ.
     MediaState a, b;
     a.active = b.active = true;

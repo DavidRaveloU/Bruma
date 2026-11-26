@@ -36,6 +36,12 @@ inline constexpr int PanelOpenMs = 180;
 inline constexpr int PanelCloseMs = 150;
 inline constexpr float PanelScaleFrom = 0.96f;
 
+// The island grows out of the bar, so it travels further and takes a little longer
+// than an ordinary panel.
+inline constexpr int IslandOpenMs = 260;
+inline constexpr int IslandCloseMs = 200;
+inline constexpr float IslandScaleFrom = 0.6f;
+
 // A banner that arrives on its own is allowed to be noticed: it slides in.
 inline constexpr int ToastOpenMs = 320;
 inline constexpr int ToastCloseMs = 220;
@@ -57,6 +63,8 @@ inline constexpr wchar_t Wifi[] = L"\uE701";
 inline constexpr wchar_t Ethernet[] = L"\uE839";
 inline constexpr wchar_t Power[] = L"\uE7E8";
 inline constexpr wchar_t Play[] = L"\uE768";
+inline constexpr wchar_t Previous[] = L"\uE892";
+inline constexpr wchar_t Next[] = L"\uE893";
 inline constexpr wchar_t Pause[] = L"\uE769";
 inline constexpr wchar_t Lock[] = L"\uE72E";
 inline constexpr wchar_t Moon[] = L"\uE708";

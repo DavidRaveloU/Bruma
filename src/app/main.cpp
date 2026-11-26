@@ -23,6 +23,7 @@
 #include "shell/bar/bar.h"
 #include "shell/battery_panel.h"
 #include "shell/account_panel.h"
+#include "shell/media_panel.h"
 #include "shell/app_menu_panel.h"
 #include "shell/calendar_panel.h"
 #include "shell/bluetooth_panel.h"
@@ -69,6 +70,7 @@ bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::shell::AppMenuPanel gAppMenuPanel;
 bruma::shell::AccountPanel gAccountPanel;
+bruma::shell::MediaPanel gMediaPanel;
 bruma::platform::Tray gTray;
 bruma::core::TrayChoices gTrayChoices;
 
@@ -529,6 +531,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         core::Log(L"app: account panel create failed");
     }
     gPanels.Register(Slot::Avatar, gAccountPanel);
+
+    if (!gMediaPanel.Create(gDevice, instance, gMedia)) {
+        core::Log(L"app: media panel create failed");
+    }
+    gPanels.Register(Slot::Media, gMediaPanel);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);

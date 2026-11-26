@@ -64,13 +64,16 @@ public:
 
     // Fades the whole surface and scales it about its top-right corner. It runs on
     // the compositor, so an animation never repaints the content.
-    bool SetMotion(Device& device, float opacity, float scale);
+    // `pivotX` is where along the width the scaling is anchored: 1 is the right
+    // edge (the default, for panels that hang from the right), 0.5 the middle.
+    bool SetMotion(Device& device, float opacity, float scale, float pivotX = 1.0f);
 
     // Opens (0 -> 1, ease-out) or closes (1 -> 0, ease-in) the surface over
     // `durationMs`, scaling from `scaleFrom` to 1. Both curves are cubics handed to
     // the compositor, which evaluates them without the app waking up: no timer, no
     // repaint (ADR 0003). The caller learns it is over from its own one-shot timer.
-    bool Animate(Device& device, bool opening, int durationMs, float scaleFrom);
+    bool Animate(Device& device, bool opening, int durationMs, float scaleFrom,
+                 float pivotX = 1.0f);
 
     // Like Animate, but the surface slides in from (or out to) `offsetPx` to the
     // right instead of scaling. Used by banners that arrive on their own.
