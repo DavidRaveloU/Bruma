@@ -48,3 +48,7 @@ that has the focus, one dot per virtual desktop.
 - The avatar opens a profile panel: banner, large picture, name, sign-in name (or
   email), kind of account and computer name, and a button that opens Settings >
   Your info. Lock and sign out are not repeated: the power panel already has them.
+- The banner is generated, not a fixed image: a gradient in the bar's tones, banks
+  of mist (bruma) along the horizon and a sprinkling of stars. Positions come from a
+  seed derived from the sign-in name (`ui::ComputeBannerSky`), so each account has its
+  own sky and always the same one. It is pure geometry and tested.

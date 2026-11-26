@@ -24,6 +24,12 @@ constexpr float kChipTextInset = 10.0f;
 constexpr float kButtonRadius = 8.0f;
 constexpr float kGapDip = th::BarMarginY;
 
+// `from` moved `amount` of the way towards `to`, opaque.
+D2D1_COLOR_F Mix(const D2D1_COLOR_F& from, const D2D1_COLOR_F& to, float amount) {
+    return D2D1::ColorF(from.r + (to.r - from.r) * amount, from.g + (to.g - from.g) * amount,
+                        from.b + (to.b - from.b) * amount, 1.0f);
+}
+
 bool Inside(const D2D1_RECT_F& rect, float x, float y) {
     return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
 }
@@ -104,6 +110,9 @@ bool AccountPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     if (!hwnd_ || !device_ || !account_) return false;
 
     layout_ = ui::ComputeAccountPanelLayout();
+    // Every account has its own sky, the same one each time.
+    sky_ = ui::ComputeBannerSky(ui::SkySeed(account_->Login()), layout_.widthDip,
+                                layout_.banner.bottom - layout_.banner.top);
     hoverButton_ = false;
     // The picture may have arrived or changed since the last opening.
     picture_.Reset();
@@ -177,13 +186,57 @@ void AccountPanel::Paint() {
         // The banner: rounded at the top only, so the rounded rect runs past its lower
         // edge and the panel colour covers the overshoot.
         const D2D1_RECT_F banner = layout_.banner;
-        ui::FillPill(context, accentSoft.Get(),
+        // Night at the top, the shell's teal towards the horizon.
+        const D2D1_GRADIENT_STOP skyStops[2] = {{0.0f, Mix(th::BarBg, th::Accent, 0.16f)},
+                                                {1.0f, Mix(th::BarBg, th::Accent, 0.58f)}};
+        ComPtr<ID2D1GradientStopCollection> skyCollection;
+        ComPtr<ID2D1LinearGradientBrush> skyBrush;
+        if (SUCCEEDED(context->CreateGradientStopCollection(skyStops, 2,
+                                                            skyCollection.GetAddressOf()))) {
+            context->CreateLinearGradientBrush(
+                D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.0f, banner.top),
+                                                    D2D1::Point2F(0.0f, banner.bottom)),
+                skyCollection.Get(), skyBrush.GetAddressOf());
+        }
+        ui::FillPill(context, skyBrush ? static_cast<ID2D1Brush*>(skyBrush.Get()) : accentSoft.Get(),
                      ui::RoundedRect(D2D1::RectF(bounds.left, bounds.top, bounds.right,
                                                  banner.bottom + kRadius),
                                      kRadius));
         context->FillRectangle(
             D2D1::RectF(bounds.left, banner.bottom, bounds.right, banner.bottom + kRadius),
             background.Get());
+
+        // Mist along the horizon, then the stars, kept inside the banner.
+        context->PushAxisAlignedClip(D2D1::RectF(bounds.left, bounds.top, bounds.right, banner.bottom),
+                                     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        for (const ui::SkyMist& mist : sky_.mist) {
+            const D2D1_GRADIENT_STOP mistStops[2] = {
+                {0.0f, D2D1::ColorF(0.78f, 0.93f, 0.96f, mist.alpha)},
+                {1.0f, D2D1::ColorF(0.78f, 0.93f, 0.96f, 0.0f)}};
+            ComPtr<ID2D1GradientStopCollection> mistCollection;
+            ComPtr<ID2D1RadialGradientBrush> mistBrush;
+            if (FAILED(context->CreateGradientStopCollection(mistStops, 2,
+                                                             mistCollection.GetAddressOf()))) {
+                continue;
+            }
+            if (SUCCEEDED(context->CreateRadialGradientBrush(
+                    D2D1::RadialGradientBrushProperties(D2D1::Point2F(mist.x, mist.y),
+                                                        D2D1::Point2F(0.0f, 0.0f), mist.radiusX,
+                                                        mist.radiusY),
+                    mistCollection.Get(), mistBrush.GetAddressOf()))) {
+                context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mist.x, mist.y), mist.radiusX,
+                                                   mist.radiusY),
+                                     mistBrush.Get());
+            }
+        }
+        ComPtr<ID2D1SolidColorBrush> starBrush;
+        context->CreateSolidColorBrush(D2D1::ColorF(0.92f, 0.97f, 1.0f, 1.0f),
+                                       starBrush.GetAddressOf());
+        for (const ui::SkyStar& star : sky_.stars) {
+            starBrush->SetOpacity(star.alpha);
+            ui::DrawDot(context, starBrush.Get(), D2D1::Point2F(star.x, star.y), star.radius);
+        }
+        context->PopAxisAlignedClip();
 
         // The avatar sits in a ring of panel colour where it overlaps the banner.
         const D2D1_RECT_F box = layout_.avatar;

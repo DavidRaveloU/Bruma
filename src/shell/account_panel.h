@@ -8,6 +8,7 @@
 #include "platform/user_account.h"
 #include "shell/panel.h"
 #include "ui/account_panel_layout.h"
+#include "ui/banner_sky.h"
 
 namespace bruma::shell {
 
@@ -47,6 +48,7 @@ private:
 
     Microsoft::WRL::ComPtr<ID2D1Bitmap> picture_;
     ui::AccountPanelLayout layout_;
+    ui::BannerSky sky_;
     bool hoverButton_ = false;
     bool trackingLeave_ = false;
     bool visible_ = false;
