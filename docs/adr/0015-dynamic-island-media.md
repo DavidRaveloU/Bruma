@@ -43,16 +43,21 @@ the left pill by ADR 0014, will live inside the expanded island later.
   The collapsed island shows one dot per source (at most four), the followed one in
   the accent colour. A source is named from its app id (`core::SourceName`), with a
   documented shortcut for browsers, whose ids end in a hash.
-- **Widgets.** The island will host more than media (clipboard, timer). That is built
-  with the second widget, not before: tabs of icons on top of the panel (only with two
-  or more widgets), the media source chips at the bottom, and the collapsed island
-  showing the widget with the most recent activity. The panel layout takes its content
-  from a function of the state, so the tab strip is an added row rather than a rewrite.
+- **Widgets.** The expanded island is a container (`shell::IslandPanel`) of pages
+  (`shell::IslandPage`): a row of icon tabs on top (only with two or more pages), the
+  current page below, and for media the source chips at the bottom of its page. The
+  panel owns the window, the tabs and the motion; a page owns its content, hit
+  testing and reactions. It opens on the first page with something to show (music
+  while a session exists, else the clipboard). With nothing playing, the bar shows a
+  small button in the centre so the island is still reachable. The clipboard page
+  lists the in-memory history; a click copies an item back and closes the island, the
+  cross forgets one, "Clear" forgets all. Switching tabs resizes the panel at once
+  (no animated height yet). The collapsed island showing the widget with the most
+  recent activity waits for a second live widget (the timer).
 
 ## Consequences
 
-- Seeking by clicking the progress bar and showing the clipboard inside the expanded
-  island are not built yet (T51 and later).
+- Seeking by clicking the progress bar is not built yet.
 - A player that reports no timeline shows an empty track and no times.
 - The position runs on from the app's last report while playing, so it can drift a
   little for apps that report rarely.

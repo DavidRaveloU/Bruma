@@ -40,6 +40,8 @@ void RunBannerSkyTests();
 void RunClipboardHistoryTests();
 void RunMediaTests();
 void RunMediaPanelLayoutTests();
+void RunIslandLayoutTests();
+void RunClipboardLayoutTests();
 void RunCalendarLayoutTests();
 void RunBatteryIconTests();
 void RunBatteryPanelLayoutTests();
@@ -75,6 +77,8 @@ int main() {
     RunClipboardHistoryTests();
     RunMediaTests();
     RunMediaPanelLayoutTests();
+    RunIslandLayoutTests();
+    RunClipboardLayoutTests();
     RunCalendarLayoutTests();
     RunBatteryIconTests();
     RunBatteryPanelLayoutTests();

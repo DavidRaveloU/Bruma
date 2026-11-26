@@ -25,7 +25,9 @@
 #include "shell/bar/bar.h"
 #include "shell/battery_panel.h"
 #include "shell/account_panel.h"
-#include "shell/media_panel.h"
+#include "shell/clipboard_page.h"
+#include "shell/island_panel.h"
+#include "shell/media_page.h"
 #include "shell/app_menu_panel.h"
 #include "shell/calendar_panel.h"
 #include "shell/bluetooth_panel.h"
@@ -74,7 +76,9 @@ bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::shell::AppMenuPanel gAppMenuPanel;
 bruma::shell::AccountPanel gAccountPanel;
-bruma::shell::MediaPanel gMediaPanel;
+bruma::shell::IslandPanel gIslandPanel;
+bruma::shell::MediaPage gMediaPage;
+bruma::shell::ClipboardPage gClipboardPage;
 bruma::platform::Tray gTray;
 bruma::core::TrayChoices gTrayChoices;
 
@@ -536,10 +540,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     gPanels.Register(Slot::Avatar, gAccountPanel);
 
-    if (!gMediaPanel.Create(gDevice, instance, gMedia)) {
-        core::Log(L"app: media panel create failed");
+    if (!gIslandPanel.Create(gDevice, instance) ||
+        !gMediaPage.Create(gIslandPanel.Factory(), gMedia) ||
+        !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory)) {
+        core::Log(L"app: island panel create failed");
     }
-    gPanels.Register(Slot::Media, gMediaPanel);
+    gIslandPanel.AddPage(gMediaPage);
+    gIslandPanel.AddPage(gClipboardPage);
+    gPanels.Register(Slot::Island, gIslandPanel);
 
     // Only the length is logged: what was copied stays out of the log.
     if (!gClipboardWatcher.Start(instance, [](const std::wstring& text) {

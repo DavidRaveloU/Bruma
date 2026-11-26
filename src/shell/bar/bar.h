@@ -115,6 +115,7 @@ private:
     int artPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> artBitmap_;
     bool hoverPlay_ = false;
+    bool hoverIdle_ = false;
     int desktops_ = 0;
     int activeDesktop_ = 0;
 

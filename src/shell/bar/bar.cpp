@@ -182,6 +182,7 @@ bool Bar::SetMedia(const core::MediaState& state) {
     media_ = state;
     // The island may have appeared or gone from under the pointer.
     hoverPlay_ = false;
+    hoverIdle_ = false;
     return true;
 }
 
@@ -255,8 +256,10 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
     const int desktop = DesktopAt(xDip, yDip);
     const bool avatar = OnAvatar(xDip, yDip);
     const bool play = OnPlayPause(xDip, yDip);
-    if (play != hoverPlay_) {
+    const bool idle = !media_.active && InsideRect(IslandRect(layout), xDip, yDip);
+    if (play != hoverPlay_ || idle != hoverIdle_) {
         hoverPlay_ = play;
+        hoverIdle_ = idle;
         hoverIndex_ = next;
         hoverTray_ = tray;
         hoverPower_ = power;
@@ -278,10 +281,11 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
 
 bool Bar::OnMouseLeave() {
     if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_ && hoverDesktop_ < 0 && !hoverAvatar_ &&
-        !hoverPlay_) {
+        !hoverPlay_ && !hoverIdle_) {
         return false;
     }
     hoverPlay_ = false;
+    hoverIdle_ = false;
     hoverAvatar_ = false;
     hoverDesktop_ = -1;
     hoverIndex_ = -1;
@@ -320,7 +324,11 @@ int Bar::DesktopAt(float xDip, float yDip) const {
 // The collapsed island as one target: from the cover to the play/pause button, for as
 // long as something plays. Empty otherwise, so it hits nothing.
 D2D1_RECT_F Bar::IslandRect(const ui::BarLayout& layout) const {
-    if (!layout.content.media || !media_.active) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+    if (!layout.content.media) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+    if (!media_.active) {
+        return D2D1::RectF(layout.idleIsland.left, layout.pillTop, layout.idleIsland.right,
+                           layout.pillBottom);
+    }
     return D2D1::RectF(layout.albumArt.left, layout.pillTop, layout.playPause.right,
                        layout.pillBottom);
 }
@@ -347,7 +355,7 @@ Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
     if (InsideRect(layout.clock, xDip, yDip)) return Slot::Clock;
     if (InsideRect(layout.appName, xDip, yDip)) return Slot::App;
     if (InsideRect(layout.avatar, xDip, yDip)) return Slot::Avatar;
-    if (InsideRect(IslandRect(layout), xDip, yDip)) return Slot::Media;
+    if (InsideRect(IslandRect(layout), xDip, yDip)) return Slot::Island;
     if (index >= 0) {
         const int item = ItemAt(index, layout.systemIcons.count);
         for (const SlotIcon& icon : kSlotIcons) {
@@ -379,7 +387,7 @@ D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     if (slot == Slot::Clock) return layout.clock;
     if (slot == Slot::App) return layout.appName;
     if (slot == Slot::Avatar) return layout.avatar;
-    if (slot == Slot::Media) return IslandRect(layout);
+    if (slot == Slot::Island) return IslandRect(layout);
     if (slot == Slot::Tray) {
         if (!layout.trayOverflow) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
         return layout.trayIcons.HitAt(layout.trayShown, kHitSize);
@@ -562,6 +570,18 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                       layout.power);
         ui::DrawGlyph(context, layout.content.clockDate ? clockFull_ : clockShort_, clock_.Get(),
                       text.Get(), layout.clock);
+
+        // Center, nothing playing: a small button that opens the island.
+        if (layout.content.media && !media_.active) {
+            const D2D1_RECT_F button = layout.idleIsland;
+            if (hoverIdle_) {
+                ui::DrawDot(context, hover.Get(),
+                            D2D1::Point2F((button.left + button.right) * 0.5f, layout.midY),
+                            (button.right - button.left) * 0.5f + 2.0f);
+            }
+            ui::DrawGlyph(context, th::glyph::Clipboard, icons_.Get(),
+                          hoverIdle_ ? text.Get() : dim.Get(), button);
+        }
 
         // Center: the collapsed island, only while something has a media session.
         if (layout.content.media && media_.active) {

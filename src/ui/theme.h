@@ -63,6 +63,7 @@ inline constexpr wchar_t Wifi[] = L"\uE701";
 inline constexpr wchar_t Ethernet[] = L"\uE839";
 inline constexpr wchar_t Power[] = L"\uE7E8";
 inline constexpr wchar_t Play[] = L"\uE768";
+inline constexpr wchar_t Music[] = L"\uE8D6";
 inline constexpr wchar_t Previous[] = L"\uE892";
 inline constexpr wchar_t Next[] = L"\uE893";
 inline constexpr wchar_t Pause[] = L"\uE769";

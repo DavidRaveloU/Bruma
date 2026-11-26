@@ -70,6 +70,9 @@ void CheckInvariants(float width, const LeftSpec& spec) {
     CHECK(layout.content.workspaceDots || layout.desktopCount == 0);
 
     if (layout.content.media) {
+        // The idle button sits in the middle of the bar, inside the room the island takes.
+        CHECK(layout.idleIsland.left >= layout.albumArt.left);
+        CHECK(layout.idleIsland.right <= layout.playPause.right);
         // Cover, text and button run left to right without touching.
         CHECK(layout.albumArt.right <= layout.mediaText.left);
         CHECK(layout.mediaText.right <= layout.sourceDots.left);

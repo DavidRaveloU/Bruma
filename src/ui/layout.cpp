@@ -20,6 +20,7 @@ constexpr float kArtSize = 20.0f;
 constexpr float kMediaTextWidth = 108.0f;
 constexpr float kSourceDotsWidth = 6.0f;
 constexpr float kPlayPauseSize = 22.0f;
+constexpr float kIdleIslandSize = 22.0f;
 
 // Clock widths: with and without the date.
 constexpr float kClockFullWidth = 150.0f;
@@ -231,6 +232,8 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
 
     // ---- Center: media ----
     if (out.content.media) {
+        out.idleIsland = D2D1::RectF((widthDip - kIdleIslandSize) * 0.5f, out.midY - kIdleIslandSize * 0.5f,
+                                     (widthDip + kIdleIslandSize) * 0.5f, out.midY + kIdleIslandSize * 0.5f);
         float x = (widthDip - MediaWidth()) * 0.5f;
 
         out.albumArt = D2D1::RectF(x, out.midY - kArtSize * 0.5f, x + kArtSize,

@@ -99,6 +99,8 @@ struct BarLayout {
     // goes, drawn only when there are two or more.
     D2D1_RECT_F sourceDots{};
     D2D1_RECT_F playPause{};
+    // The island with nothing playing: a small button at the centre of the bar.
+    D2D1_RECT_F idleIsland{};
 
     // Left pill: the account avatar, the focused app's name (clipped to the room it
     // got; empty when there is none) and one dot per virtual desktop.
