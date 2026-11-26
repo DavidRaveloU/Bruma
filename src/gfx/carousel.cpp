@@ -27,69 +27,98 @@ Microsoft::WRL::ComPtr<IDCompositionAnimation> EaseOut(Device& device, float fro
 
 } // namespace
 
-bool Carousel::MakeLayer(Device& device, Layer& layer) {
-    if (FAILED(device.comp->CreateVisual(layer.visual.GetAddressOf())) ||
-        FAILED(device.comp->CreateSurface(static_cast<UINT>(widthPx_),
-                                          static_cast<UINT>(layerHeightPx_),
-                                          DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED,
-                                          layer.surface.GetAddressOf())) ||
-        FAILED(layer.visual->SetContent(layer.surface.Get())) ||
-        FAILED(layer.visual->SetOffsetX(static_cast<float>(leftPx_))) ||
-        FAILED(layer.visual->SetOffsetY(static_cast<float>(topPx_)))) {
-        return false;
-    }
-    return true;
+bool Carousel::MakeLayer(Device& device, Layer& layer, int widthPx, int heightPx, float x,
+                         float y) {
+    return SUCCEEDED(device.comp->CreateVisual(layer.visual.GetAddressOf())) &&
+           SUCCEEDED(device.comp->CreateSurface(static_cast<UINT>(widthPx),
+                                                static_cast<UINT>(heightPx),
+                                                DXGI_FORMAT_B8G8R8A8_UNORM,
+                                                DXGI_ALPHA_MODE_PREMULTIPLIED,
+                                                layer.surface.GetAddressOf())) &&
+           SUCCEEDED(layer.visual->SetContent(layer.surface.Get())) &&
+           SUCCEEDED(layer.visual->SetOffsetX(x)) && SUCCEEDED(layer.visual->SetOffsetY(y));
 }
 
-bool Carousel::Begin(Device& device, Surface& parent, const RECT& viewportPx, int layerHeightPx,
-                     float dpi) {
+bool Carousel::ClipTo(Device& device, IDCompositionVisual* visual, float left, float top,
+                      float right, float bottom,
+                      Microsoft::WRL::ComPtr<IDCompositionRectangleClip>& clip) {
+    return SUCCEEDED(device.comp->CreateRectangleClip(clip.GetAddressOf())) &&
+           SUCCEEDED(clip->SetLeft(left)) && SUCCEEDED(clip->SetTop(top)) &&
+           SUCCEEDED(clip->SetRight(right)) && SUCCEEDED(clip->SetBottom(bottom)) &&
+           SUCCEEDED(visual->SetClip(clip.Get()));
+}
+
+bool Carousel::Begin(Device& device, Surface& parent, const Setup& setup) {
     End(device);
     if (!device.comp || !parent.Root()) return false;
 
-    leftPx_ = viewportPx.left;
-    topPx_ = viewportPx.top;
-    widthPx_ = viewportPx.right - viewportPx.left;
-    layerHeightPx_ = (std::max)(layerHeightPx, static_cast<int>(viewportPx.bottom - viewportPx.top));
-    dpi_ = dpi > 0.0f ? dpi : 96.0f;
-    if (widthPx_ <= 0 || layerHeightPx_ <= 0) return false;
+    leftPx_ = setup.viewportPx.left;
+    topPx_ = setup.viewportPx.top;
+    widthPx_ = setup.viewportPx.right - setup.viewportPx.left;
+    pageHeightPx_ = (std::max)(setup.pageLayerHeightPx,
+                               static_cast<int>(setup.viewportPx.bottom - setup.viewportPx.top));
+    frameHeightPx_ = setup.frameHeightPx;
+    capPx_ = setup.capPx;
+    fromHeightPx_ = setup.fromHeightPx;
+    dpi_ = setup.dpi > 0.0f ? setup.dpi : 96.0f;
+    if (widthPx_ <= 0 || pageHeightPx_ <= 0 || capPx_ <= 0 || frameHeightPx_ <= capPx_) {
+        return false;
+    }
 
     parent_ = parent.Root();
+    const float from = static_cast<float>(fromHeightPx_);
+    const float cap = static_cast<float>(capPx_);
+    const float width = static_cast<float>(widthPx_);
 
-    // The clip is in the parent's pixels, and the viewport has no offset of its own, so
-    // there is no doubt about which space it is in.
-    Microsoft::WRL::ComPtr<IDCompositionRectangleClip> clip;
-    if (FAILED(device.comp->CreateRectangleClip(clip.GetAddressOf())) ||
-        FAILED(clip->SetLeft(static_cast<float>(viewportPx.left))) ||
-        FAILED(clip->SetTop(static_cast<float>(viewportPx.top))) ||
-        FAILED(clip->SetRight(static_cast<float>(viewportPx.right))) ||
-        FAILED(clip->SetBottom(static_cast<float>(viewportPx.bottom))) ||
-        FAILED(device.comp->CreateVisual(viewport_.GetAddressOf())) ||
-        FAILED(viewport_->SetClip(clip.Get())) || !MakeLayer(device, outgoing_) ||
-        !MakeLayer(device, incoming_) ||
-        FAILED(viewport_->AddVisual(outgoing_.visual.Get(), TRUE, nullptr)) ||
-        FAILED(viewport_->AddVisual(incoming_.visual.Get(), TRUE, nullptr)) ||
-        FAILED(parent_->AddVisual(viewport_.Get(), TRUE, nullptr))) {
+    // Order is paint order: the frame first, the pages above it. With no reference
+    // visual, AddVisual(..., FALSE) puts the new one on top of its siblings.
+    // Each clip is in its
+    // own visual's space, and none of those visuals has an offset of its own.
+    if (FAILED(device.comp->CreateVisual(viewport_.GetAddressOf())) ||
+        !MakeLayer(device, body_, widthPx_, frameHeightPx_, 0.0f, 0.0f) ||
+        !ClipTo(device, body_.visual.Get(), 0.0f, 0.0f, width, from - cap, bodyClip_) ||
+        !MakeLayer(device, cap_, widthPx_, capPx_, 0.0f, from - cap) ||
+        !ClipTo(device, viewport_.Get(), static_cast<float>(setup.viewportPx.left),
+                static_cast<float>(setup.viewportPx.top),
+                static_cast<float>(setup.viewportPx.right), from, viewportClip_) ||
+        !MakeLayer(device, outgoing_, widthPx_, pageHeightPx_, static_cast<float>(leftPx_),
+                   static_cast<float>(topPx_)) ||
+        !MakeLayer(device, incoming_, widthPx_, pageHeightPx_,
+                   static_cast<float>(leftPx_ + widthPx_), static_cast<float>(topPx_)) ||
+        FAILED(viewport_->AddVisual(outgoing_.visual.Get(), FALSE, nullptr)) ||
+        FAILED(viewport_->AddVisual(incoming_.visual.Get(), FALSE, nullptr)) ||
+        FAILED(parent_->AddVisual(body_.visual.Get(), FALSE, nullptr)) ||
+        FAILED(parent_->AddVisual(cap_.visual.Get(), FALSE, nullptr)) ||
+        FAILED(parent_->AddVisual(viewport_.Get(), FALSE, nullptr))) {
         core::Log(L"gfx: carousel could not be set up");
         End(device);
         return false;
     }
-    // Until the slide runs, the incoming page waits off to the side, out of the clip.
-    incoming_.visual->SetOffsetX(static_cast<float>(leftPx_ + widthPx_));
     device.comp->Commit();
     return true;
 }
 
-bool Carousel::Run(Device& device, int direction, int durationMs) {
+bool Carousel::Run(Device& device, int direction, int durationMs, int toHeightPx) {
     if (!Active() || durationMs <= 0) return false;
     const double seconds = durationMs / 1000.0;
     const float width = static_cast<float>(widthPx_);
     const float left = static_cast<float>(leftPx_);
     const float step = direction >= 0 ? width : -width;
+    const float from = static_cast<float>(fromHeightPx_);
+    const float to = static_cast<float>(toHeightPx);
+    const float cap = static_cast<float>(capPx_);
 
     const auto leaving = EaseOut(device, left, left - step, seconds);
     const auto arriving = EaseOut(device, left + step, left, seconds);
-    if (!leaving || !arriving || FAILED(outgoing_.visual->SetOffsetX(leaving.Get())) ||
-        FAILED(incoming_.visual->SetOffsetX(arriving.Get()))) {
+    const auto viewportBottom = EaseOut(device, from, to, seconds);
+    const auto bodyBottom = EaseOut(device, from - cap, to - cap, seconds);
+    const auto capTop = EaseOut(device, from - cap, to - cap, seconds);
+    if (!leaving || !arriving || !viewportBottom || !bodyBottom || !capTop ||
+        FAILED(outgoing_.visual->SetOffsetX(leaving.Get())) ||
+        FAILED(incoming_.visual->SetOffsetX(arriving.Get())) ||
+        FAILED(viewportClip_->SetBottom(viewportBottom.Get())) ||
+        FAILED(bodyClip_->SetBottom(bodyBottom.Get())) ||
+        FAILED(cap_.visual->SetOffsetY(capTop.Get()))) {
         return false;
     }
     device.comp->Commit();
@@ -97,9 +126,17 @@ bool Carousel::Run(Device& device, int direction, int durationMs) {
 }
 
 void Carousel::End(Device& device) {
-    if (parent_ && viewport_) parent_->RemoveVisual(viewport_.Get());
+    if (parent_) {
+        if (viewport_) parent_->RemoveVisual(viewport_.Get());
+        if (body_.visual) parent_->RemoveVisual(body_.visual.Get());
+        if (cap_.visual) parent_->RemoveVisual(cap_.visual.Get());
+    }
+    body_ = Layer{};
+    cap_ = Layer{};
     outgoing_ = Layer{};
     incoming_ = Layer{};
+    bodyClip_.Reset();
+    viewportClip_.Reset();
     viewport_.Reset();
     parent_.Reset();
     if (device.comp) device.comp->Commit();

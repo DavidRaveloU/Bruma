@@ -56,10 +56,17 @@ private:
     void SwitchTo(int index);
     // Lays the frame out for the current page, and resizes the window if it is up.
     void Relayout();
-    // Slides the page area from one page to the other on the compositor; false when it
-    // cannot (hidden, animations off), and the caller repaints at once.
-    bool SlidePages(int from, int to);
+    // Slides the page area from one page to the other, and the frame from one height to
+    // the other, on the compositor; false when it cannot (hidden, animations off), and
+    // the caller repaints at once.
+    bool SlidePages(int from, int to, int fromHeightPx);
+    // Ends a slide that ran its course: the window takes its final height. AbortSlide
+    // drops one without that, for a window that is being shown again or rebuilt.
     void EndSlide();
+    void AbortSlide();
+    // The frame (background, tabs, border) and, when a page is given, the page in it.
+    void PaintFrame(ID2D1DeviceContext* context, float width, float height, IslandPage* page,
+                    unsigned live);
     void BeginMotion(Phase phase);
     void EndMotion();
 
@@ -82,6 +89,7 @@ private:
     int hoverControl_ = -1;
     bool trackingLeave_ = false;
     bool visible_ = false;
+    bool sliding_ = false; // a page change is running on the carousel
     Phase phase_ = Phase::Idle;
 };
 

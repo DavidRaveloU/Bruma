@@ -22,6 +22,9 @@ constexpr UINT kMotionSlackMs = 20;
 constexpr float kRadius = 12.0f;
 constexpr float kStrokeWidth = 1.0f;
 constexpr float kTabRadius = 14.0f;
+// How much of the bottom edge of the frame rides the lower border while the height
+// changes; more than the corner radius plus the stroke.
+constexpr float kCapDip = 16.0f;
 constexpr float kLiveDotRadius = 2.5f;
 // The island grows from the middle of its top edge.
 constexpr float kPivotX = 0.5f;
@@ -108,35 +111,82 @@ void IslandPanel::Relayout() {
 
 void IslandPanel::SwitchTo(int index) {
     if (index < 0 || index >= static_cast<int>(pages_.size()) || index == current_) return;
+    EndSlide();
+    RECT before{};
+    GetWindowRect(hwnd_, &before);
     const int from = current_;
     current_ = index;
     pages_[static_cast<size_t>(current_)]->Opened();
     hoverControl_ = -1;
     Relayout();
-    if (!SlidePages(from, index)) Paint();
+    if (!SlidePages(from, index, before.bottom - before.top)) Paint();
+}
+
+void IslandPanel::AbortSlide() {
+    KillTimer(hwnd_, kSlideTimer);
+    sliding_ = false;
+    if (device_) carousel_.End(*device_);
 }
 
 void IslandPanel::EndSlide() {
+    if (!sliding_) return;
     KillTimer(hwnd_, kSlideTimer);
-    if (!carousel_.Active()) return;
-    carousel_.End(*device_);
+    sliding_ = false;
+    // The window takes its final height and the surface the finished picture while the
+    // layers still cover it, so removing them reveals the same thing.
+    Relayout();
     Paint();
+    carousel_.End(*device_);
 }
 
-bool IslandPanel::SlidePages(int from, int to) {
-    EndSlide();
+bool IslandPanel::SlidePages(int from, int to, int fromHeightPx) {
     if (!visible_ || !surface_.Valid() || !platform::AnimationsEnabled()) return false;
 
     RECT client{};
     GetClientRect(hwnd_, &client);
+    const int toHeightPx = client.bottom;
+    const int tallPx = (std::max)(fromHeightPx, toHeightPx);
     const float dpi = Dpi();
     const auto px = [dpi](float dip) { return MulDiv(static_cast<int>(dip), static_cast<int>(dpi), 96); };
+
+    // The window is as tall as the taller page for the length of the motion.
+    if (tallPx != toHeightPx) {
+        RECT now{};
+        GetWindowRect(hwnd_, &now);
+        SetWindowPos(hwnd_, nullptr, now.left, now.top, now.right - now.left, tallPx,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
     IslandPage& leaving = *pages_[static_cast<size_t>(from)];
     IslandPage& arriving = *pages_[static_cast<size_t>(to)];
-    const RECT viewport{0, px(layout_.pageTop), client.right, client.bottom};
-    const int layerHeight = (std::max)(px(leaving.HeightDip()), px(arriving.HeightDip()));
-    if (!carousel_.Begin(*device_, surface_, viewport, layerHeight, dpi)) return false;
+    gfx::Carousel::Setup setup;
+    setup.viewportPx = RECT{0, px(layout_.pageTop), client.right, tallPx};
+    setup.pageLayerHeightPx = (std::max)(px(leaving.HeightDip()), px(arriving.HeightDip()));
+    setup.frameHeightPx = tallPx;
+    setup.capPx = px(kCapDip);
+    setup.fromHeightPx = fromHeightPx;
+    setup.dpi = dpi;
+    if (!carousel_.Begin(*device_, surface_, setup)) return false;
 
+    const unsigned live = LiveMask();
+    const float tallDip = static_cast<float>(tallPx) * 96.0f / dpi;
+    carousel_.DrawFrameBody(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
+        PaintFrame(context, width, height, nullptr, live);
+    });
+    // The cap holds the bottom edge of the same frame, cut from its lowest rows.
+    carousel_.DrawFrameCap(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
+        IslandPalette palette;
+        palette.Create(context);
+        D2D1_MATRIX_3X2_F base;
+        context->GetTransform(&base);
+        context->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, height - tallDip) * base);
+        const float half = kStrokeWidth * 0.5f;
+        const D2D1_RECT_F bounds = D2D1::RectF(half, half, width - half, tallDip - half);
+        ui::FillPill(context, palette.background.Get(), ui::RoundedRect(bounds, kRadius));
+        ui::StrokePill(context, palette.border.Get(), ui::RoundedRect(bounds, kRadius),
+                       kStrokeWidth);
+        context->SetTransform(base);
+    });
     const auto paintPage = [](IslandPage& page) {
         return [&page](ID2D1DeviceContext* context, float, float) {
             IslandPalette palette;
@@ -146,10 +196,11 @@ bool IslandPanel::SlidePages(int from, int to) {
     };
     carousel_.DrawOutgoing(*device_, paintPage(leaving));
     carousel_.DrawIncoming(*device_, paintPage(arriving));
-    // The frame (background, tabs, border) repaints without the page: the two layers
-    // carry it for the length of the slide.
+
+    // The surface of the window is blank for the length of the slide: the layers carry it.
+    sliding_ = true;
     Paint();
-    if (!carousel_.Run(*device_, to > from ? 1 : -1, th::motion::PageSlideMs)) {
+    if (!carousel_.Run(*device_, to > from ? 1 : -1, th::motion::PageSlideMs, toHeightPx)) {
         EndSlide();
         return true;
     }
@@ -206,10 +257,7 @@ bool IslandPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     // before it appears, so the first frame is never the finished panel.
     KillTimer(hwnd_, kMotionTimer);
     phase_ = Phase::Idle;
-    if (carousel_.Active()) {
-        KillTimer(hwnd_, kSlideTimer);
-        carousel_.End(*device_);
-    }
+    AbortSlide();
     SetWindowPos(hwnd_, HWND_TOPMOST, left, top, widthPx, heightPx, SWP_NOACTIVATE);
     Paint();
     const bool animate = platform::AnimationsEnabled();
@@ -265,7 +313,7 @@ void IslandPanel::EndMotion() {
 }
 
 void IslandPanel::Tick() {
-    if (!visible_ || pages_.empty()) return;
+    if (!visible_ || pages_.empty() || sliding_) return;
     IslandPage& page = *pages_[static_cast<size_t>(current_)];
     // The page grew or shrank (a source came, an item was copied): resize, repaint.
     if (page.HeightDip() != pageHeight_) {
@@ -274,6 +322,48 @@ void IslandPanel::Tick() {
         return;
     }
     if (page.Dirty() || LiveMask() != liveMask_) Paint();
+}
+
+void IslandPanel::PaintFrame(ID2D1DeviceContext* context, float width, float height,
+                             IslandPage* page, unsigned live) {
+    IslandPalette palette;
+    palette.Create(context);
+
+    // Half the stroke would be clipped if the border sat on the surface edge.
+    const float half = kStrokeWidth * 0.5f;
+    const D2D1_RECT_F bounds = D2D1::RectF(half, half, width - half, height - half);
+    ui::FillPill(context, palette.background.Get(), ui::RoundedRect(bounds, kRadius));
+
+    // The tabs: the current one lit, a dot on those with something going on.
+    for (int i = 0; i < layout_.tabCount; ++i) {
+        const D2D1_RECT_F rect = layout_.tab[i];
+        const bool selected = i == current_;
+        if (selected) {
+            ui::FillPill(context, palette.accentSoft.Get(), ui::RoundedRect(rect, kTabRadius));
+        } else if (i == hoverTab_) {
+            ui::FillPill(context, palette.hoverBg.Get(), ui::RoundedRect(rect, kTabRadius));
+        }
+        const IslandPage& tabPage = *pages_[static_cast<size_t>(i)];
+        ui::DrawGlyph(context, tabPage.Glyph(),
+                      tabPage.GlyphIsSymbol() ? tabSymbols_.Get() : tabIcons_.Get(),
+                      selected ? palette.text.Get() : palette.dim.Get(), rect);
+        if (live & (1u << i)) {
+            ui::DrawDot(context, palette.accent.Get(),
+                        D2D1::Point2F(rect.right - 7.0f, rect.top + 6.0f), kLiveDotRadius);
+        }
+    }
+
+    // The page paints in its own coordinates, below the tabs.
+    D2D1_MATRIX_3X2_F base;
+    context->GetTransform(&base);
+    if (page) {
+        context->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, layout_.pageTop) * base);
+        page->Paint(context, palette, hoverControl_);
+        context->SetTransform(base);
+    }
+
+    ui::StrokePill(context, palette.border.Get(), ui::RoundedRect(bounds, kRadius),
+                   kStrokeWidth);
 }
 
 void IslandPanel::Paint() {
@@ -293,44 +383,7 @@ void IslandPanel::Paint() {
     const unsigned live = LiveMask();
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
-        IslandPalette palette;
-        palette.Create(context);
-
-        // Half the stroke would be clipped if the border sat on the surface edge.
-        const float half = kStrokeWidth * 0.5f;
-        const D2D1_RECT_F bounds = D2D1::RectF(half, half, width - half, height - half);
-        ui::FillPill(context, palette.background.Get(), ui::RoundedRect(bounds, kRadius));
-
-        // The tabs: the current one lit, a dot on those with something going on.
-        for (int i = 0; i < layout_.tabCount; ++i) {
-            const D2D1_RECT_F rect = layout_.tab[i];
-            const bool selected = i == current_;
-            if (selected) {
-                ui::FillPill(context, palette.accentSoft.Get(), ui::RoundedRect(rect, kTabRadius));
-            } else if (i == hoverTab_) {
-                ui::FillPill(context, palette.hoverBg.Get(), ui::RoundedRect(rect, kTabRadius));
-            }
-            const IslandPage& tabPage = *pages_[static_cast<size_t>(i)];
-            ui::DrawGlyph(context, tabPage.Glyph(),
-                          tabPage.GlyphIsSymbol() ? tabSymbols_.Get() : tabIcons_.Get(),
-                          selected ? palette.text.Get() : palette.dim.Get(), rect);
-            if (live & (1u << i)) {
-                ui::DrawDot(context, palette.accent.Get(),
-                            D2D1::Point2F(rect.right - 7.0f, rect.top + 6.0f), kLiveDotRadius);
-            }
-        }
-
-        // The page paints in its own coordinates, below the tabs.
-        D2D1_MATRIX_3X2_F base;
-        context->GetTransform(&base);
-        if (!carousel_.Active()) {
-            context->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, layout_.pageTop) * base);
-            page.Paint(context, palette, hoverControl_);
-            context->SetTransform(base);
-        }
-
-        ui::StrokePill(context, palette.border.Get(), ui::RoundedRect(bounds, kRadius),
-                       kStrokeWidth);
+        if (!sliding_) PaintFrame(context, width, height, &page, live);
     });
 
     liveMask_ = live;
@@ -434,11 +487,8 @@ LRESULT IslandPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         const auto* target = reinterpret_cast<const RECT*>(lParam);
         SetWindowPos(hwnd_, nullptr, target->left, target->top, target->right - target->left,
                      target->bottom - target->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        if (device_) {
-            KillTimer(hwnd_, kSlideTimer);
-            carousel_.End(*device_);
-            surface_.Detach(*device_);
-        }
+        AbortSlide();
+        if (device_) surface_.Detach(*device_);
         Paint();
         return 0;
     }

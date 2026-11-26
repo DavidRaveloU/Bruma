@@ -115,5 +115,9 @@ that leaves and the one that arrives are painted once into a visual each, under 
 clipped to the area below the tabs, and the compositor moves them. The frame (background,
 tabs, border) stays still and is repainted without the page while the slide runs. The
 direction follows the tab order, so going to a later tab brings the page in from the right.
-The window height still changes at once, as before. With animations off the page swaps
-immediately.
+The height changes with it. The window is as tall as the taller of the two pages for the
+length of the motion; the frame is a tall body visual clipped to the current height, plus
+a short cap visual that holds the bottom edge (corners and stroke) and rides the clip's
+lower border, so the island grows or shrinks without ever distorting its shape. The
+window's own surface stays blank meanwhile, and the final height and picture are applied
+under the layers before they are removed. With animations off the page swaps immediately.
