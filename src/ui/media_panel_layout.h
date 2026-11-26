@@ -19,6 +19,8 @@ struct MediaPanelLayout {
 
     // The progress bar: the track, and the two times under its ends.
     D2D1_RECT_F track{};
+    // Where the pointer grabs the bar: the track is thin, so the area around it counts.
+    D2D1_RECT_F trackHit{};
     D2D1_RECT_F elapsed{};
     D2D1_RECT_F total{};
 
@@ -35,5 +37,8 @@ struct MediaPanelLayout {
 // Pure geometry, no GPU. `sources` is how many apps have a media session. Everything
 // lies inside the panel and the rows stack downward without overlapping.
 MediaPanelLayout ComputeMediaPanelLayout(int sources);
+
+// How far along the track a pointer at `x` is, 0 to 1, clamped to the track's ends.
+float TrackFraction(const D2D1_RECT_F& track, float x);
 
 } // namespace bruma::ui

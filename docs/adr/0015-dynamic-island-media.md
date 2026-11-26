@@ -121,3 +121,26 @@ a short cap visual that holds the bottom edge (corners and stroke) and rides the
 lower border, so the island grows or shrinks without ever distorting its shape. The
 window's own surface stays blank meanwhile, and the final height and picture are applied
 under the layers before they are removed. With animations off the page swaps immediately.
+
+## The music page in motion
+
+The transport icons are vector shapes, not font glyphs (`ui/transport_icons`): play and
+pause are the same two shapes morphing corner by corner, so the triangle splits into the
+two bars; previous and next are a triangle and a bar, rounded by a stroke. Pure geometry,
+with tests.
+
+What changes on the page animates: a new track slides the title and artist out one way
+while they fade and the new ones in from the other (the direction follows next or
+previous), and the cover crossfades with a small settle; hovering fades a control's disc
+and brightens its icon, pressing dips it, previous and next nudge the way they point; the
+progress bar grows a handle under the pointer, and pressing or dragging it seeks
+(`Media::Seek`, shown at once without waiting for the app to report it).
+
+These live inside the page's pixels, where the compositor cannot move them, so the page
+reports `Animating()` and the panel repaints it every 16 ms until it settles, then stops:
+a page that is still costs nothing. This is a deliberate exception to the rule of not
+repainting per frame, bounded to the length of each transition. The curves and the
+`Approach` helper for reversible fades are in `core/motion.h`.
+
+The cover is told apart by a version counter (`Media::ArtVersion`), not by the buffer's
+address: a same-sized cover reuses the buffer, which left the old picture on screen.

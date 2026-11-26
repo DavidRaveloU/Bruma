@@ -64,6 +64,15 @@ public:
     // The control at a point, or -1. Control ids are the page's own.
     virtual int HitAt(float x, float y) const = 0;
     virtual PageReaction Click(int control) = 0;
+    // The pointer went down on `control` at (x, y). Defaults to a click; a page that
+    // shows a pressed state or a slider takes it over. The panel keeps the pointer
+    // captured until the button is up, and feeds Drag and Release meanwhile.
+    virtual PageReaction Press(int control, float /*x*/, float /*y*/) { return Click(control); }
+    virtual PageReaction Drag(float /*x*/, float /*y*/) { return PageReaction::None; }
+    virtual PageReaction Release() { return PageReaction::None; }
+    // Whether the page is mid-animation, so the panel repaints it every frame until it
+    // settles. A page that is still costs nothing.
+    virtual bool Animating() const { return false; }
     // A typed character (WM_CHAR): printable ones, plus backspace (8), tab (9) and
     // enter (13).
     virtual PageReaction Typed(wchar_t) { return PageReaction::None; }

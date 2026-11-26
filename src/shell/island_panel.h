@@ -64,6 +64,9 @@ private:
     // drops one without that, for a window that is being shown again or rebuilt.
     void EndSlide();
     void AbortSlide();
+    // What a page asked for after a press, a drag or a release.
+    void React(PageReaction reaction);
+    void EndCapture();
     // The frame (background, tabs, border) and, when a page is given, the page in it.
     void PaintFrame(ID2D1DeviceContext* context, float width, float height, IslandPage* page,
                     unsigned live);
@@ -89,6 +92,8 @@ private:
     int hoverControl_ = -1;
     bool trackingLeave_ = false;
     bool visible_ = false;
+    bool captured_ = false;   // the pointer is held by a page (a press, a drag)
+    bool frameTimer_ = false; // a page is animating and repaints every frame
     bool sliding_ = false; // a page change is running on the carousel
     Phase phase_ = Phase::Idle;
 };

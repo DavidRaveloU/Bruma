@@ -43,6 +43,11 @@ inline constexpr int IslandCloseMs = 200;
 inline constexpr float IslandScaleFrom = 0.6f;
 // The island swaps one page for another by sliding them sideways.
 inline constexpr int PageSlideMs = 240;
+// The music page: a new track, the play/pause morph, a hovered or pressed control.
+inline constexpr int TrackChangeMs = 380;
+inline constexpr int PlayMorphMs = 240;
+inline constexpr int ControlFadeMs = 140;
+inline constexpr int ControlKickMs = 320;
 
 // A banner that arrives on its own is allowed to be noticed: it slides in.
 inline constexpr int ToastOpenMs = 320;

@@ -1,7 +1,12 @@
 #include "shell/media_page.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
 #include "ui/media_panel_layout.h"
 #include "ui/primitives.h"
+#include "ui/transport_icons.h"
 
 namespace bruma::shell {
 
@@ -17,6 +22,72 @@ constexpr float kChipTextInset = 12.0f;
 constexpr float kPlayingDotRadius = 3.0f;
 // With nothing playing the page is only a message.
 constexpr float kIdleHeightDip = 132.0f;
+
+// The widths of the strokes that round the transport icons, and how far a new title
+// travels while it slides in.
+constexpr float kIconStroke = 2.0f;
+constexpr float kPlayIconW = 16.0f;
+constexpr float kPlayIconH = 18.0f;
+constexpr float kSkipIconW = 17.0f;
+constexpr float kSkipIconH = 14.0f;
+constexpr float kTextTravel = 16.0f;
+constexpr float kCoverSettleScale = 0.9f;
+constexpr float kPressScale = 0.9f;
+constexpr float kKickTravel = 6.0f;
+constexpr float kBarGrow = 1.0f;       // how much taller the track gets under the pointer
+constexpr float kKnobRadius = 6.0f;
+
+long long NowMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+D2D1_MATRIX_3X2_F ScaleAbout(const D2D1_POINT_2F& centre, float scale) {
+    return D2D1::Matrix3x2F::Scale(scale, scale, centre);
+}
+
+// Fills an icon, a pair of convex shapes in the unit square mapped onto `box`, and
+// rounds its corners with a stroke of the same colour. The stroke also closes the
+// hairline where two halves of the play triangle meet.
+void DrawIconShapes(ID2D1DeviceContext* context, const ui::IconShape (&shapes)[2],
+                    const D2D1_RECT_F& box, ID2D1Brush* brush) {
+    ComPtr<ID2D1Factory> factory;
+    context->GetFactory(factory.GetAddressOf());
+    if (!factory) return;
+    ComPtr<ID2D1StrokeStyle> style;
+    factory->CreateStrokeStyle(
+        D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                    D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND),
+        nullptr, 0, style.GetAddressOf());
+
+    const float inset = kIconStroke * 0.5f;
+    const float width = box.right - box.left - kIconStroke;
+    const float height = box.bottom - box.top - kIconStroke;
+    const auto map = [&](const ui::IconPoint& p) {
+        return D2D1::Point2F(box.left + inset + p.x * width, box.top + inset + p.y * height);
+    };
+    for (const ui::IconShape& shape : shapes) {
+        ComPtr<ID2D1PathGeometry> geometry;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (FAILED(factory->CreatePathGeometry(geometry.GetAddressOf())) ||
+            FAILED(geometry->Open(sink.GetAddressOf()))) {
+            continue;
+        }
+        sink->BeginFigure(map(shape.corner[0]), D2D1_FIGURE_BEGIN_FILLED);
+        for (int i = 1; i < 4; ++i) sink->AddLine(map(shape.corner[i]));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->Close();
+        context->FillGeometry(geometry.Get(), brush);
+        context->DrawGeometry(geometry.Get(), brush, kIconStroke, style.Get());
+    }
+}
+
+D2D1_RECT_F CentredBox(const D2D1_RECT_F& rect, float width, float height, float dx = 0.0f) {
+    const float cx = (rect.left + rect.right) * 0.5f + dx;
+    const float cy = (rect.top + rect.bottom) * 0.5f;
+    return D2D1::RectF(cx - width * 0.5f, cy - height * 0.5f, cx + width * 0.5f,
+                       cy + height * 0.5f);
+}
 
 bool Inside(const D2D1_RECT_F& rect, float x, float y) {
     return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
@@ -53,31 +124,40 @@ float MediaPage::HeightDip() const {
 bool MediaPage::Dirty() const {
     return !(media_->State() == painted_) ||
            media_->Timeline().positionMs / 1000 != paintedSecond_ ||
-           media_->Art().data() != paintedCover_;
+           media_->ArtVersion() != paintedCover_;
 }
 
 void MediaPage::Opened() {
     cover_.Reset();
-    coverFrom_ = nullptr;
+    coverPrev_.Reset();
+    coverVersion_ = 0;
+    // What is showing now is the starting point: nothing animates into the page opening.
+    settled_ = false;
+    pressed_ = -1;
+    seeking_ = false;
 }
 
 ID2D1Bitmap* MediaPage::CoverBitmap(ID2D1DeviceContext* context) {
     const std::vector<std::uint8_t>& pixels = media_->Art();
     const int px = media_->ArtPx();
-    if (pixels.empty() || px <= 0) {
+    const bool hasArt = !pixels.empty() && px > 0;
+    const unsigned version = media_->ArtVersion();
+    if (version != coverVersion_) {
+        // A new cover (or none): the old one stays under it while the new one fades in.
+        // A page that has not painted since it opened has nothing to fade from.
+        if (settled_ && (cover_ || hasArt)) {
+            coverPrev_ = cover_;
+            coverMotion_.Start(NowMs(), th::motion::TrackChangeMs);
+        }
         cover_.Reset();
-        coverFrom_ = nullptr;
-        return nullptr;
-    }
-    // New pixels mean a new track.
-    if (!cover_ || coverFrom_ != pixels.data()) {
-        cover_.Reset();
-        context->CreateBitmap(
-            D2D1::SizeU(px, px), pixels.data(), px * 4,
-            D2D1::BitmapProperties(
-                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
-            cover_.GetAddressOf());
-        coverFrom_ = pixels.data();
+        coverVersion_ = version;
+        if (hasArt) {
+            context->CreateBitmap(
+                D2D1::SizeU(px, px), pixels.data(), px * 4,
+                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                                                         D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                cover_.GetAddressOf());
+        }
     }
     return cover_.Get();
 }
@@ -86,6 +166,9 @@ int MediaPage::HitAt(float x, float y) const {
     const core::MediaState state = media_->State();
     if (!state.active) return -1;
     const ui::MediaPanelLayout layout = ui::ComputeMediaPanelLayout(state.sources);
+    if (state.sources >= 0 && media_->Timeline().durationMs > 0 && Inside(layout.trackHit, x, y)) {
+        return kSeekBar;
+    }
     if (Inside(layout.playPause, x, y)) return 1;
     if (Inside(layout.previous, x, y)) return 0;
     if (Inside(layout.next, x, y)) return 2;
@@ -98,11 +181,47 @@ int MediaPage::HitAt(float x, float y) const {
 PageReaction MediaPage::Click(int control) {
     // The page stays open: the controls change what is playing, and the repaint
     // comes with the next poll of the session.
-    if (control == 0) media_->Previous();
-    else if (control == 1) media_->PlayPause();
-    else if (control == 2) media_->Next();
-    else if (control >= kChipBase) media_->Select(control - kChipBase);
-    return PageReaction::None;
+    if (control == 0) {
+        slideDir_ = -1;
+        kick_[0].Start(NowMs(), th::motion::ControlKickMs);
+        media_->Previous();
+    } else if (control == 1) {
+        media_->PlayPause();
+    } else if (control == 2) {
+        slideDir_ = 1;
+        kick_[1].Start(NowMs(), th::motion::ControlKickMs);
+        media_->Next();
+    } else if (control >= kChipBase) {
+        media_->Select(control - kChipBase);
+    }
+    return PageReaction::Repaint;
+}
+
+PageReaction MediaPage::Press(int control, float x, float) {
+    if (control == kSeekBar) {
+        seeking_ = true;
+        pressed_ = -1;
+        seekFraction_ = ui::TrackFraction(D2D1::RectF(barLeft_, 0.0f, barRight_, 1.0f), x);
+        return PageReaction::Repaint;
+    }
+    pressed_ = control;
+    return Click(control);
+}
+
+PageReaction MediaPage::Drag(float x, float) {
+    if (!seeking_) return PageReaction::None;
+    seekFraction_ = ui::TrackFraction(D2D1::RectF(barLeft_, 0.0f, barRight_, 1.0f), x);
+    return PageReaction::Repaint;
+}
+
+PageReaction MediaPage::Release() {
+    pressed_ = -1;
+    if (seeking_) {
+        seeking_ = false;
+        const long long duration = media_->Timeline().durationMs;
+        media_->Seek(static_cast<long long>(seekFraction_ * static_cast<float>(duration)));
+    }
+    return PageReaction::Repaint;
 }
 
 void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette, int hover) {
@@ -111,67 +230,178 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     const std::vector<core::MediaSource> sources = media_->Sources();
     const ui::MediaPanelLayout layout = ui::ComputeMediaPanelLayout(state.active ? state.sources : 0);
 
+    const long long now = NowMs();
+    const long long elapsed = settled_ ? (std::min)(now - lastPaintMs_, 100LL) : 0;
+    lastPaintMs_ = now;
+
+    // What changed since the last paint becomes motion, except on the first paint after
+    // the page opens, which only adopts what is there.
+    if (state.title != titleShown_ || state.artist != artistShown_) {
+        if (settled_) {
+            titlePrev_ = titleShown_;
+            artistPrev_ = artistShown_;
+            textMotion_.Start(now, th::motion::TrackChangeMs);
+        }
+        titleShown_ = state.title;
+        artistShown_ = state.artist;
+    }
+    const float morphTarget = state.playing ? 1.0f : 0.0f;
+    morph_ = settled_ ? core::Approach(morph_, morphTarget, elapsed, th::motion::PlayMorphMs)
+                      : morphTarget;
+    const int fadeMs = th::motion::ControlFadeMs;
+    const float barTarget = (hover == kSeekBar || seeking_) ? 1.0f : 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        hover_[i] = core::Approach(hover_[i], hover == i ? 1.0f : 0.0f, elapsed, fadeMs);
+        press_[i] = core::Approach(press_[i], pressed_ == i ? 1.0f : 0.0f, elapsed, fadeMs);
+    }
+    for (int i = 0; i < ui::kMaxMediaChips; ++i) {
+        chipHover_[i] =
+            core::Approach(chipHover_[i], hover == kChipBase + i ? 1.0f : 0.0f, elapsed, fadeMs);
+    }
+    barHover_ = core::Approach(barHover_, barTarget, elapsed, fadeMs);
+    barLeft_ = layout.track.left;
+    barRight_ = layout.track.right;
+
     const auto drawText = [&](const std::wstring& value, IDWriteTextFormat* format,
                               const D2D1_RECT_F& rect, ID2D1Brush* brush) {
         context->DrawText(value.c_str(), static_cast<UINT32>(value.size()), format, rect, brush,
                           D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    };
+    // A line of text that, while the track changes, slides out one way as it fades and
+    // the new one slides in from the other.
+    const auto drawSliding = [&](const std::wstring& current, const std::wstring& previous,
+                                 IDWriteTextFormat* format, const D2D1_RECT_F& rect,
+                                 ID2D1SolidColorBrush* brush) {
+        if (!textMotion_.Running(now)) {
+            drawText(current, format, rect, brush);
+            return;
+        }
+        const float p = textMotion_.Progress(now);
+        const float dir = static_cast<float>(slideDir_);
+        const auto shifted = [&](float dx) {
+            return D2D1::RectF(rect.left + dx, rect.top, rect.right + dx, rect.bottom);
+        };
+        brush->SetOpacity(1.0f - p);
+        drawText(previous, format, shifted(-dir * kTextTravel * p), brush);
+        brush->SetOpacity(p);
+        drawText(current, format, shifted(dir * kTextTravel * (1.0f - p)), brush);
+        brush->SetOpacity(1.0f);
     };
 
     if (!state.active) {
         drawText(L"Nothing playing", title_.Get(),
                  D2D1::RectF(0.0f, 0.0f, layout.widthDip, kIdleHeightDip), palette.dim.Get());
     } else {
-        // The cover: the track's picture, or a plain soft tile without one.
-        const D2D1_ROUNDED_RECT coverShape = ui::RoundedRect(layout.cover, kCoverRadius);
+        // The cover: the picture of the track, or a plain soft tile without one. When it
+        // changes the old one stays put and the new one settles in over it.
         ID2D1Bitmap* cover = CoverBitmap(context);
-        ComPtr<ID2D1BitmapBrush> coverBrush;
-        if (cover && SUCCEEDED(context->CreateBitmapBrush(cover, coverBrush.GetAddressOf()))) {
-            const float scale =
-                (layout.cover.right - layout.cover.left) / static_cast<float>(media_->ArtPx());
-            coverBrush->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            coverBrush->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
-                                     D2D1::Matrix3x2F::Translation(layout.cover.left, layout.cover.top));
-            context->FillRoundedRectangle(coverShape, coverBrush.Get());
+        D2D1_MATRIX_3X2_F base;
+        context->GetTransform(&base);
+        const auto drawCover = [&](ID2D1Bitmap* bitmap, float opacity, float scale) {
+            const D2D1_ROUNDED_RECT shape = ui::RoundedRect(layout.cover, kCoverRadius);
+            context->SetTransform(ScaleAbout(Centre(layout.cover), scale) * base);
+            ComPtr<ID2D1BitmapBrush> brush;
+            if (bitmap && SUCCEEDED(context->CreateBitmapBrush(bitmap, brush.GetAddressOf()))) {
+                const float fit =
+                    (layout.cover.right - layout.cover.left) / static_cast<float>(media_->ArtPx());
+                brush->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                brush->SetTransform(D2D1::Matrix3x2F::Scale(fit, fit) *
+                                    D2D1::Matrix3x2F::Translation(layout.cover.left, layout.cover.top));
+                brush->SetOpacity(opacity);
+                context->FillRoundedRectangle(shape, brush.Get());
+            } else {
+                palette.accentSoft->SetOpacity(opacity);
+                context->FillRoundedRectangle(shape, palette.accentSoft.Get());
+                palette.accentSoft->SetOpacity(1.0f);
+            }
+            context->SetTransform(base);
+        };
+        if (coverMotion_.Running(now)) {
+            const float p = coverMotion_.Progress(now);
+            drawCover(coverPrev_.Get(), 1.0f, 1.0f);
+            drawCover(cover, p, kCoverSettleScale + (1.0f - kCoverSettleScale) * p);
         } else {
-            context->FillRoundedRectangle(coverShape, palette.accentSoft.Get());
+            coverPrev_.Reset();
+            drawCover(cover, 1.0f, 1.0f);
         }
 
-        drawText(state.title, title_.Get(), layout.title, palette.text.Get());
-        drawText(state.artist, artist_.Get(), layout.artist, palette.dim.Get());
+        drawSliding(state.title, titlePrev_, title_.Get(), layout.title, palette.text.Get());
+        drawSliding(state.artist, artistPrev_, artist_.Get(), layout.artist, palette.dim.Get());
 
-        // Progress: the track, what has played, and the times at its ends. A stream
-        // with no length shows an empty track and no times.
-        ui::FillPill(context, palette.track.Get(), ui::RoundedRect(layout.track, kTrackRadius));
-        const float progress = core::MediaProgress(timeline);
+        // Progress: the track, what has played, a handle that appears under the pointer,
+        // and the times at its ends. A stream with no length shows an empty track and no
+        // times. While dragging, the bar shows where the drag would land.
+        const float progress = seeking_ ? seekFraction_ : core::MediaProgress(timeline);
+        D2D1_RECT_F track = layout.track;
+        track.top -= kBarGrow * barHover_;
+        track.bottom += kBarGrow * barHover_;
+        const float trackRadius = (track.bottom - track.top) * 0.5f;
+        ui::FillPill(context, palette.track.Get(), ui::RoundedRect(track, trackRadius));
         if (progress > 0.0f) {
-            D2D1_RECT_F played = layout.track;
+            D2D1_RECT_F played = track;
             played.right = played.left + (played.right - played.left) * progress;
-            ui::FillPill(context, palette.accent.Get(), ui::RoundedRect(played, kTrackRadius));
+            ui::FillPill(context, palette.accent.Get(), ui::RoundedRect(played, trackRadius));
+        }
+        if (barHover_ > 0.0f && timeline.durationMs > 0) {
+            const float x = track.left + (track.right - track.left) * progress;
+            palette.text->SetOpacity(barHover_);
+            ui::DrawDot(context, palette.text.Get(),
+                        D2D1::Point2F(x, (track.top + track.bottom) * 0.5f), kKnobRadius * barHover_);
+            palette.text->SetOpacity(1.0f);
         }
         if (timeline.durationMs > 0) {
-            drawText(core::FormatClock(timeline.positionMs), elapsed_.Get(), layout.elapsed,
-                     palette.dim.Get());
+            const long long shown =
+                seeking_ ? static_cast<long long>(seekFraction_ * static_cast<float>(timeline.durationMs))
+                         : timeline.positionMs;
+            drawText(core::FormatClock(shown), elapsed_.Get(), layout.elapsed,
+                     seeking_ ? palette.text.Get() : palette.dim.Get());
             drawText(core::FormatClock(timeline.durationMs), total_.Get(), layout.total,
                      palette.dim.Get());
         }
 
-        // Transport. The side buttons are plain glyphs that light up under the
-        // pointer; play/pause is the accent disc.
-        const auto sideButton = [&](const D2D1_RECT_F& rect, const wchar_t* glyph, bool hot) {
-            if (hot) {
-                ui::DrawDot(context, palette.hoverBg.Get(), Centre(rect), (rect.right - rect.left) * 0.5f);
+        // Transport. The side buttons are vector icons that brighten and show a soft
+        // disc under the pointer, dip when pressed and nudge the way they point when
+        // clicked; play/pause is the accent disc, its icon morphing between the two.
+        const auto sideButton = [&](int index, const D2D1_RECT_F& rect, bool next) {
+            const float amount = hover_[index];
+            const D2D1_POINT_2F centre = Centre(rect);
+            context->SetTransform(ScaleAbout(centre, 1.0f - (1.0f - kPressScale) * press_[index]) * base);
+            palette.hoverBg->SetOpacity(amount);
+            ui::DrawDot(context, palette.hoverBg.Get(), centre, (rect.right - rect.left) * 0.5f);
+            palette.hoverBg->SetOpacity(1.0f);
+
+            const core::Transition& kick = kick_[next ? 1 : 0];
+            float nudge = 0.0f;
+            if (kick.Running(now)) {
+                nudge = (next ? 1.0f : -1.0f) * kKickTravel *
+                        std::sin(3.14159265f * kick.Progress(now));
             }
-            ui::DrawGlyph(context, glyph, icons_.Get(), hot ? palette.text.Get() : palette.dim.Get(),
-                          rect);
+            ui::IconShape shapes[2];
+            ui::SkipShapes(next, shapes);
+            const D2D1_RECT_F box = CentredBox(rect, kSkipIconW, kSkipIconH, nudge);
+            palette.dim->SetOpacity(1.0f - amount);
+            DrawIconShapes(context, shapes, box, palette.dim.Get());
+            palette.dim->SetOpacity(1.0f);
+            palette.text->SetOpacity(amount);
+            DrawIconShapes(context, shapes, box, palette.text.Get());
+            palette.text->SetOpacity(1.0f);
+            context->SetTransform(base);
         };
-        sideButton(layout.previous, th::glyph::Previous, hover == 0);
-        sideButton(layout.next, th::glyph::Next, hover == 2);
+        sideButton(0, layout.previous, false);
+        sideButton(2, layout.next, true);
 
         const float mainRadius = (layout.playPause.right - layout.playPause.left) * 0.5f;
-        ui::DrawDot(context, palette.accent.Get(), Centre(layout.playPause), mainRadius);
-        if (hover == 1) ui::DrawDot(context, palette.shine.Get(), Centre(layout.playPause), mainRadius);
-        ui::DrawGlyph(context, state.playing ? th::glyph::Pause : th::glyph::Play, icons_.Get(),
-                      palette.background.Get(), layout.playPause);
+        const D2D1_POINT_2F mainCentre = Centre(layout.playPause);
+        context->SetTransform(ScaleAbout(mainCentre, 1.0f - (1.0f - kPressScale) * press_[1]) * base);
+        ui::DrawDot(context, palette.accent.Get(), mainCentre, mainRadius);
+        palette.shine->SetOpacity(hover_[1]);
+        ui::DrawDot(context, palette.shine.Get(), mainCentre, mainRadius);
+        palette.shine->SetOpacity(1.0f);
+        ui::IconShape playPause[2];
+        ui::PlayPauseShapes(core::EaseOutCubic(morph_), playPause);
+        DrawIconShapes(context, playPause, CentredBox(layout.playPause, kPlayIconW, kPlayIconH),
+                       palette.background.Get());
+        context->SetTransform(base);
 
         // The source picker: one chip per app, the followed one lit, a dot on those
         // that are playing.
@@ -179,10 +409,13 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
             const D2D1_RECT_F rect = layout.chip[i];
             const core::MediaSource& source = sources[static_cast<size_t>(i)];
             const bool selected = i == state.selected;
-            ID2D1Brush* fill = selected ? palette.accentSoft.Get()
-                                        : (hover == kChipBase + i ? palette.hoverBg.Get()
-                                                                  : palette.track.Get());
-            ui::FillPill(context, fill, ui::RoundedRect(rect, kChipRadius));
+            ui::FillPill(context, selected ? palette.accentSoft.Get() : palette.track.Get(),
+                         ui::RoundedRect(rect, kChipRadius));
+            if (!selected && chipHover_[i] > 0.0f) {
+                palette.hoverBg->SetOpacity(chipHover_[i]);
+                ui::FillPill(context, palette.hoverBg.Get(), ui::RoundedRect(rect, kChipRadius));
+                palette.hoverBg->SetOpacity(1.0f);
+            }
             D2D1_RECT_F label = rect;
             label.left += kChipTextInset;
             label.right -= kChipTextInset;
@@ -197,9 +430,23 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         }
     }
 
+    // Whether anything is still moving, so the panel keeps repainting.
+    bool moving = textMotion_.Running(now) || coverMotion_.Running(now) ||
+                  kick_[0].Running(now) || kick_[1].Running(now) || morph_ != morphTarget ||
+                  barHover_ != barTarget;
+    for (int i = 0; i < 3 && !moving; ++i) {
+        moving = hover_[i] != (hover == i ? 1.0f : 0.0f) ||
+                 press_[i] != (pressed_ == i ? 1.0f : 0.0f);
+    }
+    for (int i = 0; i < ui::kMaxMediaChips && !moving; ++i) {
+        moving = chipHover_[i] != (hover == kChipBase + i ? 1.0f : 0.0f);
+    }
+    animating_ = state.active && moving;
+    settled_ = true;
+
     painted_ = state;
     paintedSecond_ = timeline.positionMs / 1000;
-    paintedCover_ = media_->Art().data();
+    paintedCover_ = media_->ArtVersion();
 }
 
 } // namespace bruma::shell

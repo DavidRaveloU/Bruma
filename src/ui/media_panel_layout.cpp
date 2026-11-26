@@ -12,6 +12,8 @@ constexpr float kTitleHeight = 26.0f;
 constexpr float kArtistHeight = 20.0f;
 constexpr float kTrackGap = 16.0f;
 constexpr float kTrackHeight = 4.0f;
+constexpr float kTrackGrabY = 8.0f;
+constexpr float kTrackGrabX = 6.0f;
 constexpr float kTimeHeight = 16.0f;
 constexpr float kTimeWidth = 48.0f;
 constexpr float kControlsGap = 8.0f;
@@ -39,6 +41,8 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources) {
 
     const float trackTop = layout.artist.bottom + kTrackGap;
     layout.track = D2D1::RectF(kInset, trackTop, layout.widthDip - kInset, trackTop + kTrackHeight);
+    layout.trackHit = D2D1::RectF(layout.track.left - kTrackGrabX, layout.track.top - kTrackGrabY,
+                                  layout.track.right + kTrackGrabX, layout.track.bottom + kTrackGrabY);
     const float timeTop = layout.track.bottom + 6.0f;
     layout.elapsed = D2D1::RectF(kInset, timeTop, kInset + kTimeWidth, timeTop + kTimeHeight);
     layout.total = D2D1::RectF(layout.widthDip - kInset - kTimeWidth, timeTop,
@@ -73,6 +77,12 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources) {
 
     layout.heightDip = bottom + kBottomInset;
     return layout;
+}
+
+float TrackFraction(const D2D1_RECT_F& track, float x) {
+    const float width = track.right - track.left;
+    if (width <= 0.0f) return 0.0f;
+    return std::clamp((x - track.left) / width, 0.0f, 1.0f);
 }
 
 } // namespace bruma::ui

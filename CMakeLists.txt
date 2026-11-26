@@ -83,6 +83,7 @@ add_library(bruma_ui STATIC
     src/ui/power_panel_layout.cpp
     src/ui/account_panel_layout.cpp
     src/ui/media_panel_layout.cpp
+    src/ui/transport_icons.cpp
     src/ui/island_layout.cpp
     src/ui/clipboard_layout.cpp
     src/ui/timer_layout.cpp
@@ -155,6 +156,7 @@ add_executable(bruma_tests
     tests/window_menu_tests.cpp
     tests/account_panel_layout_tests.cpp
     tests/media_panel_layout_tests.cpp
+    tests/transport_icons_tests.cpp
     tests/island_layout_tests.cpp
     tests/clipboard_layout_tests.cpp
     tests/banner_sky_tests.cpp

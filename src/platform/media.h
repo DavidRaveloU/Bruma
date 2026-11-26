@@ -40,10 +40,16 @@ public:
     // The cover last handed over by TakeArt, kept for the panel that draws it large.
     const std::vector<std::uint8_t>& Art() const { return heldArt_; }
     int ArtPx() const { return heldArtPx_; }
+    // Counts the covers handed over, so a panel can tell a new one from the same one even
+    // when the buffer was reused.
+    unsigned ArtVersion() const { return heldArtVersion_; }
 
     // Controls for the current session; they do nothing when there is none or the
     // app does not offer them.
     void PlayPause();
+    // Jumps to `positionMs` in the track. The position shown follows at once instead of
+    // waiting for the app to report it.
+    void Seek(long long positionMs);
     void Next();
     void Previous();
 
@@ -52,6 +58,7 @@ private:
     std::unique_ptr<Impl> impl_;
     std::vector<std::uint8_t> heldArt_;
     int heldArtPx_ = 0;
+    unsigned heldArtVersion_ = 0;
 };
 
 } // namespace bruma::platform

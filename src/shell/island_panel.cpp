@@ -17,6 +17,8 @@ namespace {
 constexpr wchar_t kClassName[] = L"BrumaIsland";
 constexpr UINT_PTR kMotionTimer = 1;
 constexpr UINT_PTR kSlideTimer = 2;
+constexpr UINT_PTR kFrameTimer = 3;
+constexpr UINT kFrameMs = 16;
 constexpr UINT kMotionSlackMs = 20;
 
 constexpr float kRadius = 12.0f;
@@ -120,6 +122,27 @@ void IslandPanel::SwitchTo(int index) {
     hoverControl_ = -1;
     Relayout();
     if (!SlidePages(from, index, before.bottom - before.top)) Paint();
+}
+
+void IslandPanel::React(PageReaction reaction) {
+    switch (reaction) {
+    case PageReaction::Close: Hide(); break;
+    case PageReaction::Repaint:
+        Relayout();
+        Paint();
+        break;
+    case PageReaction::None: break;
+    }
+}
+
+void IslandPanel::EndCapture() {
+    captured_ = false;
+    if (GetCapture() == hwnd_) ReleaseCapture();
+    if (!pages_.empty()) {
+        React(pages_[static_cast<size_t>(current_)]->Release());
+        // The pointer may have ended up over something else than where it went down.
+        Paint();
+    }
 }
 
 void IslandPanel::AbortSlide() {
@@ -279,6 +302,11 @@ void IslandPanel::Hide() {
     visible_ = false;
     hoverTab_ = -1;
     hoverControl_ = -1;
+    if (captured_) EndCapture();
+    if (frameTimer_) {
+        KillTimer(hwnd_, kFrameTimer);
+        frameTimer_ = false;
+    }
 
     if (platform::AnimationsEnabled() && IsWindowVisible(hwnd_)) {
         BeginMotion(Phase::Closing);
@@ -387,6 +415,15 @@ void IslandPanel::Paint() {
     });
 
     liveMask_ = live;
+
+    // A page that animates itself is repainted every frame until it settles.
+    const bool animating = !sliding_ && page.Animating();
+    if (animating && !frameTimer_) {
+        frameTimer_ = SetTimer(hwnd_, kFrameTimer, kFrameMs, nullptr) != 0;
+    } else if (!animating && frameTimer_) {
+        KillTimer(hwnd_, kFrameTimer);
+        frameTimer_ = false;
+    }
 }
 
 LRESULT CALLBACK IslandPanel::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -419,6 +456,7 @@ LRESULT IslandPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_TIMER:
         if (wParam == kMotionTimer) EndMotion();
         if (wParam == kSlideTimer) EndSlide();
+        if (wParam == kFrameTimer) Paint();
         return 0;
     case WM_ACTIVATE:
         // Losing activation is the click-away: the panel has no other close.
@@ -451,18 +489,26 @@ LRESULT IslandPanel::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         if (hit.tab >= 0) {
             SwitchTo(hit.tab);
         } else if (hit.control >= 0) {
-            switch (pages_[static_cast<size_t>(current_)]->Click(hit.control)) {
-            case PageReaction::Close: Hide(); break;
-            case PageReaction::Repaint:
-                Relayout();
-                Paint();
-                break;
-            case PageReaction::None: break;
-            }
+            // The pointer stays with the page until the button is up, so a drag that
+            // leaves the window still ends.
+            SetCapture(hwnd_);
+            captured_ = true;
+            React(pages_[static_cast<size_t>(current_)]->Press(hit.control, xDip,
+                                                               yDip - layout_.pageTop));
         }
         return 0;
     }
+    case WM_LBUTTONUP:
+        if (captured_) EndCapture();
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (captured_) EndCapture();
+        return 0;
     case WM_MOUSEMOVE: {
+        if (captured_ && !pages_.empty()) {
+            React(pages_[static_cast<size_t>(current_)]->Drag(xDip, yDip - layout_.pageTop));
+            return 0;
+        }
         if (!trackingLeave_) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
             trackingLeave_ = TrackMouseEvent(&track) != FALSE;

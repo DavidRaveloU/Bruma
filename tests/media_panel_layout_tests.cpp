@@ -74,7 +74,28 @@ void CheckSeveralSources() {
 
 } // namespace
 
+void CheckTrackGrab() {
+    const MediaPanelLayout l = ComputeMediaPanelLayout(1);
+    // The grab area wraps the thin track and stays inside the panel and clear of the
+    // buttons below it.
+    CHECK(l.trackHit.left < l.track.left && l.trackHit.right > l.track.right);
+    CHECK(l.trackHit.top < l.track.top && l.trackHit.bottom > l.track.bottom);
+    CHECK(Inside(l.trackHit, l));
+    CHECK(Disjoint(l.trackHit, l.playPause));
+    CHECK(Disjoint(l.trackHit, l.artist));
+
+    // The fraction follows the pointer along the track and stops at its ends.
+    const float width = l.track.right - l.track.left;
+    CHECK(bruma::ui::TrackFraction(l.track, l.track.left) == 0.0f);
+    CHECK(bruma::ui::TrackFraction(l.track, l.track.left + width * 0.25f) > 0.249f);
+    CHECK(bruma::ui::TrackFraction(l.track, l.track.left + width * 0.25f) < 0.251f);
+    CHECK(bruma::ui::TrackFraction(l.track, l.track.left - 40.0f) == 0.0f);
+    CHECK(bruma::ui::TrackFraction(l.track, l.track.right + 40.0f) == 1.0f);
+    CHECK(bruma::ui::TrackFraction(D2D1::RectF(10.0f, 0.0f, 10.0f, 4.0f), 50.0f) == 0.0f);
+}
+
 void RunMediaPanelLayoutTests() {
+    CheckTrackGrab();
     CheckOneSource();
     CheckSeveralSources();
     // Nonsense counts fall back to no footer.

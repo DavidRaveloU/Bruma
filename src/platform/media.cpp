@@ -291,11 +291,26 @@ bool Media::TakeArt(std::vector<std::uint8_t>& bgra, int& px) {
     impl_->artReady = false;
     heldArt_ = bgra;
     heldArtPx_ = px;
+    ++heldArtVersion_;
     return true;
 }
 
 void Media::PlayPause() {
     impl_->Control([](auto& session) { session.TryTogglePlayPauseAsync(); });
+}
+
+void Media::Seek(long long positionMs) {
+    {
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        if (impl_->timeline.durationMs <= 0) return;
+        positionMs = std::clamp<long long>(positionMs, 0, impl_->timeline.durationMs);
+        impl_->timeline.positionMs = positionMs;
+        impl_->timelineAt = std::chrono::steady_clock::now();
+    }
+    // The request is in 100 ns ticks, like the timeline's own times.
+    impl_->Control([positionMs](auto& session) {
+        session.TryChangePlaybackPositionAsync(positionMs * 10000);
+    });
 }
 
 void Media::Next() {

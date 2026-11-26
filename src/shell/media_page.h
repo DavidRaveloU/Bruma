@@ -2,8 +2,10 @@
 #include <cstdint>
 
 #include "core/media.h"
+#include "core/motion.h"
 #include "platform/media.h"
 #include "shell/island_page.h"
+#include "ui/media_panel_layout.h"
 
 namespace bruma::shell {
 
@@ -11,6 +13,12 @@ namespace bruma::shell {
 // track, the previous / play-pause / next controls and, with two or more players, a
 // footer of chips to choose which one it follows. Every rect comes from
 // ui::ComputeMediaPanelLayout.
+//
+// It animates what changes: a new track slides its title and artist and crossfades the
+// cover, play and pause morph into each other, the controls fade under the pointer and
+// dip when pressed, previous and next nudge in their direction, and the progress bar
+// grows a handle that can be dragged to seek. These run inside the page, so it reports
+// Animating() and the panel repaints it every frame until it settles.
 class MediaPage : public IslandPage {
 public:
     bool Create(IDWriteFactory* factory, platform::Media& media);
@@ -24,9 +32,15 @@ public:
     void Paint(ID2D1DeviceContext* context, const IslandPalette& palette, int hover) override;
     int HitAt(float x, float y) const override;
     PageReaction Click(int control) override;
+    PageReaction Press(int control, float x, float y) override;
+    PageReaction Drag(float x, float y) override;
+    PageReaction Release() override;
+    bool Animating() const override { return animating_; }
 
 private:
-    // Control ids: 0 previous, 1 play/pause, 2 next, kChipBase + i for a source chip.
+    // Control ids: 0 previous, 1 play/pause, 2 next, 3 the progress bar, kChipBase + i
+    // for a source chip.
+    static constexpr int kSeekBar = 3;
     static constexpr int kChipBase = 10;
 
     ID2D1Bitmap* CoverBitmap(ID2D1DeviceContext* context);
@@ -41,12 +55,37 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> chip_;
 
     Microsoft::WRL::ComPtr<ID2D1Bitmap> cover_;
-    const void* coverFrom_ = nullptr; // the pixels the cover bitmap was built from
+    unsigned coverVersion_ = 0; // the version of the cover the bitmap was built from
+
+    // The cover before the one on show, while the new one fades in over it.
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> coverPrev_;
+    core::Transition coverMotion_;
+
+    // The title and artist on show, and the ones they replace while they slide out.
+    std::wstring titleShown_, artistShown_, titlePrev_, artistPrev_;
+    core::Transition textMotion_;
+    int slideDir_ = 1; // +1 after next, -1 after previous: which way the text travels
+
+    // Animated values, moved a little on every paint.
+    float morph_ = 0.0f;                 // 0 play, 1 pause
+    float hover_[3]{};                   // previous, play/pause, next
+    float press_[3]{};
+    float chipHover_[ui::kMaxMediaChips]{};
+    float barHover_ = 0.0f;              // the progress bar under the pointer or dragged
+    core::Transition kick_[2];           // previous and next, nudged when clicked
+    long long lastPaintMs_ = 0;
+    bool settled_ = false; // the first paint after opening adopts the state without motion
+    bool animating_ = false;
+
+    int pressed_ = -1;      // the control the pointer went down on, while it is held
+    bool seeking_ = false;
+    float seekFraction_ = 0.0f;
+    float barLeft_ = 0.0f, barRight_ = 0.0f; // the track as of the last paint, for Drag
 
     // What the last paint showed.
     core::MediaState painted_;
     long long paintedSecond_ = -1;
-    const void* paintedCover_ = nullptr;
+    unsigned paintedCover_ = 0;
 };
 
 } // namespace bruma::shell
