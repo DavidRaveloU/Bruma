@@ -38,7 +38,9 @@ bool IslandPanel::Create(gfx::Device& device, HINSTANCE instance) {
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf()))) ||
         !MakeIslandFormat(dwrite_.Get(), th::IconFont, 15.0f, DWRITE_FONT_WEIGHT_NORMAL,
-                          DWRITE_TEXT_ALIGNMENT_CENTER, tabIcons_)) {
+                          DWRITE_TEXT_ALIGNMENT_CENTER, tabIcons_) ||
+        !MakeIslandFormat(dwrite_.Get(), L"Segoe UI Symbol", 15.0f, DWRITE_FONT_WEIGHT_NORMAL,
+                          DWRITE_TEXT_ALIGNMENT_CENTER, tabSymbols_)) {
         return false;
     }
 
@@ -261,7 +263,9 @@ void IslandPanel::Paint() {
             } else if (i == hoverTab_) {
                 ui::FillPill(context, palette.hoverBg.Get(), ui::RoundedRect(rect, kTabRadius));
             }
-            ui::DrawGlyph(context, pages_[static_cast<size_t>(i)]->Glyph(), tabIcons_.Get(),
+            const IslandPage& tabPage = *pages_[static_cast<size_t>(i)];
+            ui::DrawGlyph(context, tabPage.Glyph(),
+                          tabPage.GlyphIsSymbol() ? tabSymbols_.Get() : tabIcons_.Get(),
                           selected ? palette.text.Get() : palette.dim.Get(), rect);
             if (live & (1u << i)) {
                 ui::DrawDot(context, palette.accent.Get(),

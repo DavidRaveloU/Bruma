@@ -71,6 +71,14 @@ the left pill by ADR 0014, will live inside the expanded island later.
   timer runs moves its end with it: wall-clock time is the shortcut to survive
   restarts; a monotonic base would be needed to resist manual clock changes.
 
+- **Weather page.** A fourth widget, after the timers and before the clipboard, so the
+  island opens on it when nothing plays and no timer runs; without a reading (weather
+  off, offline) the clipboard is still the fallback. It shows the temperature and
+  condition now, the place (the city the IP gave), feels like, humidity, wind, today's
+  high and low, the next six hours and the next five days, all from one Open-Meteo
+  answer (`core::ParseForecast`). The tab's icon is the current condition, drawn from
+  Segoe UI Symbol (`IslandPage::GlyphIsSymbol`), since the icon font has no weather.
+  Nothing on it is clickable.
 - **Idle island.** With nothing playing and no timer, the island is a pill as wide as
   its text: the date (`ddd d MMM`, the user's locale) and, once there is a reading, a
   symbol and the temperature. Its width is measured in `Bar` and handed to the layout,

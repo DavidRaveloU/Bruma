@@ -27,6 +27,7 @@
 #include "shell/account_panel.h"
 #include "shell/clipboard_page.h"
 #include "shell/timer_page.h"
+#include "shell/weather_page.h"
 #include "platform/timers.h"
 #include "platform/weather.h"
 #include "shell/island_panel.h"
@@ -85,6 +86,7 @@ bruma::shell::ClipboardPage gClipboardPage;
 bruma::platform::TimerService gTimers;
 bruma::platform::WeatherService gWeather;
 bruma::shell::TimerPage gTimerPage;
+bruma::shell::WeatherPage gWeatherPage;
 // The collapsed island goes to the widget that saw activity last: when music began
 // playing, or when a timer was last started, paused or changed.
 long long gMediaStamp = 0;
@@ -630,11 +632,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (!gIslandPanel.Create(gDevice, instance) ||
         !gMediaPage.Create(gIslandPanel.Factory(), gMedia) ||
         !gTimerPage.Create(gIslandPanel.Factory(), gTimers) ||
+        !gWeatherPage.Create(gIslandPanel.Factory(), gWeather) ||
         !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory)) {
         core::Log(L"app: island panel create failed");
     }
     gIslandPanel.AddPage(gMediaPage);
     gIslandPanel.AddPage(gTimerPage);
+    // After the timers, so a running timer is what opens first; before the clipboard, so
+    // with nothing playing the island opens on the weather (the clipboard when there is none).
+    gIslandPanel.AddPage(gWeatherPage);
     gIslandPanel.AddPage(gClipboardPage);
     gPanels.Register(Slot::Island, gIslandPanel);
 

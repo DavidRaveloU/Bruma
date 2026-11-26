@@ -86,6 +86,16 @@ std::wstring Coordinate(double value) {
     return std::wstring(text, result.ptr);
 }
 
+std::wstring Widen(const std::string& utf8) {
+    if (utf8.empty()) return {};
+    const int size = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                                         nullptr, 0);
+    if (size <= 0) return {};
+    std::wstring wide(static_cast<size_t>(size), L' ');
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), size);
+    return wide;
+}
+
 // The United States, Liberia and Myanmar measure in Fahrenheit; the locale knows.
 bool WantsFahrenheit() {
     DWORD system = 0;
@@ -122,6 +132,7 @@ void WeatherService::Run(Place place) {
     bool located = place.fixed;
     double latitude = place.latitude;
     double longitude = place.longitude;
+    std::wstring placeName; // the city the IP gave; empty for a pinned place
 
     if (WaitForSingleObject(stop_, kFirstFetchDelayMs) == WAIT_OBJECT_0) return;
 
@@ -129,16 +140,25 @@ void WeatherService::Run(Place place) {
         bool ok = false;
 
         if (!located) {
-            const Reply where = Get(L"ipwho.is", L"/?fields=success,latitude,longitude");
-            located = where.ok && core::ParseLocation(where.body, latitude, longitude);
+            const Reply where = Get(L"ipwho.is", L"/?fields=success,city,latitude,longitude");
+            std::string city;
+            located = where.ok && core::ParseLocation(where.body, latitude, longitude, &city);
+            if (located) placeName = Widen(city);
         }
         if (located) {
             const std::wstring path =
                 L"/v1/forecast?latitude=" + Coordinate(latitude) + L"&longitude=" +
-                Coordinate(longitude) + L"&current=temperature_2m,weather_code,is_day" +
-                (fahrenheit ? L"&temperature_unit=fahrenheit" : L"") + L"&timezone=auto";
+                Coordinate(longitude) +
+                L"&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,"
+                L"wind_speed_10m,is_day"
+                L"&hourly=temperature_2m,weather_code,is_day&forecast_hours=6"
+                L"&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=5"
+                L"&timezone=auto" +
+                (fahrenheit ? L"&temperature_unit=fahrenheit&wind_speed_unit=mph" : L"");
             const Reply forecast = Get(L"api.open-meteo.com", path);
             core::Weather reading;
+            reading.fahrenheit = fahrenheit;
+            reading.place = placeName;
             if (forecast.ok && core::ParseForecast(forecast.body, reading)) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 weather_ = reading;

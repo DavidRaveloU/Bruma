@@ -64,6 +64,7 @@ private:
 
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> tabIcons_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> tabSymbols_;
 
     std::vector<IslandPage*> pages_;
     int current_ = 0;

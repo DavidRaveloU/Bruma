@@ -41,6 +41,9 @@ public:
 
     // The tab's icon (a Segoe Fluent Icons glyph).
     virtual const wchar_t* Glyph() const = 0;
+    // Whether that glyph comes from Segoe UI Symbol (a weather symbol) and not from the
+    // icon font.
+    virtual bool GlyphIsSymbol() const { return false; }
     // Whether the page has something of its own to show right now, which is what the
     // island opens on.
     virtual bool Present() const = 0;
