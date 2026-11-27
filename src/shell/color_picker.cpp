@@ -254,7 +254,7 @@ struct ColorPicker::Impl {
         const SnipRect bounds = monitor >= 0 ? s.monitors[static_cast<size_t>(monitor)] : SnipRect{};
         // The whole card (grid and label) is placed as one box.
         const SnipRect card = core::LoupePlacement(s.cursor, grid, gap, {bounds.left, bounds.top, bounds.right,
-                                                                         bounds.bottom - labelH - 6});
+                                                                         bounds.bottom - labelH - 6 - static_cast<int>(HintHeight()) - 4});
         const SnipRect gridRect = card;
         const SnipRect labelRect{card.left, card.bottom + 6, card.right, card.bottom + 6 + labelH};
         const float radius = 10.0f * s.scale;
@@ -308,15 +308,29 @@ struct ColorPicker::Impl {
                                                                : D2D1::ColorF(1, 1, 1, 1);
         DrawText(s.copied ? L"Copied  " + s.copiedText : core::FormatHex(colour), s.label.Get(), labelRect, ink);
 
-        if (!s.copied) {
-            const SnipRect hintRect{labelRect.left, labelRect.bottom + 4, labelRect.right,
-                                    labelRect.bottom + 4 + static_cast<int>(20 * s.scale)};
-            s.brush->SetColor(D2D1::ColorF(th::BarBg.r, th::BarBg.g, th::BarBg.b, 0.85f));
-            s.target->FillRoundedRectangle(D2D1::RoundedRect(ToF(hintRect), 8.0f * s.scale, 8.0f * s.scale),
-                                           s.brush.Get());
-            DrawText(L"Shift  RGB   ·   Ctrl  HSL   ·   Esc", s.hint.Get(), hintRect, th::TextDim);
-        }
+        if (!s.copied) DrawHint(card, bounds, labelRect.bottom + 4);
     }
+
+    // The key hints under the card. The pill is as wide as its text needs (plus padding) and
+    // centred on the card, kept inside the monitor, so a long hint is never clipped.
+    void DrawHint(const SnipRect& card, const SnipRect& bounds, int top) {
+        static const wchar_t kHint[] = L"Shift  RGB   ·   Ctrl  HSL   ·   Esc";
+        ComPtr<IDWriteTextLayout> layout;
+        dwrite->CreateTextLayout(kHint, static_cast<UINT32>(wcslen(kHint)), s.hint.Get(), 1000.0f, 100.0f,
+                                 layout.GetAddressOf());
+        DWRITE_TEXT_METRICS metrics{};
+        if (layout) layout->GetMetrics(&metrics);
+        const int width = static_cast<int>(metrics.widthIncludingTrailingWhitespace + 24.0f * s.scale);
+        const int height = static_cast<int>(HintHeight());
+        int left = (card.left + card.right - width) / 2;
+        left = std::clamp(left, bounds.left, std::max(bounds.left, bounds.right - width));
+        const SnipRect pill{left, top, left + width, top + height};
+        s.brush->SetColor(D2D1::ColorF(th::BarBg.r, th::BarBg.g, th::BarBg.b, 0.92f));
+        s.target->FillRoundedRectangle(D2D1::RoundedRect(ToF(pill), height * 0.5f, height * 0.5f), s.brush.Get());
+        DrawText(kHint, s.hint.Get(), pill, th::TextDim);
+    }
+
+    float HintHeight() const { return 24.0f * s.scale; }
 
     // ============================================================ window
     static LRESULT CALLBACK OverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
