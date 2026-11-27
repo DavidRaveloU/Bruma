@@ -80,10 +80,11 @@ private:
 std::wstring FormatRemaining(long long remainingMs);
 
 // A length of time typed in three parts, hours, minutes and seconds, one of them active
-// (the one that takes the digits). Each part holds two digits; the second one moves on
-// to the next part, and so do Space, ':', '.' and ','. Backspace deletes from the active
-// part and, once it is empty, steps back to the one before. The parts are plain numbers
-// ("90" minutes is fine), so the total is whatever they add up to.
+// (the one that takes the digits). Hours go to 99, minutes and seconds to 59: a part is
+// done at its second digit, or at a first one of 6 to 9 in minutes and seconds, and then
+// moves on to the next part, as do Space, ':', '.' and ','. A part chosen by hand is
+// overwritten by the next digit. Backspace deletes from the active part and, once it is
+// empty, steps back to the one before.
 class TimeEntry {
 public:
     static constexpr int kParts = 3; // hours, minutes, seconds
@@ -97,7 +98,7 @@ public:
     void Clear();
 
     int Active() const { return active_; }
-    // What the part holds, 0 to 99; 0 when empty.
+    // What the part holds: 0 to 99 for hours, 0 to 59 for the others; 0 when empty.
     int Value(int index) const;
     // Digits typed into the part, "" to "99": what to show as typed.
     const std::wstring& Digits(int index) const { return part_[index]; }
@@ -106,8 +107,13 @@ public:
     long long DurationMs() const;
 
 private:
+    bool Complete(int index) const;
+
     std::wstring part_[kParts];
     int active_ = 0;
+    // The next digit overwrites the active part: it was just chosen, by hand or by
+    // moving on to it.
+    bool replace_ = false;
 };
 
 } // namespace bruma::core

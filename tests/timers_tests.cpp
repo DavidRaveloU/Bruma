@@ -253,23 +253,45 @@ void RunTimersTests() {
     CHECK(typed(L"  30").DurationMs() == 30 * kSecond);       // skip hours and minutes
     CHECK(typed(L"1:30:00").DurationMs() == 90 * kMinute);
     CHECK(typed(L"1.5").DurationMs() == 3600 * kSecond + 5 * kMinute);
-    // Parts are plain numbers.
-    CHECK(typed(L" 90").DurationMs() == 90 * kMinute);
-    CHECK(typed(L"0 0 90").DurationMs() == 90 * kSecond);
-    // Clamped, and nothing to type past the seconds.
-    CHECK(typed(L"999999").DurationMs() == TimerSet::kMaxMs);
+    // Minutes and seconds stop at 59: a first digit of 6 to 9 is a whole part on its own.
+    CHECK(typed(L" 7").Active() == 2 && typed(L" 7").Value(1) == 7);
+    CHECK(typed(L" 75").DurationMs() == 7 * kMinute + 5 * kSecond);
+    CHECK(typed(L" 90").DurationMs() == 9 * kMinute);
+    CHECK(typed(L"  90").DurationMs() == 9 * kSecond);
+    CHECK(typed(L"  59").DurationMs() == 59 * kSecond);
+    CHECK(typed(L" 59").DurationMs() == 59 * kMinute);
+    CHECK(typed(L"  65").DurationMs() == 6 * kSecond);
+    for (const wchar_t* keys : {L"123456789", L"999999", L"99 99 99", L"0 69 69", L"  99"}) {
+        const TimeEntry entry = typed(keys);
+        CHECK(entry.Value(0) <= 99 && entry.Value(1) <= 59 && entry.Value(2) <= 59);
+    }
+    // Hours go to 99, so the longest is 99:59:59, which is the limit of a timer.
+    CHECK(typed(L"995959").DurationMs() == TimerSet::kMaxMs);
+    // Nothing to type past the seconds.
     {
         TimeEntry entry = typed(L"  12");
         CHECK(!entry.Type(L'5') && !entry.Type(L' ') && !entry.Type(L'x'));
         CHECK(entry.Value(2) == 12);
     }
-    // A full part moves a digit on to the next one.
+    // A part chosen by hand is overwritten by the next digit, and then fills as usual.
     {
-        TimeEntry entry;
-        entry.Type(L'1'); entry.Type(L'2');
+        TimeEntry entry = typed(L"12");
         entry.Select(0);
         entry.Type(L'3');
-        CHECK(entry.Active() == 1 && entry.Value(0) == 12 && entry.Value(1) == 3);
+        CHECK(entry.Active() == 0 && entry.Value(0) == 3);
+        entry.Type(L'4');
+        CHECK(entry.Active() == 1 && entry.Value(0) == 34);
+        // Moving on to a part that already holds something overwrites it too.
+        TimeEntry filled = typed(L"1 30 15");
+        filled.Select(0);
+        filled.Type(L'2'); filled.Type(L'2');
+        CHECK(filled.Active() == 1 && filled.Value(0) == 22);
+        filled.Type(L'4');
+        CHECK(filled.Value(1) == 4 && filled.Value(2) == 15);
+        // And so does the last part once it is chosen.
+        filled.Select(2);
+        filled.Type(L'9');
+        CHECK(filled.Value(2) == 9);
     }
     // Backspace deletes, then steps back to the part before.
     {

@@ -254,38 +254,54 @@ std::wstring FormatRemaining(long long remainingMs) {
     return text;
 }
 
+// A part is done when it has two digits, or when, for minutes and seconds, its one digit
+// is 6 to 9: no second digit could keep it under 60.
+bool TimeEntry::Complete(int index) const {
+    const std::wstring& part = part_[index];
+    return part.size() == 2 || (index >= 1 && part.size() == 1 && part[0] >= L'6');
+}
+
 bool TimeEntry::Type(wchar_t ch) {
     if (ch == L' ' || ch == L':' || ch == L'.' || ch == L',') {
         if (active_ + 1 >= kParts) return false;
         ++active_;
+        replace_ = true;
         return true;
     }
     if (ch < L'0' || ch > L'9') return false;
-    std::wstring& part = part_[active_];
-    if (part.size() >= 2) {
-        // The last part is full: nowhere else to put it.
+    if (replace_) {
+        // A part chosen by hand is overwritten by what is typed.
+        part_[active_].clear();
+        replace_ = false;
+    } else if (Complete(active_)) {
+        // Typed after it was done: on to the next part, or nowhere to go.
         if (active_ + 1 >= kParts) return false;
         ++active_;
-        part_[active_] += ch;
-        return true;
+        part_[active_].clear();
     }
-    part += ch;
-    if (part.size() == 2 && active_ + 1 < kParts) ++active_;
+    part_[active_] += ch;
+    if (Complete(active_) && active_ + 1 < kParts) {
+        ++active_;
+        replace_ = true;
+    }
     return true;
 }
 
 void TimeEntry::Backspace() {
+    replace_ = false;
     if (part_[active_].empty() && active_ > 0) --active_;
     if (!part_[active_].empty()) part_[active_].pop_back();
 }
 
 void TimeEntry::Select(int index) {
     active_ = std::clamp(index, 0, kParts - 1);
+    replace_ = true;
 }
 
 void TimeEntry::Clear() {
     for (std::wstring& part : part_) part.clear();
     active_ = 0;
+    replace_ = false;
 }
 
 int TimeEntry::Value(int index) const {
