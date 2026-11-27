@@ -282,6 +282,14 @@ Selectors PairedSelectors() {
                      BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)};
 }
 
+// The properties a read carries, and that the watcher must be told to follow: a watcher only
+// reports an Update for a property it was asked for, and without these a controller that
+// powers off or reconnects raises no event at all.
+winrt::Windows::Foundation::Collections::IVector<winrt::hstring> LinkProperties() {
+    return winrt::single_threaded_vector<winrt::hstring>(
+        {L"System.Devices.Aep.IsConnected", L"System.Devices.Aep.IsPaired"});
+}
+
 Selectors NearbySelectors() {
     return Selectors{BluetoothDevice::GetDeviceSelectorFromPairingState(false),
                      BluetoothLEDevice::GetDeviceSelectorFromPairingState(false)};
@@ -336,8 +344,7 @@ std::vector<core::BluetoothDeviceInfo> EnumeratePaired(unsigned* readableLists,
     // The link state of every row comes from the enumeration itself when Windows
     // has it: this property is what keeps a one-second read at milliseconds
     // instead of one device handle per row.
-    const auto properties = winrt::single_threaded_vector<winrt::hstring>(
-        {L"System.Devices.Aep.IsConnected", L"System.Devices.Aep.IsPaired"});
+    const auto properties = LinkProperties();
 
     try {
         for (const winrt::hstring& selector : PairedSelectors()) {
@@ -937,7 +944,7 @@ void Bluetooth::StartWatcher() {
     for (std::size_t i = 0; i < selectors.size(); ++i) {
         DeviceWatch& watch = impl_->watches[i];
         try {
-            watch.watcher = DeviceInformation::CreateWatcher(selectors[i]);
+            watch.watcher = DeviceInformation::CreateWatcher(selectors[i], LinkProperties());
 
             // Everything the callbacks do is queue an id: the SDK's thread has no
             // business reading the list, and no COM call is made from it.
