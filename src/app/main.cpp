@@ -136,6 +136,7 @@ constexpr UINT kLyricFrameMs = 16;
 // A global shortcut fired (wParam = the chord id); see platform/hotkeys.
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr int kHotkeySnip = 1;
+constexpr int kHotkeyWinTap = 2;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
@@ -336,6 +337,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case kWmHotkey:
         // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
         if (wParam == kHotkeySnip) gSnip.Trigger();
+        if (wParam == kHotkeyWinTap) core::Log(L"hotkeys: Win tapped");
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -798,8 +800,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
     gPicker.Start(instance);
     gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
-    if (gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true)) {
-        gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
+    const bool snipKey = gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true);
+    // A tap of the Win key opens Spotlight instead of Windows' search; `spotlight.win_key=0` gives it back.
+    const bool winKey = gSettings.GetBool("spotlight.win_key", true);
+    if (snipKey) gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
+    if (winKey) gHotkeys.AddWinTap(kHotkeyWinTap);
+    if (snipKey || winKey) {
         if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
     }
     // Last: apps that were already running are told to send their icons again, and

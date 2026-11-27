@@ -22,6 +22,7 @@ public:
     Hotkeys& operator=(const Hotkeys&) = delete;
 
     void Add(const core::Chord& chord);
+    void AddWinTap(int id);
     bool Start(HWND notify, UINT message);
     void Stop();
 

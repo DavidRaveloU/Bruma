@@ -39,6 +39,12 @@ public:
     // Chords are added before the hook starts; the table is never changed while it runs.
     void Add(const Chord& chord) { chords_.push_back(chord); }
 
+    // A tap of the Win key: pressed and released with no other key in between (Win+E and the
+    // like are not taps). It fires when Win comes up, never swallows the Win events (Windows
+    // must still see both, or it would think Win is held), and asks for the Start menu to be
+    // masked, which is what keeps Windows' own search from opening.
+    void AddWinTap(int id) { tapId_ = id; }
+
     // `mods` is the state of the modifiers right now (GetAsyncKeyState), not what the
     // machine remembers: a Win release that never reached the hook (a UAC prompt, the secure
     // desktop) must not leave a shortcut stuck on.
@@ -48,6 +54,10 @@ private:
     std::vector<Chord> chords_;
     // The key of the shortcut being held, so its repeats and its release are swallowed too.
     unsigned held_ = 0;
+
+    int tapId_ = 0;
+    bool winDown_ = false;  // a Win key is down and the hook has seen it
+    bool winClean_ = false; // nothing else was pressed since
 };
 
 } // namespace bruma::core

@@ -8,10 +8,36 @@ bool Same(const Modifiers& a, const Modifiers& b) {
     return a.win == b.win && a.shift == b.shift && a.ctrl == b.ctrl && a.alt == b.alt;
 }
 
+bool IsWin(unsigned vk) { return vk == 0x5B || vk == 0x5C; } // VK_LWIN, VK_RWIN
+
 } // namespace
 
 KeyOutcome HotkeyMachine::OnKey(unsigned vk, bool down, const Modifiers& mods) {
     KeyOutcome out;
+    if (tapId_ != 0) {
+        if (IsWin(vk)) {
+            if (down) {
+                if (!winDown_) {
+                    winDown_ = true;
+                    winClean_ = true;
+                }
+            } else if (winDown_) {
+                winDown_ = false;
+                if (winClean_) {
+                    out.fired = tapId_;
+                    out.maskWin = true;
+                }
+                winClean_ = false;
+            }
+            return out;
+        }
+        // Another key: the press is a combination. A Win release that never reached the hook
+        // (UAC, the secure desktop) is noticed here, so the next tap is not lost.
+        if (winDown_) {
+            if (mods.win) winClean_ = false;
+            else winDown_ = false;
+        }
+    }
     if (!down) {
         if (held_ == vk) {
             held_ = 0;
