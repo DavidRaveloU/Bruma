@@ -49,6 +49,12 @@ void RunIslandNoticeTests() {
                         Device(L"BTHLE#Dev-aa:bb:cc:dd:ee:ff", L"Pad", true)})
               .size() == 1);
 
+    // Drive letters from a volume's unit mask.
+    CHECK(DriveLettersFromMask(0).empty());
+    CHECK(DriveLettersFromMask(1ul << 4) == L"E");
+    CHECK(DriveLettersFromMask((1ul << 0) | (1ul << 25)) == L"AZ");
+    CHECK(DriveLettersFromMask(0xFC000000ul).empty()); // bits past Z: are not drives
+
     // What the island shows of copied text.
     CHECK(ClipboardGlance(L"hello") == L"hello");
     CHECK(ClipboardGlance(L"  a \r\n\t b  ") == L"a b");

@@ -33,6 +33,9 @@ private:
     bool primed_ = false;
 };
 
+// The drive letters a WM_DEVICECHANGE unit mask names, in order: bit 0 is A:, bit 25 is Z:.
+std::wstring DriveLettersFromMask(unsigned long mask);
+
 // What the island shows of copied text: one line, whitespace runs folded to a single space,
 // cut with an ellipsis past `maxChars`. Empty when the text holds nothing visible.
 std::wstring ClipboardGlance(const std::wstring& text, std::size_t maxChars = 60);

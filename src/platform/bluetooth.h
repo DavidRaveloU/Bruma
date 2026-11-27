@@ -53,6 +53,10 @@ public:
     // Stops the watcher and releases every handle; call it before CoUninitialize.
     void Shutdown();
 
+    // Something about the machine's devices changed (a device node came or went), which is
+    // often a connection the watcher does not report: read the list at the next Poll.
+    void Nudge() { NoteChange(nullptr); }
+
     // Drains what the watcher reported and re-reads the paired list when
     // something arrived. True when the adapter state or the list changed.
     // `panelVisible` asks for the panel's own cadence as well: while it is on

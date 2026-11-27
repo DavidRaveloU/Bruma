@@ -23,6 +23,14 @@ std::vector<std::wstring> ConnectionTracker::Observe(const std::vector<Bluetooth
     return arrived;
 }
 
+std::wstring DriveLettersFromMask(unsigned long mask) {
+    std::wstring letters;
+    for (int bit = 0; bit < 26; ++bit) {
+        if (mask & (1ul << bit)) letters += static_cast<wchar_t>(L'A' + bit);
+    }
+    return letters;
+}
+
 std::wstring ClipboardGlance(const std::wstring& text, std::size_t maxChars) {
     std::wstring line;
     bool gap = false;

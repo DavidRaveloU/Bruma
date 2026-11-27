@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <dbt.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -344,6 +345,21 @@ void ToggleForemostTimer() {
     else gTimers.Set().Pause(id, now);
 }
 
+// A drive was plugged in: "Backup  Connected - E:" on the island. True when the bar changed.
+bool SetDriveNotice(unsigned long unitMask) {
+    using namespace bruma;
+    const std::wstring letters = core::DriveLettersFromMask(unitMask);
+    if (letters.empty()) return false;
+    const std::wstring root = std::wstring(1, letters[0]) + L":\\";
+    const UINT type = GetDriveTypeW(root.c_str());
+    if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED) return false;
+    wchar_t label[MAX_PATH + 1] = L"";
+    GetVolumeInformationW(root.c_str(), label, MAX_PATH, nullptr, nullptr, nullptr, nullptr, 0);
+    const std::wstring title = label[0] ? label : (type == DRIVE_REMOVABLE ? L"USB drive" : L"Drive");
+    core::Log(L"island: drive %lc: connected", letters[0]);
+    return gBar.SetNotice({L"\uE88E", title, L"Connected \u00B7 " + std::wstring(1, letters[0]) + L":"});
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     using namespace bruma;
 
@@ -361,6 +377,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         EndPaint(hwnd, &paint);
         return 0;
     }
+    case WM_DEVICECHANGE:
+        // Broadcast to every top-level window. A device node coming or going is the one
+        // sign of a Bluetooth connection the watcher can miss; a volume arriving is a drive.
+        if (wParam == DBT_DEVNODES_CHANGED) {
+            gBluetooth.Nudge();
+        } else if (wParam == DBT_DEVICEARRIVAL && lParam) {
+            const auto* header = reinterpret_cast<const DEV_BROADCAST_HDR*>(lParam);
+            if (header->dbch_devicetype == DBT_DEVTYP_VOLUME) {
+                const auto* volume = reinterpret_cast<const DEV_BROADCAST_VOLUME*>(lParam);
+                if (!(volume->dbcv_flags & (DBTF_MEDIA | DBTF_NET)) && SetDriveNotice(volume->dbcv_unitmask)) {
+                    Paint(hwnd);
+                }
+            }
+        }
+        return TRUE;
     case platform::kAppBarMessage:
         switch (lParam) {
         case ABN_POSCHANGED:
@@ -425,6 +456,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             // Devices already connected when Bruma starts are read in the first seconds; they are not news.
             const bool settled = GetTickCount64() - gStartedAtMs > kNoticeQuietMs;
             for (const std::wstring& name : gConnections.Observe(gBluetooth.Devices())) {
+                core::Log(L"island: bluetooth device connected%ls", settled ? L"" : L" (too early to announce)");
                 if (settled && gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, name, L"Connected"})) dirty = true;
             }
         }
