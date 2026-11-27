@@ -194,7 +194,9 @@ private:
 
 bool StartsWith(const std::string& text, std::string_view prefix) { return text.compare(0, prefix.size(), prefix) == 0; }
 
+// "Bruma-<something>.zip", and only a file name: it is used as one on disk.
 bool IsBrumaZip(const std::string& name) {
+    if (name.find_first_of("\\/:") != std::string::npos || name.find("..") != std::string::npos) return false;
     return name.size() > 10 && StartsWith(name, "Bruma-") && name.compare(name.size() - 4, 4, ".zip") == 0;
 }
 

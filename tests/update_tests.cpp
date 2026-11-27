@@ -77,6 +77,8 @@ void RunUpdateTests() {
         CHECK(!ParseRelease(R"({"tag_name":"v1.0.0","assets":[{"name":"readme.zip","browser_download_url":"https://github.com/x/readme.zip"}]})", none));
         CHECK(!ParseRelease(R"({"tag_name":"v1.0.0","assets":[{"name":"Bruma-1.0.0.zip","browser_download_url":"https://evil.example/Bruma-1.0.0.zip"}]})", none));
         CHECK(!ParseRelease(R"({"tag_name":"v1.0.0","assets":[{"name":"Bruma-1.0.0.zip","browser_download_url":"http://github.com/Bruma-1.0.0.zip"}]})", none));
+        CHECK(!ParseRelease(R"({"tag_name":"v1.0.0","assets":[{"name":"Bruma-..\\x.zip","browser_download_url":"https://github.com/x/a.zip"}]})", none));
+        CHECK(!ParseRelease(R"({"tag_name":"v1.0.0","assets":[{"name":"Bruma-a/b.zip","browser_download_url":"https://github.com/x/a.zip"}]})", none));
         CHECK(!ParseRelease(R"({"message":"Not Found"})", none));
         CHECK(!ParseRelease("", none));
         CHECK(!ParseRelease("[1,2", none));

@@ -227,12 +227,13 @@ bool CopyPayload(const std::wstring& source, const std::wstring& dir, std::wstri
             }
             now.renamed = true;
         }
+        // Marked before the copy: a copy that fails half way leaves a partial file to remove.
+        now.copied = true;
         if (!CopyFileW(Combine(source, name).c_str(), now.target.c_str(), FALSE)) {
             error = std::wstring(L"Could not write ") + name + L".";
             ok = false;
             break;
         }
-        now.copied = true;
     }
     if (!ok) {
         for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
@@ -475,6 +476,7 @@ bool ParseArguments(Options& options) {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &count);
     if (!argv) return false;
     bool ok = true;
+    bool dirGiven = false; // "--dir" with an empty value is an error, not "use the default"
     for (int i = 1; i < count && ok; ++i) {
         const std::wstring arg = argv[i];
         const auto value = [&](std::wstring& out) {
@@ -489,7 +491,10 @@ bool ParseArguments(Options& options) {
         else if (arg == L"--no-system") options.noSystem = true;
         else if (arg == L"--no-launch") options.noLaunch = true;
         else if (arg == L"--force") options.force = true;
-        else if (arg == L"--dir") ok = value(options.dir);
+        else if (arg == L"--dir") {
+            ok = value(options.dir);
+            dirGiven = true;
+        }
         else if (arg == L"--source") ok = value(options.source);
         else if (arg == L"--zip") ok = value(options.zip);
         else if (arg == L"--sha256") {
@@ -499,6 +504,14 @@ bool ParseArguments(Options& options) {
     }
     LocalFree(argv);
     if (!options.zip.empty() && options.sha256.empty()) ok = false; // a zip is never trusted without its digest
+    // A folder is an absolute path with a drive or a share and no trailing backslash; anything else
+    // (empty, relative, a drive root) would make the process match and the copy go somewhere unclear.
+    for (std::wstring* path : {&options.dir, &options.source}) {
+        if (path->empty() && (path != &options.dir || !dirGiven)) continue;
+        while (path->size() > 3 && (path->back() == L'\\' || path->back() == L'/')) path->pop_back();
+        const bool drive = path->size() > 3 && std::iswalpha((*path)[0]) && (*path)[1] == L':' && (*path)[2] == L'\\';
+        if (!drive && path->rfind(L"\\\\", 0) != 0) ok = false;
+    }
     return ok;
 }
 
