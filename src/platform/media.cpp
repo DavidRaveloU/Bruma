@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -37,8 +38,17 @@ std::vector<std::uint8_t> ReadArt(const wmc::GlobalSystemMediaTransportControlsS
     const auto decoder = wgi::BitmapDecoder::CreateAsync(stream).get();
 
     wgi::BitmapTransform transform;
-    transform.ScaledWidth(kArtPx);
-    transform.ScaledHeight(kArtPx);
+    // Fill the square and crop the middle, so a wide or tall cover keeps its proportions.
+    const double width = (std::max)(1u, decoder.PixelWidth());
+    const double height = (std::max)(1u, decoder.PixelHeight());
+    const double fill = kArtPx / (std::min)(width, height);
+    const int scaledWidth = (std::max)(kArtPx, static_cast<int>(std::lround(width * fill)));
+    const int scaledHeight = (std::max)(kArtPx, static_cast<int>(std::lround(height * fill)));
+    transform.ScaledWidth(static_cast<uint32_t>(scaledWidth));
+    transform.ScaledHeight(static_cast<uint32_t>(scaledHeight));
+    transform.Bounds({static_cast<uint32_t>((scaledWidth - kArtPx) / 2),
+                      static_cast<uint32_t>((scaledHeight - kArtPx) / 2), static_cast<uint32_t>(kArtPx),
+                      static_cast<uint32_t>(kArtPx)});
     transform.InterpolationMode(wgi::BitmapInterpolationMode::Fant);
     const auto data = decoder
                           .GetPixelDataAsync(wgi::BitmapPixelFormat::Bgra8,
