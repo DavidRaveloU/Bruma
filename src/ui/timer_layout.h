@@ -22,10 +22,11 @@ struct TimerRowRects {
     D2D1_RECT_F remove{};
 };
 
-// Where a new timer is made: the time typed in, the quick chips, an optional label and
+// Where a new timer is made: the time typed in, a line of help, the quick chips, an optional label and
 // the Start button.
 struct TimerComposerRects {
     D2D1_RECT_F display{};
+    D2D1_RECT_F hint{}; // one line under the display that says how to type a time
     D2D1_RECT_F preset[kTimerPresets]{};
     D2D1_RECT_F labelField{};
     D2D1_RECT_F start{};

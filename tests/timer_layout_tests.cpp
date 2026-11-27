@@ -65,7 +65,8 @@ void RunTimerLayoutTests() {
                 }
                 // Below the rows, top to bottom: time, chips, label, Start.
                 if (l.rowCount > 0) CHECK(c.display.top > l.row[l.rowCount - 1].row.bottom);
-                CHECK(c.preset[0].top >= c.display.bottom);
+                CHECK(Inside(c.hint, Page(l)) && Apart(c.hint, c.display) && Apart(c.hint, c.preset[0]));
+                CHECK(c.hint.top >= c.display.bottom && c.preset[0].top >= c.hint.bottom);
                 CHECK(c.labelField.top >= c.preset[0].bottom);
                 CHECK(c.start.top >= c.labelField.bottom);
             }

@@ -69,6 +69,8 @@ bool TimerPage::Create(IDWriteFactory* factory, platform::TimerService& service)
                             DWRITE_TEXT_ALIGNMENT_LEADING, small_) &&
            MakeIslandFormat(factory, th::UiFont, 11.0f, DWRITE_FONT_WEIGHT_NORMAL,
                             DWRITE_TEXT_ALIGNMENT_CENTER, chip_) &&
+           MakeIslandFormat(factory, th::UiFont, 10.0f, DWRITE_FONT_WEIGHT_NORMAL,
+                            DWRITE_TEXT_ALIGNMENT_CENTER, hint_) &&
            MakeIslandFormat(factory, th::UiFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL,
                             DWRITE_TEXT_ALIGNMENT_LEADING, field_) &&
            MakeIslandFormat(factory, th::UiFont, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
@@ -334,6 +336,12 @@ void TimerPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         }
         drawText(shown, big_.Get(), c.display,
                  digits_.empty() ? palette.dim.Get() : palette.text.Get());
+
+        // How to type a time, then what the keys do once there is one.
+        drawText(digits_.empty() && focus_ == Field::Time
+                     ? L"Type digits: 11243 makes 1h 12m 43s"
+                     : L"Enter starts it  ·  Backspace deletes  ·  Tab for the label",
+                 hint_.Get(), c.hint, palette.dim.Get());
 
         for (int i = 0; i < ui::kTimerPresets; ++i) {
             chip(c.preset[i], std::to_wstring(ui::kTimerPresetMinutes[i]) + L"m",

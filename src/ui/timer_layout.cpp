@@ -30,6 +30,7 @@ constexpr float kPresetGap = 6.0f;
 constexpr float kFieldHeight = 28.0f;
 constexpr float kStartHeight = 32.0f;
 constexpr float kBlockGap = 6.0f;
+constexpr float kHintHeight = 14.0f;
 } // namespace
 
 TimerLayout ComputeTimerLayout(int timers, bool composer) {
@@ -70,7 +71,8 @@ TimerLayout ComputeTimerLayout(int timers, bool composer) {
         if (layout.rowCount > 0) y += kSectionGap;
 
         c.display = D2D1::RectF(left, y, right, y + kDisplayHeight);
-        y = c.display.bottom + kBlockGap;
+        c.hint = D2D1::RectF(left, c.display.bottom + 2.0f, right, c.display.bottom + 2.0f + kHintHeight);
+        y = c.hint.bottom + kBlockGap;
 
         const float chip = (right - left - kPresetGap * (kTimerPresets - 1)) / kTimerPresets;
         for (int i = 0; i < kTimerPresets; ++i) {

@@ -44,6 +44,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> time_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> small_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> chip_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> hint_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> field_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> start_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
