@@ -21,9 +21,12 @@ constexpr long long kGlideMs = 380;
 constexpr float kOpacityNear = 0.42f;
 constexpr float kOpacityFar = 0.18f;
 constexpr int kPlainLines = 5;
-// A line too long for the page is scaled down to this much of its size, and no further.
-constexpr float kMinScale = 0.72f;
-constexpr float kMeasureDip = 4000.0f;
+// The space between two lines, and the height of a line that is not there (before the
+// first, after the last), so the stack keeps its rhythm at the ends of the song.
+constexpr float kGapDip = 10.0f;
+// Lines fade out over this much of the area at its top and bottom.
+constexpr float kEdgeFadeDip = 40.0f;
+constexpr float kVirtualLineDip = 22.0f;
 
 // Where the view is, in lines: the index of the line being sung, moving on to the next
 // one in the last moments before it.
@@ -103,13 +106,52 @@ bool LyricsView::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
     const std::vector<core::LyricLine>& lines = *state.lines;
     const int count = static_cast<int>(lines.size());
 
+    // The layouts of a song are kept while its lines and the page width stay the same.
+    if (cachedLines_ != state.lines.get() || cachedWidth_ != contentW) {
+        cachedLines_ = state.lines.get();
+        cachedWidth_ = contentW;
+        currentCache_.assign(static_cast<size_t>(count), nullptr);
+        otherCache_.assign(static_cast<size_t>(count), nullptr);
+    }
+    // A line laid out to wrap inside the page, centred, at the size of the line being sung
+    // or of the others. Null for an index outside the song.
+    const auto layoutOf = [&](int index, bool current) -> IDWriteTextLayout* {
+        if (index < 0 || index >= count) return nullptr;
+        auto& slot = (current ? currentCache_ : otherCache_)[static_cast<size_t>(index)];
+        if (!slot) {
+            const std::wstring& text = lines[static_cast<size_t>(index)].text;
+            if (FAILED(factory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
+                                                  (current ? current_ : other_).Get(), contentW,
+                                                  kHeightDip * 2.0f, &slot))) {
+                return nullptr;
+            }
+            slot->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            slot->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        }
+        return slot.Get();
+    };
+    const auto heightOf = [&](IDWriteTextLayout* layout) {
+        if (!layout) return kVirtualLineDip;
+        DWRITE_TEXT_METRICS metrics{};
+        layout->GetMetrics(&metrics);
+        return metrics.height;
+    };
+
     if (!state.synced) {
-        // No timing to follow: the first lines, still.
+        // No timing to follow: the first lines, still, as one block in the middle.
         const int shown = (std::min)(count, kPlainLines);
-        const float top = middle - kLineDip * 0.5f * static_cast<float>(shown - 1);
+        float total = 0.0f;
+        for (int i = 0; i < shown; ++i) total += heightOf(layoutOf(i, false)) + (i ? kGapDip : 0.0f);
+        float top = middle - total * 0.5f;
         for (int i = 0; i < shown; ++i) {
-            draw(lines[static_cast<size_t>(i)].text, other_.Get(),
-                 top + kLineDip * static_cast<float>(i), palette.text.Get(), contentW);
+            IDWriteTextLayout* layout = layoutOf(i, false);
+            palette.text->SetOpacity(layerOpacity);
+            if (layout) {
+                context->DrawTextLayout(D2D1::Point2F(kPadDip, top), layout, palette.text.Get(),
+                                        D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+            palette.text->SetOpacity(1.0f);
+            top += heightOf(layout) + kGapDip;
         }
         context->PopAxisAlignedClip();
         context->SetTransform(outer);
@@ -118,60 +160,110 @@ bool LyricsView::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
 
     const float focus = FocusLine(lines, position);
     const int sung = core::CurrentLyricLine(lines, position);
-    const int first = static_cast<int>(std::floor(focus)) - kLinesEachSide;
-    const int last = static_cast<int>(std::floor(focus)) + 1 + kLinesEachSide;
+    const int whole = static_cast<int>(std::floor(focus));
+    const int first = whole - kLinesEachSide;
+    const int last = whole + 1 + kLinesEachSide;
+
+    // How much each line is "the one being sung": 1 at the middle, 0 a line away. The
+    // line's height blends between its two sizes with it, so the stack glides smoothly.
+    const auto centredOf = [&](int index) {
+        return core::Clamp01(1.0f - std::fabs(static_cast<float>(index) - focus));
+    };
+    std::vector<float> top(static_cast<size_t>(last - first + 1));
+    std::vector<float> height(top.size());
+    float run = 0.0f;
+    for (int i = first; i <= last; ++i) {
+        const size_t at = static_cast<size_t>(i - first);
+        const float c = centredOf(i);
+        const float other = heightOf(layoutOf(i, false));
+        const float current = i >= 0 && i < count ? heightOf(layoutOf(i, true)) : other;
+        height[at] = other + (current - other) * c;
+        top[at] = run;
+        run += height[at] + kGapDip;
+    }
+    // Where the middle of the focus sits in that stack: between the two lines it is moving
+    // from and to.
+    const float frac = focus - static_cast<float>(whole);
+    const size_t from = static_cast<size_t>(whole - first);
+    const float centreFrom = top[from] + height[from] * 0.5f;
+    const float centreTo = top[from + 1] + height[from + 1] * 0.5f;
+    const float shift = middle - (centreFrom + (centreTo - centreFrom) * frac);
 
     for (int i = (std::max)(first, 0); i <= (std::min)(last, count - 1); ++i) {
-        const float offset = static_cast<float>(i) - focus; // lines from the middle, signed
-        const float away = std::fabs(offset);
-        const float y = middle + offset * kLineDip;
+        const size_t at = static_cast<size_t>(i - first);
+        const float away = std::fabs(static_cast<float>(i) - focus);
+        const float centred = centredOf(i);
         // Full at the middle, then the near opacity one line out, and the far one beyond.
-        const float centred = core::Clamp01(1.0f - away);
         const float lineOpacity =
             centred > 0.0f
                 ? kOpacityNear + (1.0f - kOpacityNear) * centred
                 : kOpacityNear + (kOpacityFar - kOpacityNear) * core::Clamp01(away - 1.0f);
-        const std::wstring& text = lines[static_cast<size_t>(i)].text;
-        if (text.empty()) continue;
+        if (lines[static_cast<size_t>(i)].text.empty()) continue;
 
         const bool focused = centred > 0.5f;
-        IDWriteTextFormat* format = focused ? current_.Get() : other_.Get();
+        IDWriteTextLayout* layout = layoutOf(i, focused);
+        if (!layout) continue;
+        const float y = top[at] + shift;
+        const D2D1_POINT_2F origin = D2D1::Point2F(kPadDip, y);
 
-        // The line being sung is shrunk to fit rather than cut off.
-        float scale = 1.0f;
-        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-        float width = contentW;
-        if (focused &&
-            SUCCEEDED(factory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
-                                                 format, kMeasureDip, kLineDip, &layout))) {
-            DWRITE_TEXT_METRICS metrics{};
-            layout->GetMetrics(&metrics);
-            if (metrics.width > contentW) scale = (std::max)(kMinScale, contentW / metrics.width);
-            width = (std::min)(metrics.width, contentW / scale);
-        }
-        D2D1_MATRIX_3X2_F base;
-        context->GetTransform(&base);
-        context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(centreX, y)) * base);
-
-        palette.text->SetOpacity(lineOpacity * layerOpacity);
-        draw(text, format, y, palette.text.Get(), contentW / scale);
+        // The lines fade out toward the top and bottom edges instead of being cut by them.
+        const float middleOfLine = y + height[at] * 0.5f;
+        const float edge = core::Clamp01(middleOfLine / kEdgeFadeDip) *
+                           core::Clamp01((kHeightDip - middleOfLine) / kEdgeFadeDip);
+        palette.text->SetOpacity(lineOpacity * edge * layerOpacity);
+        context->DrawTextLayout(origin, layout, palette.text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         palette.text->SetOpacity(1.0f);
 
         if (i == sung && focused) {
-            // The sweep: the line again in the accent, clipped to what has been sung.
+            // The sweep: the line again in the accent, clipped to what has been sung. A line
+            // that wraps is swept one row after the other, by the width of each.
             const float progress = core::LyricLineProgress(lines, i, position);
             if (progress > 0.0f) {
-                const float left = centreX - width * 0.5f;
-                const D2D1_RECT_F clip = D2D1::RectF(left - 1.0f, y - kLineDip * 0.5f,
-                                                     left + width * progress, y + kLineDip * 0.5f);
-                context->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                palette.accent->SetOpacity(layerOpacity);
-                draw(text, format, y, palette.accent.Get(), contentW / scale);
-                palette.accent->SetOpacity(1.0f);
-                context->PopAxisAlignedClip();
+                UINT32 rows = 0;
+                layout->GetLineMetrics(nullptr, 0, &rows);
+                std::vector<DWRITE_LINE_METRICS> metrics(rows);
+                layout->GetLineMetrics(metrics.data(), rows, &rows);
+                struct Row { float left, right, top, bottom; };
+                std::vector<Row> spans;
+                float total = 0.0f;
+                UINT32 position0 = 0;
+                for (const DWRITE_LINE_METRICS& row : metrics) {
+                    const UINT32 length = row.length - row.trailingWhitespaceLength;
+                    UINT32 boxes = 0;
+                    layout->HitTestTextRange(position0, length, 0.0f, 0.0f, nullptr, 0, &boxes);
+                    std::vector<DWRITE_HIT_TEST_METRICS> hits(boxes);
+                    if (boxes > 0 && SUCCEEDED(layout->HitTestTextRange(position0, length, 0.0f, 0.0f,
+                                                                         hits.data(), boxes, &boxes))) {
+                        Row span{1.0e9f, -1.0e9f, 1.0e9f, -1.0e9f};
+                        for (const DWRITE_HIT_TEST_METRICS& hit : hits) {
+                            span.left = (std::min)(span.left, hit.left);
+                            span.right = (std::max)(span.right, hit.left + hit.width);
+                            span.top = (std::min)(span.top, hit.top);
+                            span.bottom = (std::max)(span.bottom, hit.top + hit.height);
+                        }
+                        total += span.right - span.left;
+                        spans.push_back(span);
+                    }
+                    position0 += row.length;
+                }
+                float reach = progress * total;
+                for (const Row& span : spans) {
+                    const float rowWidth = span.right - span.left;
+                    const float done = (std::min)(reach, rowWidth);
+                    if (done <= 0.0f) break;
+                    const D2D1_RECT_F clip =
+                        D2D1::RectF(origin.x + span.left - 1.0f, origin.y + span.top,
+                                    origin.x + span.left + done, origin.y + span.bottom);
+                    context->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    palette.accent->SetOpacity(layerOpacity);
+                    context->DrawTextLayout(origin, layout, palette.accent.Get(),
+                                            D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    palette.accent->SetOpacity(1.0f);
+                    context->PopAxisAlignedClip();
+                    reach -= rowWidth;
+                }
             }
         }
-        context->SetTransform(base);
     }
 
     // It runs on while the song does, and settles with it.

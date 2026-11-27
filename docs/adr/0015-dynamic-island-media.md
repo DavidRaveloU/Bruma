@@ -164,7 +164,7 @@ the controls row swaps the cover, title and artist for the lyrics (a fade, `Page
 and the transport and the progress bar stay in reach, so the user can seek while reading.
 `LyricsView` draws five lines with the one being sung in the middle, a sweep of the accent
 colour running across it as it is sung, and the lines gliding up in the last 380 ms before
-the next one. A line wider than the area is scaled down (to 72 % at most) instead of cut.
+the next one. A line wider than the area wraps onto a second row, centred, and the sweep runs along one row and then the next; the lines fade out toward the top and bottom edges.
 Lyrics with no timing show as still text. The position comes from `core::MediaClock`, so
 the sweep needs no extra reading, and the page repaints every frame only while the lyrics
 are on and the song plays.
