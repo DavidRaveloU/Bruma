@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <dbt.h>
+#include <mmsystem.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -457,7 +458,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             const bool settled = GetTickCount64() - gStartedAtMs > kNoticeQuietMs;
             for (const std::wstring& name : gConnections.Observe(gBluetooth.Devices())) {
                 core::Log(L"island: bluetooth device connected%ls", settled ? L"" : L" (too early to announce)");
-                if (settled && gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, name, L"Connected"})) dirty = true;
+                if (!settled) continue;
+                // The sound Windows plays for a USB device, so a Bluetooth connection is heard the same way
+                // (and follows the user's sound scheme).
+                PlaySoundW(L"DeviceConnect", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, name, L"Connected"})) dirty = true;
             }
         }
         if (gBar.ExpireNotice()) dirty = true;

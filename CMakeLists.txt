@@ -205,7 +205,7 @@ target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32 dwmapi)
 target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_ui bruma_core
-                                      user32 shell32)
+                                      user32 shell32 winmm)
 target_link_libraries(BrumaGuard PRIVATE bruma_platform bruma_core user32)
 target_link_libraries(BrumaSetup PRIVATE bruma_platform bruma_core user32 shell32 ole32 advapi32 comctl32 uuid)
 
