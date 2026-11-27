@@ -68,7 +68,9 @@ it is killed (BrumaGuard, or the next start). See ADR 0019.
 A pill at the bottom of the screen with the apps you pinned and the ones that are open, a dot under
 each one that runs. Click starts an app, brings it forward, or puts it away; right click pins it,
 unpins it or closes it. It takes the bottom of the work area, so maximised windows stop above it.
-Pins live in `dock.pinned` in `settings.ini`; `dock.enabled=0` turns the Dock off.
+Rest the pointer on a running app to see a live preview of each of its windows and pick one; an app
+that plays media (Spotify) also shows its track and previous / play / next. Pins live in `dock.pinned`
+in `settings.ini`; `dock.enabled=0` turns the Dock off.
 
 ## Install and updates
 

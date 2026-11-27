@@ -7,6 +7,7 @@ namespace bruma::gfx {
 struct Device;
 }
 namespace bruma::platform {
+class Media;
 class SettingsStore;
 class WindowsTaskbar;
 } // namespace bruma::platform
@@ -27,9 +28,10 @@ public:
     Dock(const Dock&) = delete;
     Dock& operator=(const Dock&) = delete;
 
-    // `taskbar` is told that the Dock owns the bottom edge; it may be null.
+    // `taskbar` is told that the Dock owns the bottom edge; `media` gives the preview card the
+    // controls of an app that plays something. Both may be null.
     bool Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStore& settings,
-               platform::WindowsTaskbar* taskbar);
+               platform::WindowsTaskbar* taskbar, platform::Media* media);
     // Gives the bottom of the screen back and closes the window.
     void Stop();
 

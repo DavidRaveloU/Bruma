@@ -127,6 +127,7 @@ add_library(bruma_ui STATIC
     src/ui/island_layout.cpp
     src/ui/dock_layout.cpp
     src/ui/preview_layout.cpp
+    src/ui/glass.cpp
     src/ui/clipboard_layout.cpp
     src/ui/wallpaper_layout.cpp
     src/ui/timer_layout.cpp
@@ -147,6 +148,7 @@ add_library(bruma_shell STATIC
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
     src/shell/dock.cpp
+    src/shell/dock_preview.cpp
     src/shell/input_panel.cpp
     src/shell/color_picker.cpp
     src/shell/snip_tool.cpp

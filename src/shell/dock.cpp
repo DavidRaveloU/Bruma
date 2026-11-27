@@ -1,5 +1,7 @@
 #include "shell/dock.h"
 
+#include "shell/dock_preview.h"
+
 #include <d2d1_3.h>
 #include <shellapi.h>
 #include <windowsx.h>
@@ -32,6 +34,7 @@
 #include "platform/windows_taskbar.h"
 #include "platform/work_area.h"
 #include "ui/dock_layout.h"
+#include "ui/glass.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
 
@@ -45,6 +48,10 @@ namespace th = ui::theme;
 constexpr wchar_t kClassName[] = L"BrumaDock";
 constexpr UINT_PTR kPollTimer = 1;
 constexpr UINT_PTR kAnimTimer = 2;
+constexpr UINT_PTR kPreviewTimer = 3;
+constexpr UINT kPreviewPollMs = 60;
+constexpr long long kPreviewDelayMs = 350; // how long the pointer rests on an icon before its card opens
+constexpr float kPreviewGapDip = 30.0f;    // between the pill and the card, clear of the lifted icon
 constexpr UINT kAnimMs = 8;
 constexpr float kAnimRate = 24.0f; // how fast the magnification follows the pointer, per second
 constexpr UINT kPollMs = 500;
@@ -93,6 +100,11 @@ struct Dock::Impl {
     int hover = -1;
     std::vector<float> scales, targets; // the size of each icon now and where it is heading
     bool animating = false;
+    DockPreview preview;
+    bool previewTimerOn = false;
+    std::wstring previewEntry; // the app whose card is open
+    int shownHover = -1; // the icon `hoverSince` counts for
+    std::chrono::steady_clock::time_point hoverSince;
     bool expanded = false;      // the window is the big one, while the pointer is on the Dock
     bool pointerActive = false; // the pointer is over the pill or an icon
     std::chrono::steady_clock::time_point lastTick;
@@ -122,6 +134,8 @@ struct Dock::Impl {
     float OriginX() const { return expanded ? ui::kDockSpreadDip : ui::kDockIdleSideDip; }
     float OriginY() const { return expanded ? ui::kDockRiseDip : ui::kDockIdleTopDip; }
     void SetExpanded(bool value);
+    void ShowPreview(int index);
+    void StopPreviewTimer();
     int ItemAtPoint(D2D1_POINT_2F windowDip) const;
     bool InHitZone(D2D1_POINT_2F windowDip) const;
     void SetPointer(float layoutX, float layoutY);
@@ -170,8 +184,16 @@ void Dock::Impl::Refresh() {
         return a.entry == b.entry && a.pinned == b.pinned && a.active == b.active && a.windows == b.windows;
     };
     if (next.size() == items.size() && std::equal(next.begin(), next.end(), items.begin(), same)) return;
+    const std::wstring open = preview.Visible() ? previewEntry : std::wstring();
     items = std::move(next);
     Relayout();
+    // An open card follows its app: a window that opened or closed updates it, and an app that has
+    // no window left takes it away.
+    if (!open.empty()) {
+        const auto found = std::find_if(items.begin(), items.end(), [&](const core::DockItem& i) { return core::SameEntry(i.entry, open); });
+        if (found != items.end() && found->running()) ShowPreview(static_cast<int>(found - items.begin()));
+        else preview.Hide();
+    }
 }
 
 void Dock::Impl::Relayout() {
@@ -220,6 +242,7 @@ void Dock::Impl::UpdateFullscreen() {
     const bool fullscreen = platform::ForegroundIsFullscreen(hwnd);
     if (fullscreen == hiddenForFullscreen) return;
     hiddenForFullscreen = fullscreen;
+    if (fullscreen) preview.Hide();
     if (layout.icon.empty()) return;
     if (fullscreen) {
         ShowWindow(hwnd, SW_HIDE);
@@ -274,53 +297,15 @@ void Dock::Impl::Paint() {
         const float left = ox + frame.left, right = ox + frame.right, top = oy, bottom = oy + layout.heightDip;
         const float radius = ui::kDockRadiusDip;
 
-        ComPtr<ID2D1SolidColorBrush> ink, text, dim, accent, tile;
-        context->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f), ink.GetAddressOf());
+        ComPtr<ID2D1SolidColorBrush> text, dim, accent, tile;
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f), text.GetAddressOf());
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.55f), dim.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, tile.GetAddressOf());
 
-        const auto gradient = [&](float y0, float y1, D2D1_COLOR_F from, D2D1_COLOR_F to) {
-            const D2D1_GRADIENT_STOP stops[2] = {{0.0f, from}, {1.0f, to}};
-            ComPtr<ID2D1GradientStopCollection> collection;
-            ComPtr<ID2D1LinearGradientBrush> brush;
-            context->CreateGradientStopCollection(stops, 2, collection.GetAddressOf());
-            if (collection) {
-                context->CreateLinearGradientBrush(
-                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, y0), D2D1::Point2F(0, y1)), collection.Get(),
-                    brush.GetAddressOf());
-            }
-            return brush;
-        };
-        // A glass plate: lighter where the light falls, a bright hairline along the top edge.
-        const auto glass = [&](const D2D1_RECT_F& rect, float cornerRadius) {
-            const D2D1_ROUNDED_RECT shape = ui::RoundedRect(rect, cornerRadius);
-            if (ComPtr<ID2D1LinearGradientBrush> body =
-                    gradient(rect.top, rect.bottom, D2D1::ColorF(0x23394A, 0.76f), D2D1::ColorF(0x0A141B, 0.90f))) {
-                ui::FillPill(context, body.Get(), shape);
-            }
-            const D2D1_ROUNDED_RECT edge = ui::RoundedRect(
-                D2D1::RectF(rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.bottom - 0.5f), cornerRadius);
-            if (ComPtr<ID2D1LinearGradientBrush> rim =
-                    gradient(rect.top, rect.bottom, D2D1::ColorF(0xFFFFFF, 0.40f), D2D1::ColorF(0xFFFFFF, 0.07f))) {
-                ui::StrokePill(context, rim.Get(), edge, 1.0f);
-            }
-            text->SetOpacity(0.14f);
-            context->DrawLine(D2D1::Point2F(rect.left + cornerRadius, rect.top + 1.5f),
-                              D2D1::Point2F(rect.right - cornerRadius, rect.top + 1.5f), text.Get(), 1.0f);
-            text->SetOpacity(0.96f);
-        };
-        // Soft shadow: stacked translucent plates, each wider than the last.
+        const auto glass = [&](const D2D1_RECT_F& rect, float cornerRadius) { ui::DrawGlass(context, rect, cornerRadius); };
         const auto shadow = [&](const D2D1_RECT_F& rect, float cornerRadius, float strength, float drop) {
-            for (int k = 9; k >= 0; --k) {
-                const float grow = k * 2.4f;
-                ink->SetOpacity(strength);
-                ui::FillPill(context, ink.Get(),
-                             ui::RoundedRect(D2D1::RectF(rect.left - grow, rect.top - grow * 0.5f + drop,
-                                                         rect.right + grow, rect.bottom + grow * 0.8f + drop),
-                                             cornerRadius + grow));
-            }
+            ui::DrawGlassShadow(context, rect, cornerRadius, strength, drop);
         };
 
         shadow(D2D1::RectF(left, top, right, bottom), radius, 0.032f, 7.0f);
@@ -392,7 +377,7 @@ void Dock::Impl::Paint() {
         }
 
         // The name of the icon under the pointer, in a little glass plate above it.
-        if (hover >= 0 && hover < static_cast<int>(items.size()) && !items[static_cast<size_t>(hover)].label.empty()) {
+        if (!preview.Visible() && hover >= 0 && hover < static_cast<int>(items.size()) && !items[static_cast<size_t>(hover)].label.empty()) {
             const std::wstring& name = items[static_cast<size_t>(hover)].label;
             ComPtr<IDWriteTextLayout> measured;
             if (SUCCEEDED(dwrite->CreateTextLayout(name.c_str(), static_cast<UINT32>(name.size()), labelFormat.Get(),
@@ -451,11 +436,54 @@ void Dock::Impl::SetPointer(float x, float y) {
     pointerActive = true;
     targets = ui::MagnifyScales(layout, x);
     hover = layout.icon.empty() ? -1 : Frame().ItemAt(x, y, layout.icon[0].bottom);
+    if (hover != shownHover) {
+        shownHover = hover;
+        hoverSince = std::chrono::steady_clock::now();
+        if (preview.Visible()) {
+            // Moving along the icons swaps the card at once; an icon with nothing to show closes it.
+            if (hover >= 0 && items[static_cast<size_t>(hover)].running()) ShowPreview(hover);
+            else preview.Hide();
+        }
+    }
+    if (!previewTimerOn && !preview.Visible()) {
+        previewTimerOn = true;
+        SetTimer(hwnd, kPreviewTimer, kPreviewPollMs, nullptr);
+    }
     StartAnimation();
+}
+
+void Dock::Impl::StopPreviewTimer() {
+    if (!previewTimerOn) return;
+    previewTimerOn = false;
+    KillTimer(hwnd, kPreviewTimer);
+}
+
+// The card goes above the icon, clear of the lifted icon and its name, so the pointer can cross
+// the gap into it (DockPreview keeps it open meanwhile).
+void Dock::Impl::ShowPreview(int index) {
+    if (index < 0 || index >= static_cast<int>(items.size()) || layout.icon.empty()) return;
+    const core::DockItem& item = items[static_cast<size_t>(index)];
+    if (!item.running()) return;
+    RECT window{};
+    GetWindowRect(hwnd, &window);
+    const ui::DockFrame plain = ui::ArrangeFrame(layout, std::vector<float>(layout.icon.size(), 1.0f));
+    const D2D1_RECT_F icon = plain.icon[static_cast<size_t>(index)];
+    PreviewRequest request;
+    previewEntry = item.entry;
+    request.entry = item.entry;
+    request.windows = item.windows;
+    request.anchorX = window.left + Px(OriginX() + (icon.left + icon.right) / 2.0f);
+    request.dockTopY = window.top + Px(OriginY());
+    request.bottomY = request.dockTopY - Px(kPreviewGapDip);
+    request.monitor = platform::MonitorRect(hwnd);
+    preview.Show(request);
+    StopPreviewTimer();
 }
 
 void Dock::Impl::ClearPointer() {
     pointerActive = false;
+    shownHover = -1;
+    StopPreviewTimer();
     targets.assign(items.size(), 1.0f);
     hover = -1;
     StartAnimation();
@@ -488,6 +516,7 @@ void Dock::Impl::Animate() {
 }
 
 void Dock::Impl::OnClick(int index) {
+    preview.Hide();
     if (index < 0 || index >= static_cast<int>(items.size())) return;
     const core::DockItem& item = items[static_cast<size_t>(index)];
     switch (core::ClickAction(item)) {
@@ -571,6 +600,10 @@ LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, L
             self->Refresh();
         } else if (wParam == kAnimTimer && self->running) {
             self->Animate();
+        } else if (wParam == kPreviewTimer && self->running) {
+            // The pointer has rested on a running app long enough: its card opens.
+            const auto rested = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self->hoverSince).count();
+            if (self->pointerActive && self->hover >= 0 && rested >= kPreviewDelayMs) self->ShowPreview(self->hover);
         }
         return 0;
     case kIconsReady:
@@ -639,7 +672,8 @@ Dock::Dock() : impl_(std::make_unique<Impl>()) {}
 
 Dock::~Dock() { Stop(); }
 
-bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStore& settings, platform::WindowsTaskbar* taskbar) {
+bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStore& settings, platform::WindowsTaskbar* taskbar,
+                 platform::Media* media) {
     if (impl_->running) return true;
     if (!settings.GetBool("dock.enabled", true)) {
         core::Log(L"dock: disabled by dock.enabled");
@@ -655,6 +689,10 @@ bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStor
         return false;
     }
     impl_->running = true;
+    Impl* impl = impl_.get();
+    if (!impl->preview.Create(instance, device, media, [impl] { return impl->pointerActive; })) {
+        core::Log(L"dock: the preview card could not be created");
+    }
     if (taskbar) taskbar->SetBottomOwned(true);
     impl_->Refresh();
     SetTimer(impl_->hwnd, kPollTimer, kPollMs, nullptr);
@@ -668,6 +706,8 @@ void Dock::Stop() {
     impl_->bank->window = nullptr;
     KillTimer(impl_->hwnd, kPollTimer);
     KillTimer(impl_->hwnd, kAnimTimer);
+    KillTimer(impl_->hwnd, kPreviewTimer);
+    impl_->preview.Destroy();
     // The edge goes back before the window does, so nothing is left reserved for a Dock that is gone.
     platform::ReleaseBottomOfPrimary();
     if (impl_->taskbar) impl_->taskbar->SetBottomOwned(false);

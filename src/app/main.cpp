@@ -659,7 +659,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gToastSuppressor.Init();
     // The dock replaces the Windows taskbar, which must leave nothing on screen.
     gWindowsTaskbar.Init();
-    gDock.Start(instance, gDevice, gSettings, &gWindowsTaskbar);
+    gDock.Start(instance, gDevice, gSettings, &gWindowsTaskbar, &gMedia);
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
