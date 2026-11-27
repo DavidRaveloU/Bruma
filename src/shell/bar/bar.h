@@ -74,7 +74,7 @@ public:
     bool SetLyric(const LyricGlance& glance);
     // Whether an app is using the microphone: a small yellow dot beside the collapsed
     // island. Returns true when the bar changed.
-    bool SetMicInUse(bool inUse);
+    bool SetMicInUse(bool inUse, const std::wstring& app = {});
     // Whether the lyric still changes what the bar draws (a line on show, or the island
     // still settling back), so the caller keeps feeding it at frame rate.
     bool LyricActive() const { return !lyric_.empty() || lyricWidth_ > 0.0f; }
@@ -90,6 +90,7 @@ public:
         float fraction = 0.0f;
         std::wstring time;  // "4:32"
         std::wstring label;
+        int moreRinging = 0; // other timers ringing besides this one
         bool operator==(const TimerGlance&) const = default;
     };
     bool SetTimer(const TimerGlance& glance);
@@ -153,6 +154,10 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap> avatarBitmap_;
     core::MediaState media_;
     bool micInUse_ = false;
+    bool hoverMic_ = false;
+    std::wstring micApp_;
+    bool OnMicDot(float xDip, float yDip) const;
+    D2D1_POINT_2F MicDotCentre(const ui::BarLayout& layout) const;
     std::wstring lyric_;
     float lyricProgress_ = 0.0f;
     float lyricTarget_ = 0.0f; // the text width asked of the island for this line
@@ -163,6 +168,7 @@ private:
     bool HasTimerChip() const { return media_.active && timer_.active && !ShowsTimer(); }
     float MediaTextAsk() const;
     float TimerChipDip() const;
+    std::wstring TimerExtra() const;
     std::vector<std::uint8_t> artPixels_;
     int artPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> artBitmap_;

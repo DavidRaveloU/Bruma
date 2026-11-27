@@ -276,6 +276,11 @@ bool SyncTimers() {
         glance.time = core::FormatRemaining(gTimers.Set().Remaining(*timer, now));
         glance.label = timer->label;
         glance.preferred = gTimerStamp >= gMediaStamp;
+        if (timer->ringing) {
+            for (const core::Timer& other : gTimers.Set().Items()) {
+                if (other.ringing && other.id != timer->id) ++glance.moreRinging;
+            }
+        }
     }
     const bool changed = gBar.SetTimer(glance);
 
@@ -351,7 +356,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (gLyricsOn && UpdateLyricBar(hwnd)) dirty = true;
         if (gMicDot) {
             gMicPrivacy.Poll();
-            if (gBar.SetMicInUse(gMicPrivacy.InUse())) dirty = true;
+            if (gBar.SetMicInUse(gMicPrivacy.InUse(), gMicPrivacy.App())) dirty = true;
         }
         if (SyncTimers()) dirty = true;
         if (gBar.SetWeather(gWeather.Current())) dirty = true;

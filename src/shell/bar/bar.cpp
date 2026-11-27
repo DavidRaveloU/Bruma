@@ -41,6 +41,7 @@ constexpr int kBatteryIndex = 5; // drawn, not a glyph
 // The dots in the collapsed island that tell how many media sources there are.
 constexpr float kSourceDotRadius = 1.6f;
 constexpr float kMicDotRadius = 3.0f;
+constexpr float kMicDotHit = 8.0f;
 constexpr float kMicDotOffset = 5.0f; // from the island's right edge to the dot's centre
 constexpr float kSourceDotStep = 5.5f;
 
@@ -158,6 +159,17 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
 // The text width asked of the collapsed island: the lyric's, and room for the timer's chip
 // where it sits beside the text.
 // The room of a timer's ring and time beside the island's text; hours need a little more.
+// What follows the time of a timer that has the island: its label, and how many others
+// ring as well.
+std::wstring Bar::TimerExtra() const {
+    std::wstring extra = timer_.label;
+    if (timer_.moreRinging > 0) {
+        if (!extra.empty()) extra += L" ";
+        extra += L"+" + std::to_wstring(timer_.moreRinging);
+    }
+    return extra;
+}
+
 float Bar::TimerChipDip() const {
     return kTimerChipDip + (timer_.time.size() > 5 ? kTimerChipHoursExtra : 0.0f);
 }
@@ -167,6 +179,11 @@ float Bar::MediaTextAsk() const {
         return (lyricWidth_ > 0.0f ? lyricWidth_ : ui::kMediaTextWidthDip) + TimerChipDip();
     }
     if (lyricWidth_ > 0.0f && ShowsTimer() && !timer_.ringing) return lyricWidth_ + TimerChipDip();
+    if (ShowsTimer()) {
+        // Room for the label and the "+N" beside the time, a little per character.
+        const float label = (std::min)(7.0f * static_cast<float>(TimerExtra().size()), 120.0f);
+        return label > 0.0f ? TimerChipDip() + label : 0.0f;
+    }
     return lyricWidth_;
 }
 
@@ -216,10 +233,27 @@ bool Bar::SetMedia(const core::MediaState& state) {
     return true;
 }
 
-bool Bar::SetMicInUse(bool inUse) {
-    if (inUse == micInUse_) return false;
+bool Bar::SetMicInUse(bool inUse, const std::wstring& app) {
+    if (inUse == micInUse_ && app == micApp_) return false;
     micInUse_ = inUse;
+    micApp_ = inUse ? app : std::wstring();
+    if (!inUse) hoverMic_ = false;
     return true;
+}
+
+// Where the microphone dot sits: just right of the island, whichever form it takes.
+D2D1_POINT_2F Bar::MicDotCentre(const ui::BarLayout& layout) const {
+    const bool hasIsland = media_.active || ShowsTimer();
+    const float edge = hasIsland ? layout.playPause.right : layout.idleIsland.right;
+    return D2D1::Point2F(edge + kMicDotOffset, layout.midY);
+}
+
+bool Bar::OnMicDot(float xDip, float yDip) const {
+    if (!micInUse_) return false;
+    const ui::BarLayout layout = Layout();
+    if (!layout.content.media) return false;
+    const D2D1_POINT_2F c = MicDotCentre(layout);
+    return std::fabs(xDip - c.x) <= kMicDotHit && std::fabs(yDip - c.y) <= kMicDotHit;
 }
 
 bool Bar::SetLyric(const LyricGlance& glance) {
@@ -364,9 +398,11 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
     const bool avatar = OnAvatar(xDip, yDip);
     const bool play = OnPlayPause(xDip, yDip);
     const bool idle = !media_.active && !ShowsTimer() && InsideRect(IslandRect(layout), xDip, yDip);
-    if (play != hoverPlay_ || idle != hoverIdle_) {
+    const bool mic = OnMicDot(xDip, yDip);
+    if (play != hoverPlay_ || idle != hoverIdle_ || mic != hoverMic_) {
         hoverPlay_ = play;
         hoverIdle_ = idle;
+        hoverMic_ = mic;
         hoverIndex_ = next;
         hoverTray_ = tray;
         hoverPower_ = power;
@@ -388,9 +424,10 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
 
 bool Bar::OnMouseLeave() {
     if (hoverIndex_ < 0 && hoverTray_ < 0 && !hoverPower_ && hoverDesktop_ < 0 && !hoverAvatar_ &&
-        !hoverPlay_ && !hoverIdle_) {
+        !hoverPlay_ && !hoverIdle_ && !hoverMic_) {
         return false;
     }
+    hoverMic_ = false;
     hoverPlay_ = false;
     hoverIdle_ = false;
     hoverAvatar_ = false;
@@ -748,12 +785,21 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                 lyricBox.left += TimerChipDip();
                 drawLyric(lyricBox);
             } else {
-                const std::wstring caption =
-                    timer_.label.empty() ? timer_.time : timer_.time + L"  " + timer_.label;
+                // The time in a box of its own, so a long one is never cut, and the label
+                // (and "+N" when others ring too) in what is left.
                 const bool lit = timer_.ringing && timer_.flash;
-                context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
-                                  layout.mediaText, timer_.ringing ? (lit ? text.Get() : danger.Get()) : text.Get(),
-                                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                ID2D1Brush* tone2 = timer_.ringing ? (lit ? text.Get() : danger.Get()) : text.Get();
+                D2D1_RECT_F timeBox = layout.mediaText;
+                timeBox.right = timeBox.left + TimerChipDip() - 8.0f;
+                context->DrawText(timer_.time.c_str(), static_cast<UINT32>(timer_.time.size()),
+                                  mediaText_.Get(), timeBox, tone2, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                const std::wstring extra = TimerExtra();
+                if (!extra.empty()) {
+                    D2D1_RECT_F labelBox = layout.mediaText;
+                    labelBox.left += TimerChipDip();
+                    context->DrawText(extra.c_str(), static_cast<UINT32>(extra.size()), mediaText_.Get(),
+                                      labelBox, tone2, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
             }
 
             // A dot says the music is playing behind it.
@@ -840,13 +886,21 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         // The microphone is in use: a yellow dot just right of the island, whichever form
         // it takes. It sits in the gap before the clock, which is 8 DIP at least.
         if (micInUse_ && layout.content.media) {
-            const bool hasIsland = media_.active || ShowsTimer();
-            const float edge = hasIsland ? layout.playPause.right : layout.idleIsland.right;
+            const D2D1_POINT_2F dot = MicDotCentre(layout);
             ComPtr<ID2D1SolidColorBrush> amber;
             context->CreateSolidColorBrush(th::MicDot, amber.GetAddressOf());
-            if (amber) {
-                ui::DrawDot(context, amber.Get(), D2D1::Point2F(edge + kMicDotOffset, layout.midY),
-                            kMicDotRadius);
+            if (amber) ui::DrawDot(context, amber.Get(), dot, kMicDotRadius);
+            // Hovering the dot names the app that has the microphone.
+            if (hoverMic_ && !micApp_.empty()) {
+                const float left = dot.x + kMicDotRadius + 6.0f;
+                const float right = (std::min)(left + 160.0f, layout.clock.left - 6.0f);
+                if (right > left + 16.0f) {
+                    const float top = layout.pillTop;
+                    const float bottom = layout.midY + (layout.midY - layout.pillTop);
+                    context->DrawText(micApp_.c_str(), static_cast<UINT32>(micApp_.size()), ui_.Get(),
+                                      D2D1::RectF(left, top, right, bottom), text.Get(),
+                                      D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
             }
         }
     });
