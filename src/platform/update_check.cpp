@@ -8,16 +8,12 @@
 #include "bruma_version.h"
 #include "core/log.h"
 #include "core/version.h"
-#include "platform/http.h"
+#include "platform/package_fetch.h"
 
 namespace bruma::platform {
 
 namespace {
 
-constexpr wchar_t kHost[] = L"api.github.com";
-constexpr wchar_t kLatest[] = L"/repos/DavidRaveloU/Bruma/releases/latest";
-constexpr wchar_t kAgent[] = L"Bruma/" BRUMA_VERSION_W;
-constexpr size_t kMaxReply = 512 * 1024;
 
 constexpr auto kFirstDelay = std::chrono::seconds(90);
 constexpr auto kInterval = std::chrono::hours(6);
@@ -57,20 +53,20 @@ UpdateStatus UpdateChecker::Status() const {
 
 // One request. False when the answer cannot be relied on (so the caller retries sooner).
 bool UpdateChecker::Fetch(UpdateStatus& out) {
-    const HttpReply reply = HttpGet(kHost, kLatest, kAgent, kMaxReply);
-    if (reply.status == 404) { // no release published yet: nothing to update to
-        out.checked = true;
-        return true;
-    }
-    if (!reply.ok()) {
-        core::Log(L"updates: the release could not be read (status %d)", reply.status);
+    core::ReleaseInfo release;
+    int status = 0;
+    const bool found = FetchLatestRelease(release, &status);
+    // A 404 is "no release yet", and a 200 that is not usable is a draft, a prerelease or one
+    // without a zip: both are answers. No answer, a rate limit or a server error are not.
+    if (!found && status != 200 && status != 404) {
+        core::Log(L"updates: the release could not be read (status %d)", status);
         return false;
     }
-    core::ReleaseInfo release;
     out.checked = true;
-    if (!core::ParseRelease(reply.body, release)) return true; // a draft, a prerelease, no zip
-    out.available = core::IsUpdate(BRUMA_VERSION, release.tag);
-    if (out.available) out.release = std::move(release);
+    if (found && core::IsUpdate(BRUMA_VERSION, release.tag)) {
+        out.available = true;
+        out.release = std::move(release);
+    }
     return true;
 }
 
