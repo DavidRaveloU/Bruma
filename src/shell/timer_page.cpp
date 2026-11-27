@@ -86,7 +86,7 @@ bool TimerPage::ComposerShown() const {
 
 bool TimerPage::Live() const {
     for (const core::Timer& timer : service_->Set().Items()) {
-        if (!timer.paused && !timer.ringing) return true;
+        if (timer.ringing || !timer.paused) return true; // running, or ringing
     }
     return false;
 }

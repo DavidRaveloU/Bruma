@@ -1,5 +1,7 @@
 #include "platform/media.h"
 
+#include "core/cover.h"
+
 #include <windows.h>
 
 #include <algorithm>
@@ -39,16 +41,11 @@ std::vector<std::uint8_t> ReadArt(const wmc::GlobalSystemMediaTransportControlsS
 
     wgi::BitmapTransform transform;
     // Fill the square and crop the middle, so a wide or tall cover keeps its proportions.
-    const double width = (std::max)(1u, decoder.PixelWidth());
-    const double height = (std::max)(1u, decoder.PixelHeight());
-    const double fill = kArtPx / (std::min)(width, height);
-    const int scaledWidth = (std::max)(kArtPx, static_cast<int>(std::lround(width * fill)));
-    const int scaledHeight = (std::max)(kArtPx, static_cast<int>(std::lround(height * fill)));
-    transform.ScaledWidth(static_cast<uint32_t>(scaledWidth));
-    transform.ScaledHeight(static_cast<uint32_t>(scaledHeight));
-    transform.Bounds({static_cast<uint32_t>((scaledWidth - kArtPx) / 2),
-                      static_cast<uint32_t>((scaledHeight - kArtPx) / 2), static_cast<uint32_t>(kArtPx),
-                      static_cast<uint32_t>(kArtPx)});
+    const core::CoverCrop crop = core::ComputeCoverCrop(decoder.PixelWidth(), decoder.PixelHeight(), kArtPx);
+    transform.ScaledWidth(static_cast<uint32_t>(crop.scaledWidth));
+    transform.ScaledHeight(static_cast<uint32_t>(crop.scaledHeight));
+    transform.Bounds({static_cast<uint32_t>(crop.x), static_cast<uint32_t>(crop.y),
+                      static_cast<uint32_t>(kArtPx), static_cast<uint32_t>(kArtPx)});
     transform.InterpolationMode(wgi::BitmapInterpolationMode::Fant);
     const auto data = decoder
                           .GetPixelDataAsync(wgi::BitmapPixelFormat::Bgra8,

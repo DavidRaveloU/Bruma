@@ -92,6 +92,20 @@ void PropertyAcrossAllWidths() {
     }
 }
 
+// The room the yellow microphone dot needs right of the island (its offset and radius, and
+// a hair of air before the clock) must be there at every width where the island shows.
+void MicDotKeepsItsRoom() {
+    const LeftSpec spec{0.0f, 0};
+    for (float width = 320.0f; width <= 4096.0f; width += 10.0f) {
+        for (float asked : {0.0f, 176.0f, 400.0f, 9000.0f}) {
+            const BarLayout layout = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 4.0f, asked);
+            if (!layout.content.media) continue;
+            CHECK(layout.playPause.right + 8.0f <= layout.clock.left + 0.01f);
+            CHECK(layout.albumArt.left >= layout.leftPill.right);
+        }
+    }
+}
+
 void MediaTextGrowsIntoFreeRoom() {
     const LeftSpec spec{0.0f, 0};
     for (float width = 860.0f; width <= 2560.0f; width += 20.0f) {
@@ -301,6 +315,7 @@ void RunLayoutTests() {
     BatterySlotIsWideAndSettingsFollowsIt();
     PropertyAcrossAllWidths();
     Breakpoints();
+    MicDotKeepsItsRoom();
     MediaTextGrowsIntoFreeRoom();
     IdleIslandFollowsItsText();
     MediaStaysCentred();
