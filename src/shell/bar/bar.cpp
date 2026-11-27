@@ -907,7 +907,10 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                         core::MarqueeOffset(now - captionSinceMs_, captionWidth_, boxWidth);
                     const float repeat = core::MarqueePeriodDip(captionWidth_);
                     const float fade = (std::min)(kMarqueeFadeDip, boxWidth * 0.25f) / boxWidth;
-                    const D2D1_GRADIENT_STOP stops[4] = {{0.0f, D2D1::ColorF(0, 0.0f)},
+                    // The left end fades only once the line has moved off it: at rest the
+                    // first letter is whole.
+                    const float leftAlpha = 1.0f - (std::min)(offset / kMarqueeFadeDip, 1.0f);
+                    const D2D1_GRADIENT_STOP stops[4] = {{0.0f, D2D1::ColorF(0, leftAlpha)},
                                                          {fade, D2D1::ColorF(0, 1.0f)},
                                                          {1.0f - fade, D2D1::ColorF(0, 1.0f)},
                                                          {1.0f, D2D1::ColorF(0, 0.0f)}};
