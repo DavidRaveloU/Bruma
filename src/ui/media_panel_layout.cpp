@@ -18,6 +18,7 @@ constexpr float kTimeHeight = 16.0f;
 constexpr float kTimeWidth = 48.0f;
 constexpr float kControlsGap = 8.0f;
 constexpr float kSideButton = 36.0f;
+constexpr float kToggleButton = 32.0f;
 constexpr float kMainButton = 48.0f;
 constexpr float kButtonGap = 20.0f;
 constexpr float kChipsGap = 14.0f;
@@ -60,6 +61,11 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources) {
     x += kMainButton + kButtonGap;
     layout.next = D2D1::RectF(x, rowMid - kSideButton * 0.5f, x + kSideButton,
                               rowMid + kSideButton * 0.5f);
+
+    layout.lyricsToggle = D2D1::RectF(layout.widthDip - kInset - kToggleButton, rowMid - kToggleButton * 0.5f,
+                                      layout.widthDip - kInset, rowMid + kToggleButton * 0.5f);
+    layout.lyricsArea = D2D1::RectF(kInset * 0.5f, kInset, layout.widthDip - kInset * 0.5f,
+                                    layout.artist.bottom);
 
     float bottom = layout.playPause.bottom;
     if (sources >= 2) {

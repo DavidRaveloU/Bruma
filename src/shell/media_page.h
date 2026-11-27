@@ -4,7 +4,9 @@
 #include "core/media.h"
 #include "core/motion.h"
 #include "platform/media.h"
+#include "platform/lyrics.h"
 #include "shell/island_page.h"
+#include "shell/lyrics_view.h"
 #include "ui/media_panel_layout.h"
 
 namespace bruma::shell {
@@ -21,7 +23,11 @@ namespace bruma::shell {
 // Animating() and the panel repaints it every frame until it settles.
 class MediaPage : public IslandPage {
 public:
-    bool Create(IDWriteFactory* factory, platform::Media& media);
+    bool Create(IDWriteFactory* factory, platform::Media& media, platform::LyricsService& lyrics);
+
+    // Moves the lyrics earlier (positive) or later (negative), for a song whose timing
+    // runs off or an output with latency.
+    void SetLyricsOffsetMs(int ms) { lyricsOffsetMs_ = ms; }
 
     const wchar_t* Glyph() const override { return ui::theme::glyph::Music; }
     bool Present() const override { return media_->State().active; }
@@ -41,11 +47,19 @@ private:
     // Control ids: 0 previous, 1 play/pause, 2 next, 3 the progress bar, kChipBase + i
     // for a source chip.
     static constexpr int kSeekBar = 3;
+    static constexpr int kLyricsToggle = 4;
     static constexpr int kChipBase = 10;
 
     ID2D1Bitmap* CoverBitmap(ID2D1DeviceContext* context);
 
     platform::Media* media_ = nullptr;
+    platform::LyricsService* lyrics_ = nullptr;
+    LyricsView lyricsView_;
+    int lyricsOffsetMs_ = 0;
+    bool lyricsOn_ = false;     // the lyrics take over the cover, title and artist
+    float lyricsMix_ = 0.0f;    // 0 cover, 1 lyrics, moved a little on every paint
+    float toggleHover_ = 0.0f;
+    unsigned paintedLyrics_ = 0;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> title_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> artist_;

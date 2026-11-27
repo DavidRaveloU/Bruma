@@ -99,9 +99,12 @@ D2D1_POINT_2F Centre(const D2D1_RECT_F& rect) {
 
 } // namespace
 
-bool MediaPage::Create(IDWriteFactory* factory, platform::Media& media) {
+bool MediaPage::Create(IDWriteFactory* factory, platform::Media& media,
+                       platform::LyricsService& lyrics) {
     media_ = &media;
-    return MakeIslandFormat(factory, th::UiFont, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    lyrics_ = &lyrics;
+    return lyricsView_.Create(factory) &&
+           MakeIslandFormat(factory, th::UiFont, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                             DWRITE_TEXT_ALIGNMENT_CENTER, title_) &&
            MakeIslandFormat(factory, th::UiFont, th::TextSize, DWRITE_FONT_WEIGHT_NORMAL,
                             DWRITE_TEXT_ALIGNMENT_CENTER, artist_) &&
@@ -124,7 +127,8 @@ float MediaPage::HeightDip() const {
 bool MediaPage::Dirty() const {
     return !(media_->State() == painted_) ||
            media_->Timeline().positionMs / 1000 != paintedSecond_ ||
-           media_->ArtVersion() != paintedCover_;
+           media_->ArtVersion() != paintedCover_ ||
+           (lyricsOn_ && lyrics_->Revision() != paintedLyrics_);
 }
 
 void MediaPage::Opened() {
@@ -169,6 +173,7 @@ int MediaPage::HitAt(float x, float y) const {
     if (state.sources >= 0 && media_->Timeline().durationMs > 0 && Inside(layout.trackHit, x, y)) {
         return kSeekBar;
     }
+    if (Inside(layout.lyricsToggle, x, y)) return kLyricsToggle;
     if (Inside(layout.playPause, x, y)) return 1;
     if (Inside(layout.previous, x, y)) return 0;
     if (Inside(layout.next, x, y)) return 2;
@@ -191,6 +196,8 @@ PageReaction MediaPage::Click(int control) {
         slideDir_ = 1;
         kick_[1].Start(NowMs(), th::motion::ControlKickMs);
         media_->Next();
+    } else if (control == kLyricsToggle) {
+        lyricsOn_ = !lyricsOn_;
     } else if (control >= kChipBase) {
         media_->Select(control - kChipBase);
     }
@@ -233,6 +240,7 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     const long long now = NowMs();
     const long long elapsed = settled_ ? (std::min)(now - lastPaintMs_, 100LL) : 0;
     lastPaintMs_ = now;
+    bool lyricsMoving = false;
 
     // What changed since the last paint becomes motion, except on the first paint after
     // the page opens, which only adopts what is there.
@@ -259,6 +267,11 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
             core::Approach(chipHover_[i], hover == kChipBase + i ? 1.0f : 0.0f, elapsed, fadeMs);
     }
     barHover_ = core::Approach(barHover_, barTarget, elapsed, fadeMs);
+    toggleHover_ = core::Approach(toggleHover_, hover == kLyricsToggle ? 1.0f : 0.0f, elapsed, fadeMs);
+    const float mixTarget = lyricsOn_ ? 1.0f : 0.0f;
+    lyricsMix_ = settled_ ? core::Approach(lyricsMix_, mixTarget, elapsed, th::motion::PageSlideMs)
+                          : mixTarget;
+    if (lyricsOn_) lyrics_->Follow(state.active, state.title, state.artist, timeline.durationMs);
     barLeft_ = layout.track.left;
     barRight_ = layout.track.right;
 
@@ -292,11 +305,21 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         drawText(L"Nothing playing", title_.Get(),
                  D2D1::RectF(0.0f, 0.0f, layout.widthDip, kIdleHeightDip), palette.dim.Get());
     } else {
+        D2D1_MATRIX_3X2_F base;
+        context->GetTransform(&base);
+        // The cover, title and artist, which the lyrics fade over when they are on.
+        const bool fading = lyricsMix_ > 0.0f && lyricsMix_ < 1.0f;
+        if (fading) {
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr,
+                                                      D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                      D2D1::IdentityMatrix(), 1.0f - lyricsMix_,
+                                                      nullptr, D2D1_LAYER_OPTIONS1_NONE),
+                               nullptr);
+        }
+        if (lyricsMix_ < 1.0f) {
         // The cover: the picture of the track, or a plain soft tile without one. When it
         // changes the old one stays put and the new one settles in over it.
         ID2D1Bitmap* cover = CoverBitmap(context);
-        D2D1_MATRIX_3X2_F base;
-        context->GetTransform(&base);
         const auto drawCover = [&](ID2D1Bitmap* bitmap, float opacity, float scale) {
             const D2D1_ROUNDED_RECT shape = ui::RoundedRect(layout.cover, kCoverRadius);
             context->SetTransform(ScaleAbout(Centre(layout.cover), scale) * base);
@@ -327,6 +350,15 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
 
         drawSliding(state.title, titlePrev_, title_.Get(), layout.title, palette.text.Get());
         drawSliding(state.artist, artistPrev_, artist_.Get(), layout.artist, palette.dim.Get());
+        }
+        if (fading) context->PopLayer();
+
+        if (lyricsMix_ > 0.0f) {
+            lyricsMoving = lyricsView_.Paint(context, palette, layout.lyricsArea, lyrics_->Current(),
+                                             timeline.positionMs + lyricsOffsetMs_, state.playing,
+                                             lyricsMix_);
+        }
+        paintedLyrics_ = lyrics_->Revision();
 
         // Progress: the track, what has played, a handle that appears under the pointer,
         // and the times at its ends. A stream with no length shows an empty track and no
@@ -403,6 +435,19 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
                        palette.background.Get());
         context->SetTransform(base);
 
+        // The lyrics button, lit while they are on.
+        {
+            const D2D1_POINT_2F centre = Centre(layout.lyricsToggle);
+            palette.hoverBg->SetOpacity(toggleHover_);
+            ui::DrawDot(context, palette.hoverBg.Get(), centre,
+                        (layout.lyricsToggle.right - layout.lyricsToggle.left) * 0.5f);
+            palette.hoverBg->SetOpacity(1.0f);
+            ui::DrawGlyph(context, th::glyph::Microphone, icons_.Get(),
+                          lyricsOn_ ? palette.accent.Get()
+                                    : (toggleHover_ > 0.5f ? palette.text.Get() : palette.dim.Get()),
+                          layout.lyricsToggle);
+        }
+
         // The source picker: one chip per app, the followed one lit, a dot on those
         // that are playing.
         for (int i = 0; i < layout.chipCount && i < static_cast<int>(sources.size()); ++i) {
@@ -433,7 +478,8 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     // Whether anything is still moving, so the panel keeps repainting.
     bool moving = textMotion_.Running(now) || coverMotion_.Running(now) ||
                   kick_[0].Running(now) || kick_[1].Running(now) || morph_ != morphTarget ||
-                  barHover_ != barTarget;
+                  barHover_ != barTarget || toggleHover_ != (hover == kLyricsToggle ? 1.0f : 0.0f) ||
+                  lyricsMix_ != mixTarget || lyricsMoving;
     for (int i = 0; i < 3 && !moving; ++i) {
         moving = hover_[i] != (hover == i ? 1.0f : 0.0f) ||
                  press_[i] != (pressed_ == i ? 1.0f : 0.0f);

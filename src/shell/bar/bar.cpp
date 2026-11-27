@@ -189,6 +189,12 @@ bool Bar::SetMedia(const core::MediaState& state) {
     return true;
 }
 
+bool Bar::SetLyricLine(const std::wstring& line) {
+    if (line == lyricLine_) return false;
+    lyricLine_ = line;
+    return true;
+}
+
 bool Bar::SetWeather(const core::Weather& weather) {
     if (weather == weather_) return false;
     weather_ = weather;
@@ -682,7 +688,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                 context->FillRoundedRectangle(artShape, accentSoft.Get());
             }
 
-            const std::wstring caption = core::MediaCaption(media_);
+            const std::wstring caption = lyricLine_.empty() ? core::MediaCaption(media_) : lyricLine_;
             context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
                               layout.mediaText, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 

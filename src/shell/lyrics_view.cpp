@@ -1,4 +1,4 @@
-#include "shell/lyrics_page.h"
+#include "shell/lyrics_view.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,9 +12,7 @@ namespace th = ui::theme;
 
 namespace {
 
-constexpr float kWidthDip = 320.0f;
-constexpr float kHeightDip = 188.0f;
-constexpr float kPadDip = 18.0f;
+constexpr float kPadDip = 8.0f;
 constexpr float kLineDip = 34.0f;
 constexpr int kLinesEachSide = 2;
 // The lines start gliding to the next one this long before it is sung.
@@ -48,11 +46,8 @@ float FocusLine(const std::vector<core::LyricLine>& lines, long long position) {
 
 } // namespace
 
-bool LyricsPage::Create(IDWriteFactory* factory, platform::Media& media,
-                        platform::LyricsService& lyrics) {
+bool LyricsView::Create(IDWriteFactory* factory) {
     factory_ = factory;
-    media_ = &media;
-    lyrics_ = &lyrics;
     return MakeIslandFormat(factory, th::UiFont, 17.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                             DWRITE_TEXT_ALIGNMENT_CENTER, current_) &&
            MakeIslandFormat(factory, th::UiFont, 14.0f, DWRITE_FONT_WEIGHT_NORMAL,
@@ -61,33 +56,18 @@ bool LyricsPage::Create(IDWriteFactory* factory, platform::Media& media,
                             DWRITE_TEXT_ALIGNMENT_CENTER, message_);
 }
 
-const wchar_t* LyricsPage::Glyph() const {
-    return th::glyph::Microphone; // karaoke
-}
-
-float LyricsPage::HeightDip() const {
-    return kHeightDip;
-}
-
-void LyricsPage::Follow() const {
-    const core::MediaState state = media_->State();
-    lyrics_->Follow(state.active, state.title, state.artist, media_->Timeline().durationMs);
-}
-
-long long LyricsPage::PositionMs() const {
-    return media_->Timeline().positionMs + offsetMs_;
-}
-
-bool LyricsPage::Dirty() const {
-    Follow();
-    return lyrics_->Revision() != paintedRevision_;
-}
-
-void LyricsPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette, int) {
-    Follow();
-    const platform::LyricsState state = lyrics_->Current();
-    paintedRevision_ = lyrics_->Revision();
-    animating_ = false;
+bool LyricsView::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
+                       const D2D1_RECT_F& area, const platform::LyricsState& state,
+                       long long position, bool playing, float opacity) {
+    const float kWidthDip = area.right - area.left;
+    const float kHeightDip = area.bottom - area.top;
+    D2D1_MATRIX_3X2_F outer;
+    context->GetTransform(&outer);
+    context->SetTransform(D2D1::Matrix3x2F::Translation(area.left, area.top) * outer);
+    context->PushAxisAlignedClip(D2D1::RectF(0.0f, 0.0f, kWidthDip, kHeightDip),
+                                 D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    const float layerOpacity = opacity;
+    bool animating = false;
 
     const float contentW = kWidthDip - 2.0f * kPadDip;
     const float centreX = kPadDip + contentW * 0.5f;
@@ -112,8 +92,12 @@ void LyricsPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
             break;
         default: break;
         }
+        palette.dim->SetOpacity(layerOpacity);
         draw(message, message_.Get(), middle, palette.dim.Get(), contentW);
-        return;
+        palette.dim->SetOpacity(1.0f);
+        context->PopAxisAlignedClip();
+        context->SetTransform(outer);
+        return false;
     }
 
     const std::vector<core::LyricLine>& lines = *state.lines;
@@ -127,10 +111,11 @@ void LyricsPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
             draw(lines[static_cast<size_t>(i)].text, other_.Get(),
                  top + kLineDip * static_cast<float>(i), palette.text.Get(), contentW);
         }
-        return;
+        context->PopAxisAlignedClip();
+        context->SetTransform(outer);
+        return false;
     }
 
-    const long long position = PositionMs();
     const float focus = FocusLine(lines, position);
     const int sung = core::CurrentLyricLine(lines, position);
     const int first = static_cast<int>(std::floor(focus)) - kLinesEachSide;
@@ -142,7 +127,7 @@ void LyricsPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
         const float y = middle + offset * kLineDip;
         // Full at the middle, then the near opacity one line out, and the far one beyond.
         const float centred = core::Clamp01(1.0f - away);
-        const float opacity =
+        const float lineOpacity =
             centred > 0.0f
                 ? kOpacityNear + (1.0f - kOpacityNear) * centred
                 : kOpacityNear + (kOpacityFar - kOpacityNear) * core::Clamp01(away - 1.0f);
@@ -168,7 +153,7 @@ void LyricsPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
         context->GetTransform(&base);
         context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(centreX, y)) * base);
 
-        palette.text->SetOpacity(opacity);
+        palette.text->SetOpacity(lineOpacity * layerOpacity);
         draw(text, format, y, palette.text.Get(), contentW / scale);
         palette.text->SetOpacity(1.0f);
 
@@ -180,7 +165,9 @@ void LyricsPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
                 const D2D1_RECT_F clip = D2D1::RectF(left - 1.0f, y - kLineDip * 0.5f,
                                                      left + width * progress, y + kLineDip * 0.5f);
                 context->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                palette.accent->SetOpacity(layerOpacity);
                 draw(text, format, y, palette.accent.Get(), contentW / scale);
+                palette.accent->SetOpacity(1.0f);
                 context->PopAxisAlignedClip();
             }
         }
@@ -188,7 +175,10 @@ void LyricsPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
     }
 
     // It runs on while the song does, and settles with it.
-    animating_ = media_->State().playing;
+    animating = playing;
+    context->PopAxisAlignedClip();
+    context->SetTransform(outer);
+    return animating;
 }
 
 } // namespace bruma::shell

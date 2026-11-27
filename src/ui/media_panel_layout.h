@@ -28,6 +28,11 @@ struct MediaPanelLayout {
     D2D1_RECT_F playPause{};
     D2D1_RECT_F next{};
 
+    // The lyrics button at the right end of the controls row, and the area the lyrics take
+    // over (the cover, title and artist) when it is on.
+    D2D1_RECT_F lyricsToggle{};
+    D2D1_RECT_F lyricsArea{};
+
     // The footer that picks the source, one chip per app. Empty with fewer than two:
     // a single source needs no choosing.
     D2D1_RECT_F chip[kMaxMediaChips]{};

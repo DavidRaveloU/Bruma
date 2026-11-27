@@ -111,7 +111,7 @@ add_library(bruma_shell STATIC
     src/shell/app_menu_panel.cpp
     src/shell/account_panel.cpp
     src/shell/island_panel.cpp
-    src/shell/lyrics_page.cpp
+    src/shell/lyrics_view.cpp
     src/shell/media_page.cpp
     src/shell/clipboard_page.cpp
     src/shell/panel_motion.cpp

@@ -63,6 +63,9 @@ public:
     // (premultiplied BGRA, `px` x `px`; empty clears it). SetMedia returns true when
     // the bar changed.
     bool SetMedia(const core::MediaState& state);
+    // The line of lyrics being sung, which the collapsed island shows in place of the
+    // title while there is one (empty to show the title). Returns true when it changed.
+    bool SetLyricLine(const std::wstring& line);
     // The foremost timer, for the same collapsed island. It takes the island's place
     // when it rings, or when its widget saw activity more recently than the music
     // (`preferred`), or when nothing plays. Returns true when the bar changed.
@@ -137,6 +140,7 @@ private:
     int avatarPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> avatarBitmap_;
     core::MediaState media_;
+    std::wstring lyricLine_;
     TimerGlance timer_;
     std::vector<std::uint8_t> artPixels_;
     int artPx_ = 0;
