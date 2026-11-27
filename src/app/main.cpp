@@ -14,6 +14,7 @@
 #include "platform/desktops.h"
 #include "platform/foreground_app.h"
 #include "core/clipboard_history.h"
+#include "core/island_notice.h"
 #include "platform/clipboard.h"
 #include "platform/media.h"
 #include "platform/user_account.h"
@@ -94,6 +95,11 @@ bruma::platform::UserAccount gAccount;
 bruma::platform::Media gMedia;
 bruma::core::ClipboardHistory gClipboardHistory;
 bruma::platform::ClipboardWatcher gClipboardWatcher;
+bruma::core::ConnectionTracker gConnections;
+// Set where a notice is raised outside the tick, so the next tick repaints the bar.
+std::atomic<bool> gNoticeFresh{false};
+const ULONGLONG gStartedAtMs = GetTickCount64();
+constexpr ULONGLONG kNoticeQuietMs = 10000;
 bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::shell::AppMenuPanel gAppMenuPanel;
@@ -414,7 +420,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // device that powers off stops looking connected; hidden, only events
         // read. The panel is a window of its own, so a change repaints it and
         // never the bar: nothing in the bar renders Bluetooth yet.
-        if (gBluetooth.Poll(gBluetoothPanel.Visible())) gBluetoothPanel.Refresh();
+        if (gBluetooth.Poll(gBluetoothPanel.Visible())) {
+            gBluetoothPanel.Refresh();
+            // Devices already connected when Bruma starts are read in the first seconds; they are not news.
+            const bool settled = GetTickCount64() - gStartedAtMs > kNoticeQuietMs;
+            for (const std::wstring& name : gConnections.Observe(gBluetooth.Devices())) {
+                if (settled && gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, name, L"Connected"})) dirty = true;
+            }
+        }
+        if (gBar.ExpireNotice()) dirty = true;
+        if (gNoticeFresh.exchange(false)) dirty = true;
         if (dirty) Paint(hwnd);
         gPanels.Tick();
         {
@@ -780,7 +795,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
 
     // Only the length is logged: what was copied stays out of the log.
     if (!gClipboardWatcher.Start(instance, [](const std::wstring& text) {
-            if (gClipboardHistory.Add(text)) core::Log(L"clipboard: kept %zu characters", text.size());
+            if (gClipboardHistory.Add(text)) {
+                core::Log(L"clipboard: kept %zu characters", text.size());
+                const std::wstring glance = core::ClipboardGlance(text);
+                if (!glance.empty() && gBar.SetNotice({ui::theme::glyph::Clipboard, L"Copied", glance})) gNoticeFresh = true;
+            }
         })) {
         core::Log(L"app: clipboard watcher failed");
     }

@@ -47,6 +47,7 @@ constexpr float kSourceDotRadius = 1.6f;
 constexpr float kMicDotRadius = 3.0f;
 // The room asked for the title of the collapsed island; it takes what lies free, up to this.
 constexpr float kCaptionAskDip = 176.0f;
+constexpr float kNoticeMaxDip = 320.0f;
 // The ticker fades out over this much at each end of its box.
 constexpr float kMarqueeFadeDip = 12.0f;
 constexpr float kMicDotHit = 8.0f;
@@ -195,6 +196,7 @@ float Bar::TimerChipDip() const {
 }
 
 float Bar::MediaTextAsk() const {
+    if (NoticeUp()) return noticeAsk_;
     if (HasTimerChip()) {
         return (std::max)(lyricWidth_, kCaptionAskDip) + TimerChipDip();
     }
@@ -214,7 +216,7 @@ D2D1_RECT_F Bar::CaptionBox(const ui::BarLayout& layout) const {
 }
 
 bool Bar::MarqueeActive() const {
-    if (!media_.active || ShowsTimer() || !lyric_.empty() || captionWidth_ <= 0.0f) return false;
+    if (NoticeUp() || !media_.active || ShowsTimer() || !lyric_.empty() || captionWidth_ <= 0.0f) return false;
     const ui::BarLayout layout = Layout();
     if (!layout.content.media) return false;
     const D2D1_RECT_F box = CaptionBox(layout);
@@ -286,6 +288,48 @@ bool Bar::SetMedia(const core::MediaState& state) {
     return true;
 }
 
+namespace {
+
+long long SteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+} // namespace
+
+bool Bar::SetNotice(const core::IslandNotice& notice) {
+    if (notice.title.empty()) return false;
+    const auto measure = [&](const std::wstring& s) {
+        if (s.empty() || !dwrite_ || !mediaText_) return 0.0f;
+        ComPtr<IDWriteTextLayout> layout;
+        DWRITE_TEXT_METRICS metrics{};
+        if (SUCCEEDED(dwrite_->CreateTextLayout(s.c_str(), static_cast<UINT32>(s.size()), mediaText_.Get(), 4000.0f,
+                                                40.0f, layout.GetAddressOf())) &&
+            SUCCEEDED(layout->GetMetrics(&metrics))) {
+            return metrics.width + 2.0f;
+        }
+        return 0.0f;
+    };
+    notice_ = notice;
+    noticeTitleWidth_ = measure(notice.title);
+    // The island holds the whole message when it can, and never less than its usual width.
+    const float whole = noticeTitleWidth_ + (notice.detail.empty() ? 0.0f : 8.0f + measure(notice.detail));
+    noticeAsk_ = std::clamp(whole, kCaptionAskDip, kNoticeMaxDip);
+    noticeUntilMs_ = SteadyMs() + core::kIslandNoticeMs;
+    hoverPlay_ = false;
+    hoverIdle_ = false;
+    return true;
+}
+
+bool Bar::ExpireNotice() {
+    if (!NoticeUp() || SteadyMs() < noticeUntilMs_) return false;
+    noticeUntilMs_ = 0;
+    notice_ = {};
+    noticeAsk_ = 0.0f;
+    return true;
+}
+
 bool Bar::SetMicInUse(bool inUse, const std::wstring& app) {
     if (inUse == micInUse_ && app == micApp_) return false;
     micInUse_ = inUse;
@@ -296,7 +340,7 @@ bool Bar::SetMicInUse(bool inUse, const std::wstring& app) {
 
 // Where the microphone dot sits: just right of the island, whichever form it takes.
 D2D1_POINT_2F Bar::MicDotCentre(const ui::BarLayout& layout) const {
-    const bool hasIsland = media_.active || ShowsTimer();
+    const bool hasIsland = media_.active || ShowsTimer() || NoticeUp();
     const float edge = hasIsland ? layout.playPause.right : layout.idleIsland.right;
     return D2D1::Point2F(edge + kMicDotOffset, layout.midY);
 }
@@ -450,7 +494,7 @@ bool Bar::OnMouseMove(float xDip, float yDip) {
     const int desktop = DesktopAt(xDip, yDip);
     const bool avatar = OnAvatar(xDip, yDip);
     const bool play = OnPlayPause(xDip, yDip);
-    const bool idle = !media_.active && !ShowsTimer() && InsideRect(IslandRect(layout), xDip, yDip);
+    const bool idle = !media_.active && !ShowsTimer() && !NoticeUp() && InsideRect(IslandRect(layout), xDip, yDip);
     const bool mic = OnMicDot(xDip, yDip);
     if (play != hoverPlay_ || idle != hoverIdle_ || mic != hoverMic_) {
         hoverPlay_ = play;
@@ -522,7 +566,7 @@ int Bar::DesktopAt(float xDip, float yDip) const {
 // long as something plays. Empty otherwise, so it hits nothing.
 D2D1_RECT_F Bar::IslandRect(const ui::BarLayout& layout) const {
     if (!layout.content.media) return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
-    if (!media_.active && !ShowsTimer()) {
+    if (!media_.active && !ShowsTimer() && !NoticeUp()) {
         return D2D1::RectF(layout.idleIsland.left, layout.pillTop, layout.idleIsland.right,
                            layout.pillBottom);
     }
@@ -532,7 +576,7 @@ D2D1_RECT_F Bar::IslandRect(const ui::BarLayout& layout) const {
 
 bool Bar::OnPlayPause(float xDip, float yDip) const {
     const ui::BarLayout layout = Layout();
-    return layout.content.media && (media_.active || ShowsTimer()) &&
+    return layout.content.media && !NoticeUp() && (media_.active || ShowsTimer()) &&
            InsideRect(layout.playPause, xDip, yDip);
 }
 
@@ -780,7 +824,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                       text.Get(), layout.clock);
 
         // Center, nothing playing: the date and weather, which open the island.
-        if (layout.content.media && !media_.active && !ShowsTimer()) {
+        if (layout.content.media && !media_.active && !ShowsTimer() && !NoticeUp()) {
             const D2D1_RECT_F pill = layout.idleIsland;
             if (hoverIdle_) {
                 ui::FillPill(context, hover.Get(),
@@ -818,7 +862,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         };
 
         // Center: the foremost timer, when it has the island.
-        if (layout.content.media && ShowsTimer()) {
+        if (layout.content.media && ShowsTimer() && !NoticeUp()) {
             const D2D1_RECT_F ringBox = layout.albumArt;
             const D2D1_POINT_2F centre = D2D1::Point2F((ringBox.left + ringBox.right) * 0.5f, layout.midY);
             const float radius = (ringBox.right - ringBox.left) * 0.5f - 1.5f;
@@ -873,7 +917,25 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         }
 
         // Center: the collapsed island, only while something has a media session.
-        if (layout.content.media && media_.active && !ShowsTimer()) {
+        // A notice (a device connected, something copied) takes the island's place for a moment.
+        if (layout.content.media && NoticeUp()) {
+            const D2D1_RECT_F art = layout.albumArt;
+            context->FillRoundedRectangle(ui::RoundedRect(art, 4.0f), accentSoft.Get());
+            ui::DrawGlyph(context, notice_.glyph.c_str(), icons_.Get(), accent.Get(), art);
+            const D2D1_RECT_F box = layout.mediaText;
+            D2D1_RECT_F titleBox = box;
+            titleBox.right = (std::min)(box.right, box.left + noticeTitleWidth_ + 2.0f);
+            context->DrawText(notice_.title.c_str(), static_cast<UINT32>(notice_.title.size()),
+                              mediaText_.Get(), titleBox, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            D2D1_RECT_F detailBox = box;
+            detailBox.left = titleBox.right + 8.0f;
+            if (detailBox.left < detailBox.right && !notice_.detail.empty()) {
+                context->DrawText(notice_.detail.c_str(), static_cast<UINT32>(notice_.detail.size()),
+                                  mediaText_.Get(), detailBox, dim.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        }
+
+        if (layout.content.media && media_.active && !ShowsTimer() && !NoticeUp()) {
             const D2D1_RECT_F art = layout.albumArt;
             const D2D1_ROUNDED_RECT artShape = ui::RoundedRect(art, 4.0f);
             ID2D1Bitmap* cover = ArtBitmap(context);

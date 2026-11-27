@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "core/island_notice.h"
 #include "core/media.h"
 #include "core/weather.h"
 #include "gfx/surface.h"
@@ -102,10 +103,17 @@ public:
     bool SetWeather(const core::Weather& weather);
     // Whether the collapsed island shows the timer rather than the music; then its
     // button pauses / resumes (or stops) the timer.
+    bool NoticeUp() const { return noticeUntilMs_ > 0; }
     bool ShowsTimer() const {
         return timer_.active && (timer_.ringing || timer_.preferred || !media_.active);
     }
     void SetMediaArt(std::vector<std::uint8_t> bgra, int px);
+    // A short message that takes the collapsed island's place for core::kIslandNoticeMs: a
+    // device connected, something copied. A newer one replaces it. Returns true when the bar
+    // changed.
+    bool SetNotice(const core::IslandNotice& notice);
+    // Takes the notice down when its time is up. Returns true when the bar changed.
+    bool ExpireNotice();
     // Whether the point is on the island's play/pause button.
     bool OnPlayPause(float xDip, float yDip) const;
 
@@ -168,6 +176,10 @@ private:
     float lyricWidth_ = 0.0f;  // what it has grown to so far; 0 when back to the title
     long long lyricAtMs_ = 0;
     TimerGlance timer_;
+    core::IslandNotice notice_;
+    long long noticeUntilMs_ = 0; // steady-clock ms when it comes down; 0 when none
+    float noticeTitleWidth_ = 0.0f;
+    float noticeAsk_ = 0.0f;
     // Whether the music has the island with a timer behind it, which then shows as a chip.
     bool HasTimerChip() const { return media_.active && timer_.active && !ShowsTimer(); }
     float MediaTextAsk() const;

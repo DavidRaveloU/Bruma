@@ -61,6 +61,7 @@ void RunSourceForEntryTests();
 void RunDockLayoutTests();
 void RunPreviewLayoutTests();
 void RunMenuLayoutTests();
+void RunIslandNoticeTests();
 void RunMarqueeTests();
 void RunCoverTests();
 void RunTransportIconTests();
@@ -122,6 +123,7 @@ int main() {
     RunDockLayoutTests();
     RunPreviewLayoutTests();
     RunMenuLayoutTests();
+    RunIslandNoticeTests();
     RunMarqueeTests();
     RunCoverTests();
     RunTransportIconTests();

@@ -16,6 +16,7 @@ add_library(bruma_core STATIC
     src/core/battery.cpp
     src/core/calendar.cpp
     src/core/clipboard_history.cpp
+    src/core/island_notice.cpp
     src/core/timers.cpp
     src/core/weather.cpp
     src/platform/timers.cpp
@@ -225,6 +226,7 @@ add_executable(bruma_tests
     tests/clipboard_layout_tests.cpp
     tests/banner_sky_tests.cpp
     tests/clipboard_history_tests.cpp
+    tests/island_notice_tests.cpp
     tests/timers_tests.cpp
     tests/weather_tests.cpp
     tests/timer_layout_tests.cpp
