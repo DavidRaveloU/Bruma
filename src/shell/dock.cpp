@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cwctype>
 #include <map>
@@ -43,10 +44,12 @@ namespace th = ui::theme;
 
 constexpr wchar_t kClassName[] = L"BrumaDock";
 constexpr UINT_PTR kPollTimer = 1;
+constexpr UINT_PTR kAnimTimer = 2;
+constexpr UINT kAnimMs = 8;
+constexpr float kAnimRate = 24.0f; // how fast the magnification follows the pointer, per second
 constexpr UINT kPollMs = 500;
 constexpr UINT kIconsReady = WM_APP + 1;
 constexpr int kIconRequestPx = 96;
-constexpr float kHoverScale = 1.14f;
 constexpr float kDotRadiusDip = 2.5f;
 constexpr char kPinsKey[] = "dock.pinned";
 
@@ -80,6 +83,7 @@ struct Dock::Impl {
     gfx::Surface surface;
     ComPtr<IDWriteFactory> dwrite;
     ComPtr<IDWriteTextFormat> initial;
+    ComPtr<IDWriteTextFormat> labelFormat;
 
     std::vector<std::wstring> pins;
     std::vector<std::wstring> openOrder;
@@ -87,6 +91,10 @@ struct Dock::Impl {
     ui::DockLayout layout;
     std::shared_ptr<IconBank> bank = std::make_shared<IconBank>();
     int hover = -1;
+    std::vector<float> scales, targets; // the size of each icon now and where it is heading
+    bool animating = false;
+    std::chrono::steady_clock::time_point lastTick;
+    std::map<std::wstring, ComPtr<ID2D1Bitmap>> bitmaps;
     bool tracking = false;
     bool hiddenForFullscreen = false;
     bool running = false;
@@ -106,6 +114,13 @@ struct Dock::Impl {
     void OnClick(int index);
     void OnContextMenu(int index, POINT screen);
     void SavePins();
+    ui::DockFrame Frame() const { return ui::ArrangeFrame(layout, scales); }
+    int ItemAtPoint(D2D1_POINT_2F windowDip) const;
+    bool InHitZone(D2D1_POINT_2F windowDip) const;
+    void SetPointer(float layoutX, float layoutY);
+    void ClearPointer();
+    void Animate();
+    void StartAnimation();
     void UpdateFullscreen();
     static LRESULT CALLBACK WndProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
 };
@@ -119,6 +134,11 @@ bool Dock::Impl::Create() {
                                         DWRITE_FONT_STRETCH_NORMAL, 22.0f, L"en-us", initial.GetAddressOf())) ||
         FAILED(initial->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)) ||
         FAILED(initial->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER))) {
+        return false;
+    }
+    if (FAILED(dwrite->CreateTextFormat(th::UiFont, nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+                                        DWRITE_FONT_STRETCH_NORMAL, 13.0f, L"en-us", labelFormat.GetAddressOf())) ||
+        FAILED(labelFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP))) {
         return false;
     }
 
@@ -150,10 +170,16 @@ void Dock::Impl::Refresh() {
 void Dock::Impl::Relayout() {
     const RECT monitor = platform::MonitorRect(hwnd);
     const float scale = Dpi() / 96.0f;
-    const float available = static_cast<float>(monitor.right - monitor.left) / scale - 2.0f * ui::kDockMarginDip;
+    const float available = static_cast<float>(monitor.right - monitor.left) / scale - 2.0f * ui::kDockSpreadDip;
     const int pinned = static_cast<int>(std::count_if(items.begin(), items.end(), [](const core::DockItem& i) { return i.pinned; }));
     layout = ui::ComputeDockLayout(static_cast<int>(items.size()), pinned, available);
     hover = -1;
+    scales.assign(items.size(), 1.0f);
+    targets = scales;
+    if (animating) {
+        KillTimer(hwnd, kAnimTimer);
+        animating = false;
+    }
     RequestIcons();
     Place();
     Paint();
@@ -168,10 +194,12 @@ void Dock::Impl::Place() {
         return;
     }
     const RECT monitor = platform::MonitorRect(hwnd);
-    const int width = Px(layout.widthDip);
-    const int height = Px(layout.heightDip);
+    // The window is bigger than the pill: room to its sides and above for the magnified icons, their
+    // name and the shadow. Its bottom is the screen's, so the pill sits kDockMarginDip above it.
+    const int width = Px(layout.widthDip + 2.0f * ui::kDockSpreadDip);
+    const int height = Px(ui::kDockRiseDip + layout.heightDip + ui::kDockMarginDip);
     const int left = monitor.left + ((monitor.right - monitor.left) - width) / 2;
-    const int top = monitor.bottom - Px(ui::kDockMarginDip) - height;
+    const int top = monitor.bottom - height;
     SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
                  SWP_NOACTIVATE | (hiddenForFullscreen ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     platform::ReserveBottomOfPrimary(Px(ui::DockReservedDip(layout)));
@@ -230,56 +258,109 @@ void Dock::Impl::Paint() {
         return;
     }
 
-    surface.Draw(*device, [&](ID2D1DeviceContext* context, float width, float height) {
-        ComPtr<ID2D1SolidColorBrush> background, border, tile, text, dim, hot;
-        context->CreateSolidColorBrush(D2D1::ColorF(th::BarBg.r, th::BarBg.g, th::BarBg.b, 0.94f), background.GetAddressOf());
-        context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
+    surface.Draw(*device, [&](ID2D1DeviceContext* context, float width, float) {
+        const ui::DockFrame frame = Frame();
+        const float ox = ui::kDockSpreadDip, oy = ui::kDockRiseDip;
+        const float left = ox + frame.left, right = ox + frame.right, top = oy, bottom = oy + layout.heightDip;
+        const float radius = ui::kDockRadiusDip;
+
+        ComPtr<ID2D1SolidColorBrush> ink, text, dim, accent, tile;
+        context->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f), ink.GetAddressOf());
+        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f), text.GetAddressOf());
+        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.55f), dim.GetAddressOf());
+        context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, tile.GetAddressOf());
-        context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
-        context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
-        context->CreateSolidColorBrush(th::HoverBg, hot.GetAddressOf());
 
-        const float half = 0.5f;
-        const D2D1_ROUNDED_RECT pill = ui::RoundedRect(D2D1::RectF(half, half, width - half, height - half), ui::kDockRadiusDip);
-        ui::FillPill(context, background.Get(), pill);
-        ui::StrokePill(context, border.Get(), pill, 1.0f);
+        const auto gradient = [&](float y0, float y1, D2D1_COLOR_F from, D2D1_COLOR_F to) {
+            const D2D1_GRADIENT_STOP stops[2] = {{0.0f, from}, {1.0f, to}};
+            ComPtr<ID2D1GradientStopCollection> collection;
+            ComPtr<ID2D1LinearGradientBrush> brush;
+            context->CreateGradientStopCollection(stops, 2, collection.GetAddressOf());
+            if (collection) {
+                context->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, y0), D2D1::Point2F(0, y1)), collection.Get(),
+                    brush.GetAddressOf());
+            }
+            return brush;
+        };
+        // A glass plate: lighter where the light falls, a bright hairline along the top edge.
+        const auto glass = [&](const D2D1_RECT_F& rect, float cornerRadius) {
+            const D2D1_ROUNDED_RECT shape = ui::RoundedRect(rect, cornerRadius);
+            if (ComPtr<ID2D1LinearGradientBrush> body =
+                    gradient(rect.top, rect.bottom, D2D1::ColorF(0x23394A, 0.76f), D2D1::ColorF(0x0A141B, 0.90f))) {
+                ui::FillPill(context, body.Get(), shape);
+            }
+            const D2D1_ROUNDED_RECT edge = ui::RoundedRect(
+                D2D1::RectF(rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.bottom - 0.5f), cornerRadius);
+            if (ComPtr<ID2D1LinearGradientBrush> rim =
+                    gradient(rect.top, rect.bottom, D2D1::ColorF(0xFFFFFF, 0.40f), D2D1::ColorF(0xFFFFFF, 0.07f))) {
+                ui::StrokePill(context, rim.Get(), edge, 1.0f);
+            }
+            text->SetOpacity(0.14f);
+            context->DrawLine(D2D1::Point2F(rect.left + cornerRadius, rect.top + 1.5f),
+                              D2D1::Point2F(rect.right - cornerRadius, rect.top + 1.5f), text.Get(), 1.0f);
+            text->SetOpacity(0.96f);
+        };
+        // Soft shadow: stacked translucent plates, each wider than the last.
+        const auto shadow = [&](const D2D1_RECT_F& rect, float cornerRadius, float strength, float drop) {
+            for (int k = 9; k >= 0; --k) {
+                const float grow = k * 2.4f;
+                ink->SetOpacity(strength);
+                ui::FillPill(context, ink.Get(),
+                             ui::RoundedRect(D2D1::RectF(rect.left - grow, rect.top - grow * 0.5f + drop,
+                                                         rect.right + grow, rect.bottom + grow * 0.8f + drop),
+                                             cornerRadius + grow));
+            }
+        };
 
-        if (layout.separatorX >= 0.0f) {
-            context->DrawLine(D2D1::Point2F(layout.separatorX, ui::kDockPadTopDip + 4.0f),
-                              D2D1::Point2F(layout.separatorX, ui::kDockPadTopDip + layout.iconDip - 4.0f), border.Get(), 1.0f);
+        shadow(D2D1::RectF(left, top, right, bottom), radius, 0.032f, 7.0f);
+        glass(D2D1::RectF(left, top, right, bottom), radius);
+
+        if (frame.separatorX >= 0.0f) {
+            dim->SetOpacity(0.18f);
+            context->DrawLine(D2D1::Point2F(ox + frame.separatorX, top + 14.0f),
+                              D2D1::Point2F(ox + frame.separatorX, bottom - 18.0f), dim.Get(), 1.0f);
+            dim->SetOpacity(0.55f);
         }
 
-        for (size_t i = 0; i < items.size() && i < layout.icon.size(); ++i) {
-            const core::DockItem& item = items[i];
-            D2D1_RECT_F rect = layout.icon[i];
-            const bool hovered = hover == static_cast<int>(i);
-            if (hovered) {
-                // Lifts toward the pointer: grows about the bottom middle, so it rises instead of sinking.
-                const float grow = (kHoverScale - 1.0f) * layout.iconDip;
-                rect = D2D1::RectF(rect.left - grow / 2.0f, rect.top - grow, rect.right + grow / 2.0f, rect.bottom);
-            }
+        // The hovered icon last, so a growing one is never covered by its neighbour.
+        std::vector<size_t> order;
+        for (size_t i = 0; i < items.size() && i < frame.icon.size(); ++i) {
+            if (static_cast<int>(i) != hover) order.push_back(i);
+        }
+        if (hover >= 0 && hover < static_cast<int>(frame.icon.size())) order.push_back(static_cast<size_t>(hover));
 
-            std::shared_ptr<const platform::AppIconPixels> pixels;
+        for (const size_t i : order) {
+            const core::DockItem& item = items[i];
+            const D2D1_RECT_F rect = D2D1::RectF(ox + frame.icon[i].left, oy + frame.icon[i].top,
+                                                 ox + frame.icon[i].right, oy + frame.icon[i].bottom);
+
+            const std::wstring key = Key(item.entry);
+            ComPtr<ID2D1Bitmap> bitmap;
             bool known = false;
             {
                 std::lock_guard<std::mutex> lock(bank->mutex);
-                const auto found = bank->icons.find(Key(item.entry));
+                const auto found = bank->icons.find(key);
                 if (found != bank->icons.end()) {
                     known = true;
-                    pixels = found->second;
+                    const auto cached = bitmaps.find(key);
+                    if (cached != bitmaps.end()) {
+                        bitmap = cached->second;
+                    } else if (const auto& pixels = found->second; pixels && pixels->size > 0) {
+                        context->CreateBitmap(
+                            D2D1::SizeU(pixels->size, pixels->size), pixels->bgra.data(), pixels->size * 4,
+                            D2D1::BitmapProperties(
+                                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                            bitmap.GetAddressOf());
+                        if (bitmap) bitmaps[key] = bitmap;
+                    }
                 }
             }
-            ComPtr<ID2D1Bitmap> bitmap;
-            if (pixels && pixels->size > 0) {
-                context->CreateBitmap(D2D1::SizeU(pixels->size, pixels->size), pixels->bgra.data(), pixels->size * 4,
-                                      D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
-                                      bitmap.GetAddressOf());
-            }
             if (bitmap) {
-                context->DrawBitmap(bitmap.Get(), rect, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                context->DrawBitmap(bitmap.Get(), rect, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
                 // Not here yet, or the shell has no icon: a tile with the first letter.
-                ui::FillPill(context, hovered ? hot.Get() : tile.Get(), ui::RoundedRect(rect, layout.iconDip * 0.22f));
+                ui::FillPill(context, tile.Get(), ui::RoundedRect(rect, (rect.right - rect.left) * 0.22f));
                 if (known && !item.label.empty()) {
                     const wchar_t letter[2] = {static_cast<wchar_t>(towupper(item.label[0])), L'\0'};
                     context->DrawText(letter, 1, initial.Get(), rect, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -287,8 +368,37 @@ void Dock::Impl::Paint() {
             }
 
             if (item.running()) {
-                const D2D1_POINT_2F dot = layout.DotCentre(static_cast<int>(i));
-                context->FillEllipse(D2D1::Ellipse(dot, kDotRadiusDip, kDotRadiusDip), item.active ? text.Get() : dim.Get());
+                const D2D1_POINT_2F dot = D2D1::Point2F((rect.left + rect.right) / 2.0f,
+                                                        oy + layout.icon[i].bottom + ui::kDockDotRowDip / 2.0f + 1.0f);
+                if (item.active) {
+                    accent->SetOpacity(0.28f);
+                    context->FillEllipse(D2D1::Ellipse(dot, 5.5f, 5.5f), accent.Get());
+                    accent->SetOpacity(1.0f);
+                    context->FillEllipse(D2D1::Ellipse(dot, 2.6f, 2.6f), accent.Get());
+                } else {
+                    context->FillEllipse(D2D1::Ellipse(dot, 2.3f, 2.3f), dim.Get());
+                }
+            }
+        }
+
+        // The name of the icon under the pointer, in a little glass plate above it.
+        if (hover >= 0 && hover < static_cast<int>(items.size()) && !items[static_cast<size_t>(hover)].label.empty()) {
+            const std::wstring& name = items[static_cast<size_t>(hover)].label;
+            ComPtr<IDWriteTextLayout> measured;
+            if (SUCCEEDED(dwrite->CreateTextLayout(name.c_str(), static_cast<UINT32>(name.size()), labelFormat.Get(),
+                                                   400.0f, 20.0f, measured.GetAddressOf()))) {
+                DWRITE_TEXT_METRICS metrics{};
+                measured->GetMetrics(&metrics);
+                const D2D1_RECT_F icon = frame.icon[static_cast<size_t>(hover)];
+                const float boxW = metrics.width + 24.0f, boxH = 28.0f;
+                const float centre = ox + (icon.left + icon.right) / 2.0f;
+                const float boxL = std::clamp(centre - boxW / 2.0f, 6.0f, std::max(6.0f, width - 6.0f - boxW));
+                const float boxT = oy + icon.top - 12.0f - boxH;
+                const D2D1_RECT_F box = D2D1::RectF(boxL, boxT, boxL + boxW, boxT + boxH);
+                shadow(box, boxH / 2.0f, 0.02f, 4.0f);
+                glass(box, boxH / 2.0f);
+                context->DrawTextLayout(D2D1::Point2F(box.left + 12.0f, box.top + (boxH - metrics.height) / 2.0f),
+                                        measured.Get(), text.Get());
             }
         }
     });
@@ -296,6 +406,64 @@ void Dock::Impl::Paint() {
 
 void Dock::Impl::SavePins() {
     settings->Set(kPinsKey, core::FormatDockPins(pins));
+}
+
+int Dock::Impl::ItemAtPoint(D2D1_POINT_2F p) const {
+    if (layout.icon.empty()) return -1;
+    return Frame().ItemAt(p.x - ui::kDockSpreadDip, p.y - ui::kDockRiseDip, layout.icon[0].bottom);
+}
+
+// Only the pill and the icons take the mouse; the rest of the window is clear glass, and clicks
+// there belong to whatever is underneath.
+bool Dock::Impl::InHitZone(D2D1_POINT_2F p) const {
+    if (layout.icon.empty()) return false;
+    const ui::DockFrame frame = Frame();
+    const float x = p.x - ui::kDockSpreadDip, y = p.y - ui::kDockRiseDip;
+    if (x >= frame.left && x <= frame.right && y >= 0.0f && y <= layout.heightDip) return true;
+    return ItemAtPoint(p) >= 0;
+}
+
+void Dock::Impl::StartAnimation() {
+    if (animating) return;
+    animating = true;
+    lastTick = std::chrono::steady_clock::now();
+    SetTimer(hwnd, kAnimTimer, kAnimMs, nullptr);
+}
+
+void Dock::Impl::SetPointer(float x, float y) {
+    targets = ui::MagnifyScales(layout, x);
+    hover = layout.icon.empty() ? -1 : Frame().ItemAt(x, y, layout.icon[0].bottom);
+    StartAnimation();
+}
+
+void Dock::Impl::ClearPointer() {
+    targets.assign(items.size(), 1.0f);
+    hover = -1;
+    StartAnimation();
+}
+
+// One step of the magnification: every icon eases toward its target, and the timer stops when
+// they all arrived, so an idle Dock costs nothing.
+void Dock::Impl::Animate() {
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = std::clamp(std::chrono::duration<float>(now - lastTick).count(), 0.001f, 0.05f);
+    lastTick = now;
+    const float k = 1.0f - std::exp(-dt * kAnimRate);
+    bool moving = false;
+    for (size_t i = 0; i < scales.size() && i < targets.size(); ++i) {
+        const float d = targets[i] - scales[i];
+        if (std::fabs(d) < 0.002f) {
+            scales[i] = targets[i];
+        } else {
+            scales[i] += d * k;
+            moving = true;
+        }
+    }
+    Paint();
+    if (!moving) {
+        KillTimer(hwnd, kAnimTimer);
+        animating = false;
+    }
 }
 
 void Dock::Impl::OnClick(int index) {
@@ -380,41 +548,39 @@ LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, L
         if (wParam == kPollTimer && self->running) {
             self->UpdateFullscreen();
             self->Refresh();
+        } else if (wParam == kAnimTimer && self->running) {
+            self->Animate();
         }
         return 0;
     case kIconsReady:
         self->Paint();
         return 0;
+    case WM_NCHITTEST: {
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        ScreenToClient(window, &point);
+        const float scale = self->Dpi() / 96.0f;
+        return self->InHitZone(D2D1::Point2F(point.x / scale, point.y / scale)) ? HTCLIENT : HTTRANSPARENT;
+    }
     case WM_MOUSEMOVE: {
         if (!self->tracking) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
             self->tracking = TrackMouseEvent(&track) != FALSE;
         }
         const D2D1_POINT_2F point = toDip(lParam);
-        const int index = self->layout.ItemAt(point.x, point.y);
-        if (index != self->hover) {
-            self->hover = index;
-            self->Paint();
-        }
+        self->SetPointer(point.x - ui::kDockSpreadDip, point.y - ui::kDockRiseDip);
         return 0;
     }
     case WM_MOUSELEAVE:
         self->tracking = false;
-        if (self->hover != -1) {
-            self->hover = -1;
-            self->Paint();
-        }
+        self->ClearPointer();
         return 0;
-    case WM_LBUTTONUP: {
-        const D2D1_POINT_2F point = toDip(lParam);
-        self->OnClick(self->layout.ItemAt(point.x, point.y));
+    case WM_LBUTTONUP:
+        self->OnClick(self->ItemAtPoint(toDip(lParam)));
         return 0;
-    }
     case WM_RBUTTONUP: {
-        const D2D1_POINT_2F point = toDip(lParam);
         POINT screen{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         ClientToScreen(window, &screen);
-        self->OnContextMenu(self->layout.ItemAt(point.x, point.y), screen);
+        self->OnContextMenu(self->ItemAtPoint(toDip(lParam)), screen);
         return 0;
     }
     case WM_MOUSEACTIVATE:
@@ -427,10 +593,12 @@ LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, L
         return 0;
     case WM_DISPLAYCHANGE:
         self->surface.Detach(*self->device);
+        self->bitmaps.clear();
         self->Relayout();
         return 0;
     case WM_DPICHANGED:
         self->surface.Detach(*self->device);
+        self->bitmaps.clear();
         self->Relayout();
         return 0;
     default:
@@ -471,10 +639,12 @@ void Dock::Stop() {
     impl_->running = false;
     impl_->bank->window = nullptr;
     KillTimer(impl_->hwnd, kPollTimer);
+    KillTimer(impl_->hwnd, kAnimTimer);
     // The edge goes back before the window does, so nothing is left reserved for a Dock that is gone.
     platform::ReleaseBottomOfPrimary();
     if (impl_->taskbar) impl_->taskbar->SetBottomOwned(false);
     impl_->surface.Detach(*impl_->device);
+    impl_->bitmaps.clear();
     DestroyWindow(impl_->hwnd);
     impl_->hwnd = nullptr;
     core::Log(L"dock: stopped");

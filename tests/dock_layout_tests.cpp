@@ -69,4 +69,36 @@ void RunDockLayoutTests() {
 
     // What the Dock takes from the screen.
     CHECK_NEAR(DockReservedDip(one), one.heightDip + 2 * kDockMarginDip, 0.01f);
+
+    // Magnification: nothing grows without a pointer, the nearest icon grows most, far icons stay.
+    const DockLayout row = ComputeDockLayout(7, 3, 1920.0f);
+    for (float s : MagnifyScales(row, -1.0f)) CHECK(s == 1.0f);
+    const float centre3 = (row.icon[3].left + row.icon[3].right) / 2.0f;
+    const std::vector<float> grown = MagnifyScales(row, centre3);
+    CHECK_NEAR(grown[3], kDockMaxScale, 0.001f);
+    CHECK(grown[2] > 1.0f && grown[2] < grown[3] && grown[4] > 1.0f && grown[4] < grown[3]);
+    CHECK(grown[0] == 1.0f && grown[6] == 1.0f);
+    CHECK(MagnifyScales(row, centre3 + 5.0f)[3] < grown[3]);
+
+    // The arranged frame: scale 1 is the plain layout; growth stays centred, ordered and overlap-free.
+    const DockFrame plain = ArrangeFrame(row, std::vector<float>(7, 1.0f));
+    CHECK_NEAR(plain.left, 0.0f, 0.01f);
+    CHECK_NEAR(plain.right, row.widthDip, 0.01f);
+    for (size_t i = 0; i < 7; ++i) CHECK_NEAR(plain.icon[i].left, row.icon[i].left, 0.01f);
+    CHECK_NEAR(plain.separatorX, row.separatorX, 0.01f);
+    const DockFrame big = ArrangeFrame(row, grown);
+    CHECK(big.right - big.left > row.widthDip);
+    CHECK_NEAR(big.left + big.right, row.widthDip, 0.01f);
+    CHECK_NEAR(big.icon[3].bottom, row.icon[3].bottom, 0.01f);
+    CHECK_NEAR(big.icon[3].bottom - big.icon[3].top, kDockIconDip * kDockMaxScale, 0.01f);
+    for (size_t i = 1; i < 7; ++i) CHECK(big.icon[i].left >= big.icon[i - 1].right + kDockGapDip - 0.01f);
+    CHECK(big.separatorX > big.icon[2].right && big.separatorX < big.icon[3].left);
+
+    // Hit testing on the frame follows the grown icons.
+    for (size_t i = 0; i < 7; ++i) {
+        const float x = (big.icon[i].left + big.icon[i].right) / 2.0f;
+        CHECK(big.ItemAt(x, big.icon[i].top + 2.0f, row.icon[0].bottom) == static_cast<int>(i));
+    }
+    CHECK(big.ItemAt(big.left - 40.0f, 30.0f, row.icon[0].bottom) == -1);
+    CHECK(big.ItemAt(centre3, row.icon[0].bottom + 40.0f, row.icon[0].bottom) == -1);
 }
