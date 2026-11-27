@@ -11,6 +11,10 @@ struct AppIconPixels {
     std::vector<unsigned char> bgra;
 };
 
+// Cleans a bitmap the shell drew an icon into: premultiplies straight alpha, and drops the faint
+// plate and one-pixel frame some old icons come with. `bgra` is `size` x `size`.
+void NormaliseIconAlpha(std::vector<unsigned char>& bgra, int size);
+
 // The icon of the app behind a media session id (an AppUserModelID such as "Spotify.exe" or
 // a packaged app's). Looked up in the Start menu's apps folder first, then through the
 // running process of that name; null when neither gives one. Answers, misses included, are

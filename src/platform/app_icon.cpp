@@ -106,6 +106,8 @@ bool EndsWithExe(const std::wstring& id) {
 
 } // namespace
 
+void NormaliseIconAlpha(std::vector<unsigned char>& bgra, int size) { NormaliseAlpha(bgra, size); }
+
 std::shared_ptr<const AppIconPixels> AppIconForItem(const std::wstring& parsingName, int px) { return FromItem(parsingName, px); }
 
 std::shared_ptr<const AppIconPixels> AppIconFor(const std::wstring& sourceId) {

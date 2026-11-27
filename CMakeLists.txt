@@ -34,6 +34,7 @@ add_library(bruma_core STATIC
     src/core/calc.cpp
     src/core/snip_geometry.cpp
     src/core/snip_naming.cpp
+    src/core/app_meta.cpp
     src/core/spotlight_match.cpp
     src/core/usage_log.cpp
     src/core/names.cpp
@@ -77,6 +78,7 @@ add_library(bruma_platform STATIC
     src/platform/input_language.cpp
     src/platform/hotkeys.cpp
     src/platform/app_index.cpp
+    src/platform/app_icons.cpp
     src/platform/guard_launch.cpp
     src/platform/screen_capture.cpp
     src/platform/image_output.cpp
@@ -171,7 +173,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs bcrypt crypt32 ws2_32 dwmapi)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs propsys shlwapi bcrypt crypt32 ws2_32 dwmapi)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32 dwmapi)
