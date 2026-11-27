@@ -24,6 +24,9 @@ inline constexpr float kDockReachDip = 120.0f;
 // the icons that rise and the name label.
 inline constexpr float kDockSpreadDip = 56.0f;
 inline constexpr float kDockRiseDip = 72.0f;
+// The same room while the pointer is away: only the shadow.
+inline constexpr float kDockIdleSideDip = 22.0f;
+inline constexpr float kDockIdleTopDip = 12.0f;
 
 // The Dock's pill and the icons in it, in the window's own DIPs.
 struct DockLayout {

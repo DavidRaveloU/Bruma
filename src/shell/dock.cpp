@@ -93,6 +93,8 @@ struct Dock::Impl {
     int hover = -1;
     std::vector<float> scales, targets; // the size of each icon now and where it is heading
     bool animating = false;
+    bool expanded = false;      // the window is the big one, while the pointer is on the Dock
+    bool pointerActive = false; // the pointer is over the pill or an icon
     std::chrono::steady_clock::time_point lastTick;
     std::map<std::wstring, ComPtr<ID2D1Bitmap>> bitmaps;
     bool tracking = false;
@@ -115,6 +117,11 @@ struct Dock::Impl {
     void OnContextMenu(int index, POINT screen);
     void SavePins();
     ui::DockFrame Frame() const { return ui::ArrangeFrame(layout, scales); }
+    // Where the pill's top-left corner is in the window: the big window has room for the icons that
+    // grow and their name; the idle one holds just the pill and its shadow.
+    float OriginX() const { return expanded ? ui::kDockSpreadDip : ui::kDockIdleSideDip; }
+    float OriginY() const { return expanded ? ui::kDockRiseDip : ui::kDockIdleTopDip; }
+    void SetExpanded(bool value);
     int ItemAtPoint(D2D1_POINT_2F windowDip) const;
     bool InHitZone(D2D1_POINT_2F windowDip) const;
     void SetPointer(float layoutX, float layoutY);
@@ -180,6 +187,8 @@ void Dock::Impl::Relayout() {
         KillTimer(hwnd, kAnimTimer);
         animating = false;
     }
+    pointerActive = false;
+    expanded = false;
     RequestIcons();
     Place();
     Paint();
@@ -194,10 +203,11 @@ void Dock::Impl::Place() {
         return;
     }
     const RECT monitor = platform::MonitorRect(hwnd);
-    // The window is bigger than the pill: room to its sides and above for the magnified icons, their
-    // name and the shadow. Its bottom is the screen's, so the pill sits kDockMarginDip above it.
-    const int width = Px(layout.widthDip + 2.0f * ui::kDockSpreadDip);
-    const int height = Px(ui::kDockRiseDip + layout.heightDip + ui::kDockMarginDip);
+    // Its bottom is the screen's, so the pill sits kDockMarginDip above it and stays put when the
+    // window grows or shrinks. A clear window must not cover other apps for long: HTTRANSPARENT only
+    // passes clicks to windows of the same thread, so the big one exists only while it is in use.
+    const int width = Px(layout.widthDip + 2.0f * OriginX());
+    const int height = Px(OriginY() + layout.heightDip + ui::kDockMarginDip);
     const int left = monitor.left + ((monitor.right - monitor.left) - width) / 2;
     const int top = monitor.bottom - height;
     SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
@@ -260,7 +270,7 @@ void Dock::Impl::Paint() {
 
     surface.Draw(*device, [&](ID2D1DeviceContext* context, float width, float) {
         const ui::DockFrame frame = Frame();
-        const float ox = ui::kDockSpreadDip, oy = ui::kDockRiseDip;
+        const float ox = OriginX(), oy = OriginY();
         const float left = ox + frame.left, right = ox + frame.right, top = oy, bottom = oy + layout.heightDip;
         const float radius = ui::kDockRadiusDip;
 
@@ -410,7 +420,7 @@ void Dock::Impl::SavePins() {
 
 int Dock::Impl::ItemAtPoint(D2D1_POINT_2F p) const {
     if (layout.icon.empty()) return -1;
-    return Frame().ItemAt(p.x - ui::kDockSpreadDip, p.y - ui::kDockRiseDip, layout.icon[0].bottom);
+    return Frame().ItemAt(p.x - OriginX(), p.y - OriginY(), layout.icon[0].bottom);
 }
 
 // Only the pill and the icons take the mouse; the rest of the window is clear glass, and clicks
@@ -418,7 +428,7 @@ int Dock::Impl::ItemAtPoint(D2D1_POINT_2F p) const {
 bool Dock::Impl::InHitZone(D2D1_POINT_2F p) const {
     if (layout.icon.empty()) return false;
     const ui::DockFrame frame = Frame();
-    const float x = p.x - ui::kDockSpreadDip, y = p.y - ui::kDockRiseDip;
+    const float x = p.x - OriginX(), y = p.y - OriginY();
     if (x >= frame.left && x <= frame.right && y >= 0.0f && y <= layout.heightDip) return true;
     return ItemAtPoint(p) >= 0;
 }
@@ -430,13 +440,22 @@ void Dock::Impl::StartAnimation() {
     SetTimer(hwnd, kAnimTimer, kAnimMs, nullptr);
 }
 
+void Dock::Impl::SetExpanded(bool value) {
+    if (expanded == value) return;
+    expanded = value;
+    Place();
+    Paint();
+}
+
 void Dock::Impl::SetPointer(float x, float y) {
+    pointerActive = true;
     targets = ui::MagnifyScales(layout, x);
     hover = layout.icon.empty() ? -1 : Frame().ItemAt(x, y, layout.icon[0].bottom);
     StartAnimation();
 }
 
 void Dock::Impl::ClearPointer() {
+    pointerActive = false;
     targets.assign(items.size(), 1.0f);
     hover = -1;
     StartAnimation();
@@ -463,6 +482,8 @@ void Dock::Impl::Animate() {
     if (!moving) {
         KillTimer(hwnd, kAnimTimer);
         animating = false;
+        // Back at rest and the pointer gone: the window shrinks to the pill.
+        if (!pointerActive) SetExpanded(false);
     }
 }
 
@@ -555,19 +576,26 @@ LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, L
     case kIconsReady:
         self->Paint();
         return 0;
-    case WM_NCHITTEST: {
-        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-        ScreenToClient(window, &point);
-        const float scale = self->Dpi() / 96.0f;
-        return self->InHitZone(D2D1::Point2F(point.x / scale, point.y / scale)) ? HTCLIENT : HTTRANSPARENT;
-    }
     case WM_MOUSEMOVE: {
         if (!self->tracking) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
             self->tracking = TrackMouseEvent(&track) != FALSE;
         }
-        const D2D1_POINT_2F point = toDip(lParam);
-        self->SetPointer(point.x - ui::kDockSpreadDip, point.y - ui::kDockRiseDip);
+        D2D1_POINT_2F point = toDip(lParam);
+        if (!self->InHitZone(point)) {
+            // The clear part of the big window, or the shadow of the small one: not the Dock's.
+            if (self->pointerActive) self->ClearPointer();
+            return 0;
+        }
+        if (!self->expanded) {
+            self->SetExpanded(true);
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            ScreenToClient(window, &cursor);
+            const float scale = self->Dpi() / 96.0f;
+            point = D2D1::Point2F(cursor.x / scale, cursor.y / scale);
+        }
+        self->SetPointer(point.x - self->OriginX(), point.y - self->OriginY());
         return 0;
     }
     case WM_MOUSELEAVE:
