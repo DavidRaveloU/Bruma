@@ -18,7 +18,7 @@ Objective: detect a new Bruma release, update from inside the shell, and ship an
 - [x] T1 (S2, S5) `core/version`, `core/release_info` (pure, tested): semver, release JSON, asset choice, digest.
 - [x] T2 (S1, S3, S8) Version in the build; `platform/update_check` (WinHTTP + SHA-256); shell notice and app-menu entry.
 - [x] T3 (S4, S5, S6) `BrumaSetup.exe`: install, update, uninstall, rollback.
-- [ ] T4 (S7) `tools/package.ps1`, `tools/publish.ps1`, README, ADR.
+- [x] T4 (S7) `tools/package.ps1`, `tools/publish.ps1`, README, ADR.
 
 ## Log
 

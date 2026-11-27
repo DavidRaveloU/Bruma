@@ -56,6 +56,20 @@ tapping Win again. Apps you open often rise in the list; the counts live in
 `%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.win_key=0` in the settings leaves the Win
 key alone.
 
+## Install and updates
+
+`BrumaSetup.exe` installs Bruma for the current user, with no admin rights, to
+`%LOCALAPPDATA%\Programs\Bruma`: it adds a Start menu shortcut, starts Bruma at sign-in and
+registers an uninstall entry (Settings > Apps). Bruma looks for a newer release on GitHub 90
+seconds after it starts and every 6 hours (`updates.check=0` turns it off); when there is one,
+open Spotlight and choose "Update Bruma to <version>". The installer downloads the zip, checks it
+against the SHA-256 that GitHub publishes for the asset (no checksum, or a mismatch, installs
+nothing), closes Bruma, replaces the files (a failed copy restores the old ones) and starts the new
+version. `BrumaSetup.exe --uninstall` removes it and keeps your settings.
+
+To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt`, then run
+`tools\publish.ps1 -Build` (`-DryRun` shows what would go out). See ADR 0018.
+
 ## Docs
 
 - `docs/adr/` architecture decision records
