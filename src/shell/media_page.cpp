@@ -1,5 +1,7 @@
 #include "shell/media_page.h"
 
+#include "core/spotify.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -99,8 +101,10 @@ D2D1_POINT_2F Centre(const D2D1_RECT_F& rect) {
 } // namespace
 
 bool MediaPage::Create(IDWriteFactory* factory, platform::Media& media,
-                       platform::LyricsService& lyrics, platform::AudioSpectrum& spectrum) {
+                       platform::LyricsService& lyrics, platform::AudioSpectrum& spectrum,
+                       platform::SpotifyLibrary& spotify) {
     media_ = &media;
+    spotify_ = &spotify;
     lyrics_ = &lyrics;
     spectrum_ = &spectrum;
     return lyricsView_.Create(factory) &&
@@ -124,14 +128,22 @@ float MediaPage::HeightDip() const {
     return ui::ComputeMediaPanelLayout(state.sources, lyricsOn_).heightDip;
 }
 
+bool MediaPage::HeartShown(const core::MediaState& state) const {
+    if (!spotify_->Configured() || !state.active) return false;
+    const std::vector<core::MediaSource> sources = media_->Sources();
+    return state.selected >= 0 && state.selected < static_cast<int>(sources.size()) &&
+           core::IsSpotifySource(sources[static_cast<size_t>(state.selected)].id);
+}
+
 bool MediaPage::Dirty() const {
-    return !(media_->State() == painted_) ||
+    return !(media_->State() == painted_) || spotify_->Revision() != paintedSpotify_ ||
            media_->Timeline().positionMs / 1000 != paintedSecond_ ||
            media_->ArtVersion() != paintedCover_ ||
            (lyricsOn_ && lyrics_->Revision() != paintedLyrics_);
 }
 
 void MediaPage::Opened() {
+    spotifyKey_.clear();
     cover_.Reset();
     sourceIcons_.clear();
     coverPrev_.Reset();
@@ -191,6 +203,7 @@ int MediaPage::HitAt(float x, float y) const {
         return kSeekBar;
     }
     if (Inside(layout.lyricsToggle, x, y)) return kLyricsToggle;
+    if (Inside(layout.heart, x, y) && HeartShown(state)) return kHeart;
     if (state.shuffleAvailable && Inside(layout.shuffle, x, y)) return kShuffle;
     if (state.repeatMode != core::kRepeatUnavailable && Inside(layout.repeat, x, y)) return kRepeat;
     if (Inside(layout.playPause, x, y)) return 1;
@@ -215,6 +228,9 @@ PageReaction MediaPage::Click(int control) {
         slideDir_ = 1;
         kick_[1].Start(NowMs(), th::motion::ControlKickMs);
         media_->Next();
+    } else if (control == kHeart) {
+        const core::MediaState state = media_->State();
+        spotify_->Toggle(state.title, state.artist);
     } else if (control == kShuffle) {
         media_->SetShuffle(!media_->State().shuffleOn);
     } else if (control == kRepeat) {
@@ -291,6 +307,7 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     }
     barHover_ = core::Approach(barHover_, barTarget, elapsed, fadeMs);
     toggleHover_ = core::Approach(toggleHover_, hover == kLyricsToggle ? 1.0f : 0.0f, elapsed, fadeMs);
+    heartHover_ = core::Approach(heartHover_, hover == kHeart ? 1.0f : 0.0f, elapsed, fadeMs);
     shuffleHover_ = core::Approach(shuffleHover_, hover == kShuffle ? 1.0f : 0.0f, elapsed, fadeMs);
     repeatHover_ = core::Approach(repeatHover_, hover == kRepeat ? 1.0f : 0.0f, elapsed, fadeMs);
     const float mixTarget = lyricsOn_ ? 1.0f : 0.0f;
@@ -507,6 +524,29 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
                        state.repeatMode != core::kRepeatNone, repeatHover_);
         }
 
+        // The heart: whether the song is in the Spotify library. Saved is a filled accent heart;
+        // while something is on its way it is dimmed. A click saves, or removes, or signs in.
+        if (HeartShown(state)) {
+            const std::wstring key = state.title + L"\n" + state.artist;
+            if (key != spotifyKey_) {
+                spotifyKey_ = key;
+                spotify_->Check(state.title, state.artist);
+            }
+            const platform::SavedState saved = spotify_->State();
+            const D2D1_POINT_2F centre = Centre(layout.heart);
+            palette.hoverBg->SetOpacity(heartHover_);
+            ui::DrawDot(context, palette.hoverBg.Get(), centre, (layout.heart.right - layout.heart.left) * 0.5f);
+            palette.hoverBg->SetOpacity(1.0f);
+            const bool isSaved = saved == platform::SavedState::Saved;
+            ID2D1SolidColorBrush* brush =
+                isSaved ? palette.accent.Get() : (heartHover_ > 0.5f ? palette.text.Get() : palette.dim.Get());
+            if (saved == platform::SavedState::Working) brush->SetOpacity(0.5f);
+            ui::DrawGlyph(context, isSaved ? th::glyph::HeartFill : th::glyph::Heart, icons_.Get(), brush,
+                          layout.heart);
+            brush->SetOpacity(1.0f);
+        }
+        paintedSpotify_ = spotify_->Revision();
+
         // The lyrics button, lit while they are on.
         {
             const D2D1_POINT_2F centre = Centre(layout.lyricsToggle);
@@ -559,6 +599,7 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
                   kick_[0].Running(now) || kick_[1].Running(now) || morph_ != morphTarget ||
                   barHover_ != barTarget || toggleHover_ != (hover == kLyricsToggle ? 1.0f : 0.0f) ||
                   shuffleHover_ != (hover == kShuffle ? 1.0f : 0.0f) ||
+                  heartHover_ != (hover == kHeart ? 1.0f : 0.0f) ||
                   repeatHover_ != (hover == kRepeat ? 1.0f : 0.0f) ||
                   lyricsMix_ != mixTarget || lyricsMoving || (state.active && state.playing);
     for (int i = 0; i < core::kSpectrumBands && !moving; ++i) moving = bars_[i] > 0.02f;

@@ -10,6 +10,7 @@
 
 #include "platform/app_icon.h"
 #include "platform/audio_spectrum.h"
+#include "platform/spotify.h"
 #include "shell/lyrics_view.h"
 #include "ui/media_panel_layout.h"
 
@@ -28,7 +29,7 @@ namespace bruma::shell {
 class MediaPage : public IslandPage {
 public:
     bool Create(IDWriteFactory* factory, platform::Media& media, platform::LyricsService& lyrics,
-                platform::AudioSpectrum& spectrum);
+                platform::AudioSpectrum& spectrum, platform::SpotifyLibrary& spotify);
 
     // Moves the lyrics earlier (positive) or later (negative), for a song whose timing
     // runs off or an output with latency.
@@ -56,14 +57,21 @@ private:
     static constexpr int kLyricsToggle = 4;
     static constexpr int kShuffle = 5;
     static constexpr int kRepeat = 6;
+    static constexpr int kHeart = 7;
     static constexpr int kChipBase = 10;
 
     ID2D1Bitmap* CoverBitmap(ID2D1DeviceContext* context);
+    // Whether the heart shows: the followed app is Spotify and the library is set up.
+    bool HeartShown(const core::MediaState& state) const;
     ID2D1Bitmap* SourceIcon(ID2D1DeviceContext* context, const std::wstring& id);
 
     platform::Media* media_ = nullptr;
     platform::LyricsService* lyrics_ = nullptr;
     platform::AudioSpectrum* spectrum_ = nullptr;
+    platform::SpotifyLibrary* spotify_ = nullptr;
+    std::wstring spotifyKey_;       // the song the library was last asked about
+    unsigned paintedSpotify_ = 0;
+    float heartHover_ = 0.0f;
     float bars_[core::kSpectrumBands]{}; // the bars as drawn: quick to rise, slow to fall
     // The icons of the apps as bitmaps of the device that paints them, by session id.
     std::map<std::wstring, Microsoft::WRL::ComPtr<ID2D1Bitmap>> sourceIcons_;

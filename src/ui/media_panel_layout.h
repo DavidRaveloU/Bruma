@@ -36,6 +36,8 @@ struct MediaPanelLayout {
     // The lyrics button at the right end of the controls row, and the area the lyrics take
     // over (the cover, title and artist) when it is on.
     D2D1_RECT_F lyricsToggle{};
+    // The save-to-library heart at the left end of the controls row (Spotify only).
+    D2D1_RECT_F heart{};
     D2D1_RECT_F lyricsArea{};
 
     // The row that picks the source: one round button per app, from the left. Empty with

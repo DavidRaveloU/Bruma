@@ -49,6 +49,10 @@ void CheckOneSource() {
     CHECK(Disjoint(l.elapsed, l.total));
     CHECK(Disjoint(l.elapsed, l.track) && Disjoint(l.track, l.total));
 
+    // The heart sits at the left end of the row, clear of shuffle.
+    CHECK(Inside(l.heart, l) && l.heart.right <= l.shuffle.left);
+    CHECK_NEAR(l.heart.top, l.lyricsToggle.top, 0.001);
+
     // Shuffle and repeat flank the three buttons, apart from them and from the lyrics button.
     CHECK(Inside(l.shuffle, l) && Inside(l.repeat, l));
     CHECK(l.shuffle.right <= l.previous.left && l.next.right <= l.repeat.left);

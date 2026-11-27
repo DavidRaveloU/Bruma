@@ -3,7 +3,7 @@
 
 namespace bruma::platform {
 
-// What came back from one HTTPS GET.
+// What came back from one HTTPS request.
 struct HttpReply {
     // 0 when the request never got an answer (no network, a timeout, a failed read).
     int status = 0;
@@ -17,9 +17,14 @@ struct HttpReply {
     bool definitive() const { return (ok() || (status >= 400 && status < 500 && status != 429)); }
 };
 
-// One HTTPS GET with short timeouts, so a dead network never parks a worker thread
-// (closing Bruma waits for it). The body is capped at `maxBody` bytes: more counts as
-// not complete.
+// One HTTPS request with short timeouts, so a dead network never parks a worker thread
+// (closing Bruma waits for it). `headers` is CRLF-separated header lines or empty. The body
+// of the answer is capped at `maxBody` bytes: more counts as not complete.
+HttpReply HttpSend(const wchar_t* method, const wchar_t* host, const std::wstring& path,
+                   const std::wstring& headers, const std::string& body, const wchar_t* userAgent,
+                   size_t maxBody);
+
+// A GET with no extra headers.
 HttpReply HttpGet(const wchar_t* host, const std::wstring& path, const wchar_t* userAgent,
                   size_t maxBody);
 

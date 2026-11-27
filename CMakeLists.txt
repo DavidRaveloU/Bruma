@@ -27,6 +27,7 @@ add_library(bruma_core STATIC
     src/core/privacy.cpp
     src/core/wallpaper.cpp
     src/core/spectrum.cpp
+    src/core/spotify.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -65,6 +66,7 @@ add_library(bruma_platform STATIC
     src/platform/mic_privacy.cpp
     src/platform/wallpaper.cpp
     src/platform/audio_spectrum.cpp
+    src/platform/spotify.cpp
     src/platform/app_icon.cpp
     src/platform/media.cpp
     src/platform/network.cpp
@@ -151,7 +153,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs bcrypt crypt32 ws2_32)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -187,6 +189,7 @@ add_executable(bruma_tests
     tests/privacy_tests.cpp
     tests/wallpaper_tests.cpp
     tests/spectrum_tests.cpp
+    tests/spotify_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

@@ -35,6 +35,7 @@
 #include "platform/weather.h"
 #include "platform/wallpaper.h"
 #include "platform/audio_spectrum.h"
+#include "platform/spotify.h"
 #include "shell/island_panel.h"
 #include "shell/media_page.h"
 #include "shell/app_menu_panel.h"
@@ -94,6 +95,7 @@ bruma::platform::TimerService gTimers;
 bruma::platform::WeatherService gWeather;
 bruma::platform::LyricsService gLyrics;
 bruma::platform::AudioSpectrum gSpectrum;
+bruma::platform::SpotifyLibrary gSpotify;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -572,6 +574,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gAccount.Start(128);
     gMedia.Start();
     gSpectrum.Start();
+    // Saving the song to the Spotify library needs an app registered by the user: its client
+    // id goes in settings.ini as `spotify.client_id`. Without one the heart is not shown.
+    gSpotify.Start(gSettings.Get("spotify.client_id"));
     gTimers.Start();
     // A yellow dot beside the collapsed island while an app uses the microphone;
     // `mic.dot=0` in settings.ini turns it off.
@@ -711,7 +716,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gPanels.Register(Slot::Avatar, gAccountPanel);
 
     if (!gIslandPanel.Create(gDevice, instance) ||
-        !gMediaPage.Create(gIslandPanel.Factory(), gMedia, gLyrics, gSpectrum) ||
+        !gMediaPage.Create(gIslandPanel.Factory(), gMedia, gLyrics, gSpectrum, gSpotify) ||
         !gTimerPage.Create(gIslandPanel.Factory(), gTimers) ||
         !gWeatherPage.Create(gIslandPanel.Factory(), gWeather) ||
         !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory) ||
@@ -778,6 +783,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // Hands every icon back to the Windows taskbar.
     gWallpapers.Stop();
     gSpectrum.Stop();
+    gSpotify.Stop();
     gTray.Stop();
     gNetwork.Shutdown();
     // Release the watcher before the apartment goes away.

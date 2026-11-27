@@ -89,6 +89,9 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics) {
                                       controlsMid - kToggleButton * 0.5f, layout.widthDip - kInset,
                                       controlsMid + kToggleButton * 0.5f);
 
+    layout.heart = D2D1::RectF(kInset, controlsMid - kToggleButton * 0.5f, kInset + kToggleButton,
+                               controlsMid + kToggleButton * 0.5f);
+
     float bottom = layout.playPause.bottom;
     if (sources >= 2) {
         layout.chipCount = std::min(sources, kMaxMediaChips);

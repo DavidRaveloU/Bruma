@@ -48,6 +48,7 @@ void RunLyricsTests();
 void RunPrivacyTests();
 void RunWallpaperTests();
 void RunSpectrumTests();
+void RunSpotifyTests();
 void RunMarqueeTests();
 void RunCoverTests();
 void RunTransportIconTests();
@@ -96,6 +97,7 @@ int main() {
     RunPrivacyTests();
     RunWallpaperTests();
     RunSpectrumTests();
+    RunSpotifyTests();
     RunMarqueeTests();
     RunCoverTests();
     RunTransportIconTests();
