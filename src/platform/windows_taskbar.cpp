@@ -37,13 +37,12 @@ core::TaskbarState LoadState() {
     return core::ParseTaskbarState(text);
 }
 
-void SaveState(const core::TaskbarState& state) {
+bool SaveState(const core::TaskbarState& state) {
     FILE* file = nullptr;
-    if (_wfopen_s(&file, StatePath().c_str(), L"wb") == 0 && file) {
-        const std::string text = core::FormatTaskbarState(state);
-        fwrite(text.data(), 1, text.size(), file);
-        fclose(file);
-    }
+    if (_wfopen_s(&file, StatePath().c_str(), L"wb") != 0 || !file) return false;
+    const std::string text = core::FormatTaskbarState(state);
+    const bool written = fwrite(text.data(), 1, text.size(), file) == text.size();
+    return fclose(file) == 0 && written;
 }
 
 // A killed Bruma cannot put the taskbar back; the next sign-in runs `Bruma.exe --repair-banners`.
@@ -225,12 +224,21 @@ HANDLE gWake = nullptr;
 HANDLE gStop = nullptr;
 HANDLE gKeeper = nullptr;
 
-DWORD WINAPI Keep(LPVOID) {
+struct KeeperHandles {
+    HANDLE stop;
+    HANDLE wake;
+};
+
+// Takes its own copy of the handles: Shutdown closes the globals even when this thread is stuck in a
+// hung Explorer and has not seen the stop yet.
+DWORD WINAPI Keep(LPVOID argument) {
+    const KeeperHandles handles = *static_cast<KeeperHandles*>(argument);
+    delete static_cast<KeeperHandles*>(argument);
+    const HANDLE waits[2] = {handles.stop, handles.wake};
     int burst = 0;
     for (;;) {
-        const HANDLE handles[2] = {gStop, gWake};
-        const DWORD woken = WaitForMultipleObjects(2, handles, FALSE, burst > 0 ? kRetryMs : kSafetyMs);
-        if (woken == WAIT_OBJECT_0) return 0;
+        const DWORD woken = WaitForMultipleObjects(2, waits, FALSE, burst > 0 ? kRetryMs : kSafetyMs);
+        if (woken == WAIT_OBJECT_0 || woken == WAIT_FAILED) return 0;
         if (woken == WAIT_OBJECT_0 + 1) {
             burst = kRetries;
         } else if (burst > 0) {
@@ -281,16 +289,21 @@ bool WindowsTaskbar::Init() {
     core::TaskbarState state = LoadState();
     const UINT_PTR autohide = AppBarState(false, 0);
     const int monitors = ReadMonitors();
-    const bool turnAutohideOff = (autohide & ABS_AUTOHIDE) != 0;
-    const bool turnMonitorsOff = monitors != 0;
+    bool turnAutohideOff = (autohide & ABS_AUTOHIDE) != 0;
+    bool turnMonitorsOff = monitors != 0;
     if (turnAutohideOff && state.autohide == core::TaskbarState::kUntouched) state.autohide = static_cast<int>(autohide);
     if (turnMonitorsOff && state.monitors == core::TaskbarState::kUntouched) state.monitors = monitors;
 
     // The state goes to disk before the settings change, so a crash in between leaves a
     // restore that puts back what already is, never a change nobody can undo.
     if (state.Changed()) {
-        SaveState(state);
-        RegisterRepair();
+        if (!SaveState(state)) {
+            // Nothing could be put back later, so nothing is changed: the taskbar is only hidden.
+            core::Log(L"windows taskbar: state file not written, autohide and monitors left alone");
+            turnAutohideOff = turnMonitorsOff = false;
+        } else {
+            RegisterRepair();
+        }
     }
     if (turnAutohideOff) AppBarState(true, autohide & ~static_cast<UINT_PTR>(ABS_AUTOHIDE));
     if (turnMonitorsOff) WriteMonitors(0);
@@ -298,7 +311,7 @@ bool WindowsTaskbar::Init() {
 
     gWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     gStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (gWake && gStop) gKeeper = CreateThread(nullptr, 0, Keep, nullptr, 0, nullptr);
+    if (gWake && gStop) gKeeper = CreateThread(nullptr, 0, Keep, new KeeperHandles{gStop, gWake}, 0, nullptr);
     if (gKeeper) SetEvent(gWake); // the first hide
     ReclaimEdges();
     impl_->hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, nullptr, OnWindowEvent, 0, 0,

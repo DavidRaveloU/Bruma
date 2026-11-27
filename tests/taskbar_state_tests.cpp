@@ -22,6 +22,8 @@ void RunTaskbarStateTests() {
     CHECK(!ParseTaskbarState("autohide=\nmonitors=x\n").Changed());
     CHECK(!ParseTaskbarState("autohide=-7\nmonitors=99999999\n").Changed());
     CHECK(!ParseTaskbarState("autohide=3x\n").Changed());
+    CHECK(!ParseTaskbarState("autohide=-1\n").Changed()); // flags are never "absent"
+    CHECK(ParseTaskbarState("monitors=-1\n").monitors == TaskbarState::kAbsent);
     // Windows line endings and a field order that changed still read.
     CHECK(ParseTaskbarState("monitors=1\r\nautohide=3\r\n").autohide == 3);
     CHECK(ParseTaskbarState("monitors=1\r\nautohide=3\r\n").monitors == 1);
