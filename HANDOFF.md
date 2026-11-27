@@ -147,7 +147,7 @@ Rules that matter:
    (`NOTIFYICONDATA`). WacOS `src/shell/tray.cpp` is the reference.
 6. 802.1X / enterprise Wi-Fi, hidden networks (manual SSID): not implemented.
 7. "Forget" is implemented but was never verified by the hands of an agent.
-8. ~~Mic glyph unmuted uses `TextDim`~~ — outdated: in `bar.cpp` the *volume* icon is the one that uses `TextDim` when not silent, and the mic uses `Text`. Check whether that is intended.
+8. ~~Volume icon used `TextDim` while the rest use `Text`~~ — fixed: the volume icon now uses `Text` and keeps `Danger` for silence.
 9. `odd/tasks/bruma-bar.md` S11 still documents media 700 / date 820 / 4→3→2; the code uses
    740 / 860 / 5→4→3→2. Update the spec.
 10. ~~Bluetooth pairing and removal are still unexercised against hardware.~~ **Done 2026-11-24**

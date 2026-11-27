@@ -719,7 +719,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
 
             // Volume and microphone carry their state in colour; the rest stay neutral.
             ID2D1Brush* brush = text.Get();
-            if (item == kVolumeIndex) brush = silent ? danger.Get() : dim.Get();
+            if (item == kVolumeIndex) brush = silent ? danger.Get() : text.Get();
             else if (item == kMicIndex) brush = micMuted ? danger.Get() : text.Get();
 
             const D2D1_RECT_F slot = layout.systemIcons.At(i);
