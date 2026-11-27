@@ -11,11 +11,12 @@ namespace bruma::shell {
 // which opens the menu for that app's window. Avatar is the account picture, which
 // opens the profile panel. Island is the centre of the bar, which expands into the
 // island panel: the music widget while something plays, a small button otherwise.
+// Input is the keyboard icon after the microphone, which opens the layout menu.
 enum class Slot {
     None, Volume, Network, Mic, Bluetooth, Settings, Power, Tray, Battery, Clock, App, Avatar,
-    Island
+    Island, Input
 };
 
-constexpr int kSlotCount = 13;
+constexpr int kSlotCount = 14;
 
 } // namespace bruma::shell

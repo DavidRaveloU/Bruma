@@ -66,6 +66,8 @@ add_library(bruma_platform STATIC
     src/platform/mic_privacy.cpp
     src/platform/wallpaper.cpp
     src/platform/audio_spectrum.cpp
+    src/platform/input_language.cpp
+    src/platform/input_language.cpp
     src/platform/spotify.cpp
     src/platform/app_icon.cpp
     src/platform/media.cpp
@@ -118,6 +120,8 @@ add_library(bruma_shell STATIC
     src/shell/network_panel.cpp
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
+    src/shell/input_panel.cpp
+    src/shell/input_panel.cpp
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
     src/shell/app_menu_panel.cpp

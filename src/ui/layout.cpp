@@ -42,6 +42,9 @@ constexpr float kBreakClockDate = 980.0f;
 constexpr float kBreakWorkspaceDots = 520.0f;
 constexpr float kBreakMinimal = 320.0f;
 constexpr float kBreakSixIcons = 562.0f;
+// The keyboard costs one icon and one gap (22 DIP), twice that in width with the island
+// centred: the full clock needs 1000 with it, so 1024 keeps a cushion.
+constexpr float kBreakKeyboard = 1024.0f;
 constexpr float kBreakAllIcons = 502.0f; // five icons
 constexpr float kBreakIconDrops = 480.0f;
 
@@ -130,6 +133,7 @@ BarContent ContentForWidth(float widthDip) {
     else if (widthDip < kBreakIconDrops) content.systemIcons = 3;
     else if (widthDip < kBreakAllIcons) content.systemIcons = 4;
     else if (widthDip < kBreakSixIcons) content.systemIcons = 5;
+    else if (widthDip < kBreakKeyboard) content.systemIcons = 6;
 
     return content;
 }
@@ -220,7 +224,8 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
         out.systemIcons.gap = theme::Gap;
         out.systemIcons.count = icons;
         if (icons >= 6) {
-            out.systemIcons.wideIndex = kBatterySlotIndex;
+            out.systemIcons.wideIndex =
+                icons >= 7 ? kBatterySlotIndexWithKeyboard : kBatterySlotIndex;
             out.systemIcons.wideExtra = kBatteryExtraDip;
         }
 

@@ -71,6 +71,7 @@ inline constexpr wchar_t RepeatAll[] = L"\uE8EE";
 inline constexpr wchar_t RepeatOne[] = L"\uE8ED";
 inline constexpr wchar_t Mute[] = L"\uE74F";
 inline constexpr wchar_t Settings[] = L"\uE713";
+inline constexpr wchar_t Keyboard[] = L"\uE765";
 inline constexpr wchar_t Bluetooth[] = L"\uE702";
 inline constexpr wchar_t Network[] = L"\uE774";
 inline constexpr wchar_t Wifi[] = L"\uE701";

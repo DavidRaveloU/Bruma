@@ -50,6 +50,7 @@
 #include "shell/toast_banner.h"
 #include "shell/network_panel.h"
 #include "shell/panel_host.h"
+#include "shell/input_panel.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
 #include "shell/volume_popover.h"
@@ -75,6 +76,7 @@ bruma::platform::Notifications gNotifications;
 bruma::platform::Brightness gBrightness;
 bruma::platform::SettingsStore gSettings;
 bruma::shell::PowerPanel gPowerPanel;
+bruma::shell::InputPanel gInputPanel;
 bruma::shell::TrayPanel gTrayPanel;
 bruma::platform::Battery gBattery;
 bruma::platform::ForegroundApp gForeground;
@@ -629,6 +631,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (!gPowerPanel.Create(gDevice, instance)) {
         core::Log(L"app: power panel create failed");
     }
+    if (!gInputPanel.Create(gDevice, instance)) {
+        core::Log(L"app: input panel create failed");
+    }
     if (!gNetworkPanel.Create(gDevice, instance, gNetwork, gRadio)) {
         core::Log(L"app: network panel create failed");
     }
@@ -664,6 +669,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         gPanels.Show(slot, static_cast<float>(dpi), IconRectPx(bar, dpi, slot), barRect);
     });
     gPanels.Register(Slot::Power, gPowerPanel);
+    gPanels.Register(Slot::Input, gInputPanel);
     gPanels.Register(Slot::Volume, gVolumePopover);
     gPanels.Register(Slot::Network, gNetworkPanel);
     gPanels.Register(Slot::Bluetooth, gBluetoothPanel);

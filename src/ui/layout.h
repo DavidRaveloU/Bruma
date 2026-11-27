@@ -7,9 +7,11 @@ namespace bruma::ui {
 
 // A horizontally repeated row of icon slots. Placing icons through this row keeps
 // the spacing formula in one place (layout.cpp) instead of duplicated in paint code.
-// The battery's slot is wider than an icon: the percentage sits beside it. It is the
-// fifth of the six system icons, so only the settings icon comes after it.
+// The battery's slot is wider than an icon: the percentage sits beside it. Only the
+// settings icon comes after it: it is the fifth of six icons, the sixth of seven (the
+// keyboard, the seventh, sits after the microphone when the bar is wide enough).
 inline constexpr int kBatterySlotIndex = 4;
+inline constexpr int kBatterySlotIndexWithKeyboard = 5;
 inline constexpr float kBatteryExtraDip = 38.0f;
 
 struct IconRow {
@@ -60,7 +62,7 @@ struct BarContent {
     bool media = true;
     bool workspaceDots = true;
     bool clockDate = true;
-    int systemIcons = 6;
+    int systemIcons = 7;
 };
 
 // How many virtual-desktop dots the left pill can show; more desktops than this are
