@@ -29,6 +29,7 @@ add_library(bruma_core STATIC
     src/core/spectrum.cpp
     src/core/spotify.cpp
     src/core/hotkey.cpp
+    src/core/color_pick.cpp
     src/core/guard_policy.cpp
     src/core/snip_geometry.cpp
     src/core/snip_naming.cpp
@@ -128,6 +129,7 @@ add_library(bruma_shell STATIC
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
     src/shell/input_panel.cpp
+    src/shell/color_picker.cpp
     src/shell/snip_tool.cpp
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
@@ -202,6 +204,7 @@ add_executable(bruma_tests
     tests/spectrum_tests.cpp
     tests/spotify_tests.cpp
     tests/hotkey_tests.cpp
+    tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
     tests/snip_tests.cpp
     tests/calendar_layout_tests.cpp

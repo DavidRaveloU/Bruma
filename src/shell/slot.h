@@ -12,11 +12,12 @@ namespace bruma::shell {
 // opens the profile panel. Island is the centre of the bar, which expands into the
 // island panel: the music widget while something plays, a small button otherwise.
 // Input is the keyboard icon after the microphone, which opens the layout menu.
+// Picker is the eyedropper icon after it; it has no panel and starts the colour picker.
 enum class Slot {
     None, Volume, Network, Mic, Bluetooth, Settings, Power, Tray, Battery, Clock, App, Avatar,
-    Island, Input
+    Island, Input, Picker
 };
 
-constexpr int kSlotCount = 14;
+constexpr int kSlotCount = 15;
 
 } // namespace bruma::shell

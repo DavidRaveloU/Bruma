@@ -53,6 +53,7 @@
 #include "shell/network_panel.h"
 #include "shell/panel_host.h"
 #include "shell/input_panel.h"
+#include "shell/color_picker.h"
 #include "shell/snip_tool.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
@@ -103,6 +104,7 @@ bruma::platform::AudioSpectrum gSpectrum;
 bruma::platform::SpotifyLibrary gSpotify;
 bruma::platform::Hotkeys gHotkeys;
 bruma::shell::SnipTool gSnip;
+bruma::shell::ColorPicker gPicker;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -477,6 +479,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // No panel: the microphone click mutes or unmutes the capture endpoint and
         // the bar repaints only when the endpoint accepted the change.
         if (slot == Slot::Mic && gAudio.ToggleMic()) Paint(hwnd);
+        if (slot == Slot::Picker) gPicker.Trigger();
         return 0;
     }
     case WM_DISPLAYCHANGE:
@@ -793,6 +796,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     Paint(hwnd);
     SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
     // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
+    gPicker.Start(instance);
     gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
     if (gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true)) {
         gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
@@ -811,6 +815,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gWallpapers.Stop();
     gHotkeys.Stop();
     gSnip.Stop();
+    gPicker.Stop();
     gSpectrum.Stop();
     gSpotify.Stop();
     gTray.Stop();

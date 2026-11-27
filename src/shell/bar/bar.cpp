@@ -31,8 +31,8 @@ constexpr float kTimerChipHoursExtra = 16.0f; // "1:04:53" needs more than "4:53
 
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
                                         th::glyph::Microphone, th::glyph::Bluetooth,
-                                        th::glyph::Settings, L"", th::glyph::Keyboard};
-constexpr int kSystemGlyphCount = 7;
+                                        th::glyph::Settings, L"", th::glyph::Keyboard, th::glyph::Eyedropper};
+constexpr int kSystemGlyphCount = 8;
 constexpr int kVolumeIndex = 0;
 constexpr int kNetworkIndex = 1;
 constexpr int kMicIndex = 2;
@@ -40,6 +40,7 @@ constexpr int kBluetoothIndex = 3;
 constexpr int kSettingsIndex = 4;
 constexpr int kBatteryIndex = 5; // drawn, not a glyph
 constexpr int kInputIndex = 6;   // the keyboard layout menu; after the microphone when shown
+constexpr int kPickerIndex = 7;  // the colour picker; after the keyboard when shown
 
 // The dots in the collapsed island that tell how many media sources there are.
 constexpr float kSourceDotRadius = 1.6f;
@@ -61,7 +62,11 @@ constexpr int kWithBattery[] = {kVolumeIndex, kNetworkIndex, kMicIndex,
 constexpr int kWithKeyboard[] = {kVolumeIndex, kNetworkIndex, kMicIndex, kInputIndex,
                                  kBluetoothIndex, kBatteryIndex, kSettingsIndex};
 
+constexpr int kWithPicker[] = {kVolumeIndex, kNetworkIndex, kMicIndex, kInputIndex, kPickerIndex,
+                                kBluetoothIndex, kBatteryIndex, kSettingsIndex};
+
 int ItemAt(int position, int count) {
+    if (count >= 8) return kWithPicker[position];
     if (count >= 7) return kWithKeyboard[position];
     return count >= 6 ? kWithBattery[position] : position;
 }
@@ -86,7 +91,8 @@ constexpr SlotIcon kSlotIcons[] = {{Slot::Volume, kVolumeIndex},
                                    {Slot::Bluetooth, kBluetoothIndex},
                                    {Slot::Settings, kSettingsIndex},
                                    {Slot::Battery, kBatteryIndex},
-                                   {Slot::Input, kInputIndex}};
+                                   {Slot::Input, kInputIndex},
+                                   {Slot::Picker, kPickerIndex}};
 constexpr float kHitSize = 26.0f;
 constexpr float kHoverRadius = 8.0f;
 // Room between the idle island's edge and its text.

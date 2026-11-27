@@ -40,6 +40,13 @@ it off the disk. Settings in `settings.ini`:
     snip.save=0        clipboard only
     snip.thumbnail=0   no corner thumbnail
 
+## Colour picker
+
+The eyedropper icon in the bar (after the keyboard, from 1072 DIP wide) freezes the screen and
+shows a magnifier of the pixels around the pointer with the colour under it. Click copies it as
+HEX; Shift+click copies `rgb()`, Ctrl+click `hsl()`. Arrow keys move the pointer one pixel; Esc
+or right click cancels.
+
 ## Docs
 
 - `docs/adr/` architecture decision records

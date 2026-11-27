@@ -44,7 +44,7 @@ void CheckInvariants(float width, const LeftSpec& spec) {
     CHECK(layout.clock.left >= cursor);
     CHECK(layout.clock.right <= layout.systemPill.left);
     CHECK(layout.systemIcons.count >= 2);
-    CHECK(layout.systemIcons.count <= 7);
+    CHECK(layout.systemIcons.count <= 8);
 
     for (int i = 0; i < layout.systemIcons.count; ++i) {
         const D2D1_RECT_F icon = layout.systemIcons.At(i);
@@ -167,7 +167,7 @@ void Breakpoints() {
     CHECK(wide.media);
     CHECK(wide.workspaceDots);
     CHECK(wide.clockDate);
-    CHECK(wide.systemIcons == 7);
+    CHECK(wide.systemIcons == 8);
 
     // 1366x768 at 150% is 911 DIP: media survives, the date does not (the battery's
     // percentage took the room).
@@ -199,6 +199,8 @@ void Breakpoints() {
     // The keyboard joins the row once the bar has room for it.
     CHECK(ContentForWidth(1023.0f).systemIcons == 6);
     CHECK(ContentForWidth(1024.0f).systemIcons == 7);
+    CHECK(ContentForWidth(1071.0f).systemIcons == 7);
+    CHECK(ContentForWidth(1072.0f).systemIcons == 8);
     CHECK(ContentForWidth(561.0f).systemIcons == 5);
     CHECK(ContentForWidth(502.0f).systemIcons == 5);
     CHECK(ContentForWidth(501.0f).systemIcons == 4);
@@ -292,10 +294,10 @@ void TrayWithoutIconsChangesNothing() {
     CHECK(moreAndSix.trayShown == 6 && moreAndSix.trayOverflow && moreAndSix.trayIcons.count == 7);
 }
 
-// With the keyboard (seven icons) it sits right after the microphone and the battery moves to
-// the sixth slot, still followed only by settings.
+// With the keyboard (seven icons, from 1024 DIP) it sits right after the microphone and the
+// battery moves to the sixth slot, still followed only by settings.
 void KeyboardJoinsTheRowAfterTheMicrophone() {
-    const BarLayout layout = ComputeBarLayout(1920.0f, kWindowHeight);
+    const BarLayout layout = ComputeBarLayout(1050.0f, kWindowHeight);
     const auto& row = layout.systemIcons;
     CHECK(row.count == 7 && row.wideIndex == 5);
     CHECK_NEAR(row.At(5).right - row.At(5).left, row.size + bruma::ui::kBatteryExtraDip, 0.001);
@@ -324,11 +326,22 @@ void BatterySlotIsWideAndSettingsFollowsIt() {
     CHECK(ComputeBarLayout(520.0f, kWindowHeight).systemIcons.wideIndex == -1);
 }
 
+// The eyedropper (eight icons, from 1072 DIP) follows the keyboard; the battery is the seventh.
+void PickerJoinsTheRowAfterTheKeyboard() {
+    const BarLayout layout = ComputeBarLayout(1920.0f, kWindowHeight);
+    const auto& row = layout.systemIcons;
+    CHECK(row.count == 8 && row.wideIndex == 6);
+    CHECK_NEAR(row.At(6).right - row.At(6).left, row.size + bruma::ui::kBatteryExtraDip, 0.001);
+    CHECK(row.At(7).right <= layout.systemPill.right);
+    CHECK(layout.power.left >= layout.systemPill.right);
+}
+
 } // namespace
 
 void RunLayoutTests() {
     BatterySlotIsWideAndSettingsFollowsIt();
     KeyboardJoinsTheRowAfterTheMicrophone();
+    PickerJoinsTheRowAfterTheKeyboard();
     PropertyAcrossAllWidths();
     Breakpoints();
     MicDotKeepsItsRoom();

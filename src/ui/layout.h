@@ -12,6 +12,7 @@ namespace bruma::ui {
 // keyboard, the seventh, sits after the microphone when the bar is wide enough).
 inline constexpr int kBatterySlotIndex = 4;
 inline constexpr int kBatterySlotIndexWithKeyboard = 5;
+inline constexpr int kBatterySlotIndexWithPicker = 6;
 inline constexpr float kBatteryExtraDip = 38.0f;
 
 struct IconRow {
@@ -62,7 +63,7 @@ struct BarContent {
     bool media = true;
     bool workspaceDots = true;
     bool clockDate = true;
-    int systemIcons = 7;
+    int systemIcons = 8;
 };
 
 // How many virtual-desktop dots the left pill can show; more desktops than this are
