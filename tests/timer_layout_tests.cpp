@@ -55,6 +55,10 @@ void RunTimerLayoutTests() {
             if (composer) {
                 const auto& c = l.composer;
                 CHECK(Inside(c.display, Page(l)));
+                for (int i = 0; i < 3; ++i) {
+                    CHECK(Inside(c.segment[i], c.display));
+                    if (i > 0) CHECK(c.segment[i - 1].right < c.segment[i].left);
+                }
                 CHECK(Inside(c.labelField, Page(l)));
                 CHECK(Inside(c.start, Page(l)));
                 CHECK(Apart(c.display, c.labelField) && Apart(c.labelField, c.start));

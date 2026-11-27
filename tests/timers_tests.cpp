@@ -4,7 +4,7 @@
 
 #include "core/timers.h"
 
-using bruma::core::DurationFromDigits;
+using bruma::core::TimeEntry;
 using bruma::core::FormatRemaining;
 using bruma::core::Timer;
 using bruma::core::TimerSet;
@@ -237,16 +237,64 @@ void RunTimersTests() {
     CHECK(FormatRemaining(3600 * kSecond) == L"1:00:00");
     CHECK(FormatRemaining(3600 * kSecond + 1) == L"1:00:01");
 
-    // Digit entry, microwave style.
-    CHECK(DurationFromDigits(L"") == 0);
-    CHECK(DurationFromDigits(L"5") == 5 * kSecond);
-    CHECK(DurationFromDigits(L"30") == 30 * kSecond);
-    CHECK(DurationFromDigits(L"90") == 90 * kSecond);
-    CHECK(DurationFromDigits(L"500") == 5 * kMinute);
-    CHECK(DurationFromDigits(L"1000") == 10 * kMinute);
-    CHECK(DurationFromDigits(L"10000") == 60 * kMinute);
-    CHECK(DurationFromDigits(L"123456") == (12 * 3600 + 34 * 60 + 56) * kSecond);
-    CHECK(DurationFromDigits(L"9a9") == 99 * kSecond); // letters are ignored
-    CHECK(DurationFromDigits(L"9999999") == DurationFromDigits(L"999999"));
-    CHECK(DurationFromDigits(L"999999") == TimerSet::kMaxMs); // clamped
+    // Entry in three parts.
+    const auto typed = [](const wchar_t* keys) {
+        TimeEntry entry;
+        for (const wchar_t* p = keys; *p; ++p) entry.Type(*p);
+        return entry;
+    };
+    CHECK(typed(L"").Empty() && typed(L"").DurationMs() == 0);
+    CHECK(typed(L"1").Active() == 0 && typed(L"1").Value(0) == 1);
+    // Two digits fill a part and move on; the second part then takes the next ones.
+    CHECK(typed(L"12").Active() == 1 && typed(L"12").Value(0) == 12);
+    CHECK(typed(L"1 12 43").DurationMs() == (3600 + 12 * 60 + 43) * kSecond);
+    CHECK(typed(L"11243").DurationMs() == (11 * 3600 + 24 * 60 + 3) * kSecond);
+    CHECK(typed(L" 5").DurationMs() == 5 * kMinute);          // skip the hours
+    CHECK(typed(L"  30").DurationMs() == 30 * kSecond);       // skip hours and minutes
+    CHECK(typed(L"1:30:00").DurationMs() == 90 * kMinute);
+    CHECK(typed(L"1.5").DurationMs() == 3600 * kSecond + 5 * kMinute);
+    // Parts are plain numbers.
+    CHECK(typed(L" 90").DurationMs() == 90 * kMinute);
+    CHECK(typed(L"0 0 90").DurationMs() == 90 * kSecond);
+    // Clamped, and nothing to type past the seconds.
+    CHECK(typed(L"999999").DurationMs() == TimerSet::kMaxMs);
+    {
+        TimeEntry entry = typed(L"  12");
+        CHECK(!entry.Type(L'5') && !entry.Type(L' ') && !entry.Type(L'x'));
+        CHECK(entry.Value(2) == 12);
+    }
+    // A full part moves a digit on to the next one.
+    {
+        TimeEntry entry;
+        entry.Type(L'1'); entry.Type(L'2');
+        entry.Select(0);
+        entry.Type(L'3');
+        CHECK(entry.Active() == 1 && entry.Value(0) == 12 && entry.Value(1) == 3);
+    }
+    // Backspace deletes, then steps back to the part before.
+    {
+        TimeEntry entry = typed(L"1 4");
+        entry.Backspace();
+        CHECK(entry.Active() == 1 && entry.Digits(1).empty());
+        entry.Backspace();
+        CHECK(entry.Active() == 0 && entry.Digits(0).empty());
+        entry.Backspace();
+        CHECK(entry.Active() == 0 && entry.Empty());
+        TimeEntry full = typed(L"12");
+        full.Select(0);
+        full.Backspace();
+        CHECK(full.Value(0) == 1);
+    }
+    // Select and Clear.
+    {
+        TimeEntry entry = typed(L"1 2");
+        entry.Select(2);
+        CHECK(entry.Active() == 2);
+        entry.Select(7);
+        CHECK(entry.Active() == 2);
+        entry.Select(-1);
+        CHECK(entry.Active() == 0);
+        entry.Clear();
+        CHECK(entry.Empty() && entry.Active() == 0);
+    }
 }

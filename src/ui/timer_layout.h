@@ -26,6 +26,7 @@ struct TimerRowRects {
 // the Start button.
 struct TimerComposerRects {
     D2D1_RECT_F display{};
+    D2D1_RECT_F segment[3]{}; // hours, minutes and seconds inside the display
     D2D1_RECT_F hint{}; // one line under the display that says how to type a time
     D2D1_RECT_F preset[kTimerPresets]{};
     D2D1_RECT_F labelField{};

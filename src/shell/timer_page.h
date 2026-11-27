@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 
+#include "core/timers.h"
 #include "platform/timers.h"
 #include "shell/island_page.h"
 
@@ -50,7 +51,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
     Microsoft::WRL::ComPtr<ID2D1StrokeStyle> round_;
 
-    std::wstring digits_; // the time being typed, at most six digits
+    core::TimeEntry entry_; // the time being typed, in hours, minutes and seconds
     std::wstring label_;  // the label being typed
     Field focus_ = Field::Time;
 

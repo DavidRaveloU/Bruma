@@ -72,6 +72,13 @@ TimerLayout ComputeTimerLayout(int timers, bool composer) {
 
         c.display = D2D1::RectF(left, y, right, y + kDisplayHeight);
         c.hint = D2D1::RectF(left, c.display.bottom + 2.0f, right, c.display.bottom + 2.0f + kHintHeight);
+        const float third = (c.display.right - c.display.left) / 3.0f;
+        for (int i = 0; i < 3; ++i) {
+            c.segment[i] = D2D1::RectF(c.display.left + third * static_cast<float>(i) + 4.0f,
+                                       c.display.top + 5.0f,
+                                       c.display.left + third * static_cast<float>(i + 1) - 4.0f,
+                                       c.display.bottom - 5.0f);
+        }
         y = c.hint.bottom + kBlockGap;
 
         const float chip = (right - left - kPresetGap * (kTimerPresets - 1)) / kTimerPresets;

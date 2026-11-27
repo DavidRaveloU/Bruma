@@ -79,9 +79,35 @@ private:
 // until the very moment it fires. "m:ss", or "h:mm:ss" from an hour.
 std::wstring FormatRemaining(long long remainingMs);
 
-// Entry like a microwave: digits typed from the right fill seconds, then minutes, then
-// hours ("90" is 1:30, "10000" is 1:00:00). At most six digits count. Non-digits are
-// ignored. Returns milliseconds, clamped to TimerSet::kMaxMs.
-long long DurationFromDigits(const std::wstring& digits);
+// A length of time typed in three parts, hours, minutes and seconds, one of them active
+// (the one that takes the digits). Each part holds two digits; the second one moves on
+// to the next part, and so do Space, ':', '.' and ','. Backspace deletes from the active
+// part and, once it is empty, steps back to the one before. The parts are plain numbers
+// ("90" minutes is fine), so the total is whatever they add up to.
+class TimeEntry {
+public:
+    static constexpr int kParts = 3; // hours, minutes, seconds
+
+    // Takes one typed character. False when it does nothing: a letter, or a digit with
+    // nowhere to go.
+    bool Type(wchar_t ch);
+    void Backspace();
+    // Makes part `index` (0 to 2) the one that takes the digits.
+    void Select(int index);
+    void Clear();
+
+    int Active() const { return active_; }
+    // What the part holds, 0 to 99; 0 when empty.
+    int Value(int index) const;
+    // Digits typed into the part, "" to "99": what to show as typed.
+    const std::wstring& Digits(int index) const { return part_[index]; }
+    bool Empty() const;
+    // The total in milliseconds, clamped to TimerSet::kMaxMs.
+    long long DurationMs() const;
+
+private:
+    std::wstring part_[kParts];
+    int active_ = 0;
+};
 
 } // namespace bruma::core

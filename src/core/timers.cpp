@@ -254,15 +254,55 @@ std::wstring FormatRemaining(long long remainingMs) {
     return text;
 }
 
-long long DurationFromDigits(const std::wstring& digits) {
-    std::wstring only;
-    for (wchar_t c : digits) {
-        if (c >= L'0' && c <= L'9') only += c;
+bool TimeEntry::Type(wchar_t ch) {
+    if (ch == L' ' || ch == L':' || ch == L'.' || ch == L',') {
+        if (active_ + 1 >= kParts) return false;
+        ++active_;
+        return true;
     }
-    if (only.size() > 6) only = only.substr(only.size() - 6);
-    long long value = 0;
-    for (wchar_t c : only) value = value * 10 + (c - L'0');
-    const long long seconds = (value / 10000) * 3600 + ((value / 100) % 100) * 60 + value % 100;
+    if (ch < L'0' || ch > L'9') return false;
+    std::wstring& part = part_[active_];
+    if (part.size() >= 2) {
+        // The last part is full: nowhere else to put it.
+        if (active_ + 1 >= kParts) return false;
+        ++active_;
+        part_[active_] += ch;
+        return true;
+    }
+    part += ch;
+    if (part.size() == 2 && active_ + 1 < kParts) ++active_;
+    return true;
+}
+
+void TimeEntry::Backspace() {
+    if (part_[active_].empty() && active_ > 0) --active_;
+    if (!part_[active_].empty()) part_[active_].pop_back();
+}
+
+void TimeEntry::Select(int index) {
+    active_ = std::clamp(index, 0, kParts - 1);
+}
+
+void TimeEntry::Clear() {
+    for (std::wstring& part : part_) part.clear();
+    active_ = 0;
+}
+
+int TimeEntry::Value(int index) const {
+    int value = 0;
+    for (wchar_t c : part_[index]) value = value * 10 + (c - L'0');
+    return value;
+}
+
+bool TimeEntry::Empty() const {
+    for (const std::wstring& part : part_) {
+        if (!part.empty()) return false;
+    }
+    return true;
+}
+
+long long TimeEntry::DurationMs() const {
+    const long long seconds = Value(0) * 3600LL + Value(1) * 60LL + Value(2);
     return std::min(seconds * 1000, TimerSet::kMaxMs);
 }
 

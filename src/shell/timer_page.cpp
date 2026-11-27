@@ -23,6 +23,7 @@ constexpr int kPlus = 48;   // + row
 constexpr int kSnooze = 64; // + row
 constexpr int kRemove = 80; // + row
 constexpr int kDisplay = 320;
+constexpr int kSegment = 330; // + hours, minutes, seconds
 constexpr int kLabel = 321;
 constexpr int kStart = 322;
 constexpr int kPreset = 400; // + chip
@@ -138,6 +139,9 @@ int TimerPage::HitAt(float x, float y) const {
     }
     if (layout.hasComposer) {
         const ui::TimerComposerRects& c = layout.composer;
+        for (int i = 0; i < 3; ++i) {
+            if (Inside(c.segment[i], x, y)) return kSegment + i;
+        }
         if (Inside(c.display, x, y)) return kDisplay;
         for (int i = 0; i < ui::kTimerPresets; ++i) {
             if (Inside(c.preset[i], x, y)) return kPreset + i;
@@ -149,12 +153,12 @@ int TimerPage::HitAt(float x, float y) const {
 }
 
 PageReaction TimerPage::StartFromComposer() {
-    const long long ms = core::DurationFromDigits(digits_);
+    const long long ms = entry_.DurationMs();
     if (ms <= 0) return PageReaction::None;
     if (service_->Set().Add(label_, ms, platform::TimerService::NowMs()) == 0) {
         return PageReaction::None;
     }
-    digits_.clear();
+    entry_.Clear();
     label_.clear();
     focus_ = Field::Time;
     return PageReaction::Repaint;
@@ -173,6 +177,11 @@ PageReaction TimerPage::Click(int control) {
     const long long now = platform::TimerService::NowMs();
 
     if (control == kDisplay) {
+        focus_ = Field::Time;
+        return PageReaction::Repaint;
+    }
+    if (control >= kSegment && control < kSegment + 3) {
+        entry_.Select(control - kSegment);
         focus_ = Field::Time;
         return PageReaction::Repaint;
     }
@@ -214,21 +223,23 @@ PageReaction TimerPage::Typed(wchar_t ch) {
     if (!ComposerShown()) return PageReaction::None;
     if (ch == 13) return StartFromComposer();
     if (ch == 8) {
-        std::wstring& text = focus_ == Field::Time ? digits_ : label_;
-        if (text.empty()) return PageReaction::None;
-        text.pop_back();
+        if (focus_ == Field::Time) {
+            if (entry_.Empty()) return PageReaction::None;
+            entry_.Backspace();
+            return PageReaction::Repaint;
+        }
+        if (label_.empty()) return PageReaction::None;
+        label_.pop_back();
         return PageReaction::Repaint;
     }
-    if (ch < 32) return PageReaction::None;
+    if (ch < 32 && ch != 0) return PageReaction::None;
 
     const bool digit = ch >= L'0' && ch <= L'9';
+    const bool separator = ch == L' ' || ch == L':' || ch == L'.' || ch == L',';
     // Typing a letter while the time is focused means the user wants the label.
-    if (focus_ == Field::Time && !digit) focus_ = Field::Label;
+    if (focus_ == Field::Time && !digit && !separator) focus_ = Field::Label;
     if (focus_ == Field::Time) {
-        // Leading zeros change nothing on a keypad.
-        if (digits_.size() >= 6 || (digits_.empty() && ch == L'0')) return PageReaction::None;
-        digits_ += ch;
-        return PageReaction::Repaint;
+        return entry_.Type(ch) ? PageReaction::Repaint : PageReaction::None;
     }
     if (label_.size() >= core::TimerSet::kMaxLabel) return PageReaction::None;
     label_ += ch;
@@ -324,22 +335,33 @@ void TimerPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     if (layout.hasComposer) {
         const ui::TimerComposerRects& c = layout.composer;
 
-        // The time typed so far, as hours, minutes and seconds.
-        const long long typed = core::DurationFromDigits(digits_) / 1000;
-        wchar_t shown[32];
-        swprintf_s(shown, L"%02lldh %02lldm %02llds", typed / 3600, (typed / 60) % 60, typed % 60);
+        // The time typed so far in three parts, the one taking the digits selected like
+        // highlighted text.
         ui::FillPill(context, hover == kDisplay ? palette.hoverBg.Get() : palette.track.Get(),
                      ui::RoundedRect(c.display, kRowRadius));
         if (focus_ == Field::Time) {
             ui::StrokePill(context, palette.accent.Get(), ui::RoundedRect(c.display, kRowRadius),
                            1.5f);
         }
-        drawText(shown, big_.Get(), c.display,
-                 digits_.empty() ? palette.dim.Get() : palette.text.Get());
+        const wchar_t units[3] = {L'h', L'm', L's'};
+        for (int i = 0; i < 3; ++i) {
+            const bool selected = focus_ == Field::Time && entry_.Active() == i;
+            if (selected) {
+                ui::FillPill(context, palette.accentSoft.Get(),
+                             ui::RoundedRect(c.segment[i], kRowRadius * 0.6f));
+            } else if (hover == kSegment + i) {
+                ui::FillPill(context, palette.hoverBg.Get(),
+                             ui::RoundedRect(c.segment[i], kRowRadius * 0.6f));
+            }
+            wchar_t shown[8];
+            swprintf_s(shown, L"%02d%c", entry_.Value(i), units[i]);
+            drawText(shown, big_.Get(), c.segment[i],
+                     entry_.Digits(i).empty() && !selected ? palette.dim.Get() : palette.text.Get());
+        }
 
         // How to type a time, then what the keys do once there is one.
-        drawText(digits_.empty() && focus_ == Field::Time
-                     ? L"Type digits: 11243 makes 1h 12m 43s"
+        drawText(entry_.Empty() && focus_ == Field::Time
+                     ? L"Type each part, Space for the next  ·  1 12 43 makes 1h 12m 43s"
                      : L"Enter starts it  ·  Backspace deletes  ·  Tab for the label",
                  hint_.Get(), c.hint, palette.dim.Get());
 
@@ -378,7 +400,7 @@ void TimerPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
                               palette.accent.Get(), 1.0f);
         }
 
-        const bool canStart = typed > 0;
+        const bool canStart = entry_.DurationMs() > 0;
         ui::FillPill(context, canStart ? palette.accent.Get() : palette.accentSoft.Get(),
                      ui::RoundedRect(c.start, kRowRadius));
         if (canStart && hover == kStart) {

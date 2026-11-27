@@ -66,7 +66,7 @@ the left pill by ADR 0014, will live inside the expanded island later.
   closed comes back ringing. A ringing timer beeps every two seconds (`MessageBeep`,
   the user's own Exclamation sound) until dismissed or snoozed, and the island opens by
   itself on the timer page, which no other notice replaces. New timers are made on the
-  page: time typed like a keypad (`core::DurationFromDigits`), chips for 1/3/5/10/15/30
+  page: time typed in three parts, hours, minutes, seconds, the one being edited highlighted (`core::TimeEntry`), chips for 1/3/5/10/15/30
   minutes, an optional label (Tab switches field, Enter starts). A clock change while a
   timer runs moves its end with it: wall-clock time is the shortcut to survive
   restarts; a monotonic base would be needed to resist manual clock changes.
