@@ -8,7 +8,7 @@ S2. Decision (user, option A): hide the Windows taskbar windows (`Shell_TrayWnd`
 S3. While Bruma runs the taskbar leaves no visible trace and reserves no screen space: no hover reveal, no autohide strip, none on secondary monitors.
 S4. Everything changed is put back when Bruma ends: clean exit, session end, crash or kill (BrumaGuard, `--repair-banners`, RunOnce), like the notification banners (ADR 0013).
 S5. The dock is part of `Bruma.exe` (ADR 0017). If any feature adds a separate exe, update kPayload, tools/package.ps1 and CloseBruma (memory: bruma-installer-payload).
-S6. The dock itself (contents, behaviour, look): open, waiting for the user's decision after T1.
+S6. Dock v1 (user, option A): pinned apps plus the apps that are open, each with a running indicator. Not in v1: folders, trash, recent apps (option B). The dock reserves its bottom edge with SPI_SETWORKAREA, never as an appbar (ADR 0019).
 
 ## Tasks
 | ID | Spec | Route | Status | Evidence |
@@ -19,3 +19,4 @@ S6. The dock itself (contents, behaviour, look): open, waiting for the user's de
 ## Log
 L1 (2026-11-27): "Vamos con el Dock. La idea es que la taskbar de windows desaparezca por completo. No es que simplemente siga viviendo y que se baje su opacidad o cosas así, sino que de verdad no haya nada"
 L2 (2026-11-27): "La A" (hide and keep hidden; Bruma stays a shell on top of Explorer)
+L3 (2026-11-27): "A" (dock v1 = pinned apps + open apps with running indicator)

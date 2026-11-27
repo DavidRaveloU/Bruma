@@ -32,6 +32,7 @@ add_library(bruma_core STATIC
     src/core/color_pick.cpp
     src/core/guard_policy.cpp
     src/core/taskbar_state.cpp
+    src/core/dock_model.cpp
     src/core/calc.cpp
     src/core/snip_geometry.cpp
     src/core/snip_naming.cpp
@@ -122,6 +123,7 @@ add_library(bruma_ui STATIC
     src/ui/media_panel_layout.cpp
     src/ui/transport_icons.cpp
     src/ui/island_layout.cpp
+    src/ui/dock_layout.cpp
     src/ui/clipboard_layout.cpp
     src/ui/wallpaper_layout.cpp
     src/ui/timer_layout.cpp
@@ -231,6 +233,8 @@ add_executable(bruma_tests
     tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
     tests/taskbar_state_tests.cpp
+    tests/dock_model_tests.cpp
+    tests/dock_layout_tests.cpp
     tests/snip_tests.cpp
     tests/spotlight_tests.cpp
     tests/update_tests.cpp
