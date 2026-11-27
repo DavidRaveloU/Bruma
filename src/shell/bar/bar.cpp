@@ -22,6 +22,8 @@ namespace {
 // the width under which, with no line, it is taken as back to the title.
 constexpr float kLyricGrowPerMs = 1.8f;
 constexpr float kLyricMinGrow = 2.0f;
+// What the time left takes, with its gap, when the karaoke sits beside it on a timer.
+constexpr float kTimerChipDip = 56.0f;
 
 
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
@@ -153,7 +155,10 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
 ui::BarLayout Bar::Layout() const {
     return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
                                 trayMore_, ui::LeftSpec{appNameWidth_, desktops_},
-                                idleWidth_, lyricWidth_);
+                                idleWidth_,
+                                lyricWidth_ > 0.0f && ShowsTimer() && !timer_.ringing
+                                    ? lyricWidth_ + kTimerChipDip
+                                    : lyricWidth_);
 }
 
 bool Bar::SetAppName(const std::wstring& name) {
@@ -676,6 +681,31 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                               hoverIdle_ ? text.Get() : dim.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
 
+        // Karaoke: the line dim, then again in the accent up to what has been sung, shrunk a
+        // little if the room cannot hold it yet.
+        const auto drawLyric = [&](const D2D1_RECT_F& box) {
+            const float room = box.right - box.left;
+            const float full = (std::max)(lyricTarget_ - 4.0f, 1.0f);
+            const float scale = full > room ? (std::max)(0.7f, room / full) : 1.0f;
+            const float lineW = (std::min)(full, room / scale);
+            const float left = box.left + (room - lineW * scale) * 0.5f;
+            D2D1_MATRIX_3X2_F base;
+            context->GetTransform(&base);
+            context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(left, layout.midY)) * base);
+            const D2D1_RECT_F line = D2D1::RectF(left, box.top, left + lineW + 4.0f, box.bottom);
+            text->SetOpacity(0.5f);
+            context->DrawText(lyric_.c_str(), static_cast<UINT32>(lyric_.size()), mediaText_.Get(),
+                              line, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            text->SetOpacity(1.0f);
+            context->PushAxisAlignedClip(
+                D2D1::RectF(left - 1.0f, box.top, left + lineW * lyricProgress_, box.bottom),
+                D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            context->DrawText(lyric_.c_str(), static_cast<UINT32>(lyric_.size()), mediaText_.Get(),
+                              line, accent.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            context->PopAxisAlignedClip();
+            context->SetTransform(base);
+        };
+
         // Center: the foremost timer, when it has the island.
         if (layout.content.media && ShowsTimer()) {
             const D2D1_RECT_F ringBox = layout.albumArt;
@@ -686,12 +716,24 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
             ui::DrawRing(context, nullptr, centre, radius, timer_.ringing ? 1.0f : timer_.fraction,
                          tone, 2.0f);
 
-            const std::wstring caption =
-                timer_.label.empty() ? timer_.time : timer_.time + L"  " + timer_.label;
-            const bool lit = timer_.ringing && timer_.flash;
-            context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
-                              layout.mediaText, timer_.ringing ? (lit ? text.Get() : danger.Get()) : text.Get(),
-                              D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (!timer_.ringing && !lyric_.empty()) {
+                // The time left, small, and the karaoke beside it. A ringing timer keeps the
+                // whole island: it is the one thing that must not be missed.
+                D2D1_RECT_F timeBox = layout.mediaText;
+                timeBox.right = timeBox.left + kTimerChipDip - 8.0f;
+                context->DrawText(timer_.time.c_str(), static_cast<UINT32>(timer_.time.size()),
+                                  mediaText_.Get(), timeBox, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                D2D1_RECT_F lyricBox = layout.mediaText;
+                lyricBox.left += kTimerChipDip;
+                drawLyric(lyricBox);
+            } else {
+                const std::wstring caption =
+                    timer_.label.empty() ? timer_.time : timer_.time + L"  " + timer_.label;
+                const bool lit = timer_.ringing && timer_.flash;
+                context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
+                                  layout.mediaText, timer_.ringing ? (lit ? text.Get() : danger.Get()) : text.Get(),
+                                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
 
             // A dot says the music is playing behind it.
             if (media_.active && media_.playing) {
@@ -728,29 +770,7 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
             }
 
             if (!lyric_.empty()) {
-                // Karaoke: the line dim, then again in the accent up to what has been sung,
-                // shrunk a little if the room cannot hold it yet.
-                const D2D1_RECT_F box = layout.mediaText;
-                const float room = box.right - box.left;
-                const float full = (std::max)(lyricTarget_ - 4.0f, 1.0f);
-                const float scale = full > room ? (std::max)(0.7f, room / full) : 1.0f;
-                const float lineW = (std::min)(full, room / scale);
-                const float left = box.left + (room - lineW * scale) * 0.5f;
-                D2D1_MATRIX_3X2_F base;
-                context->GetTransform(&base);
-                context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(left, layout.midY)) * base);
-                const D2D1_RECT_F line = D2D1::RectF(left, box.top, left + lineW + 4.0f, box.bottom);
-                text->SetOpacity(0.5f);
-                context->DrawText(lyric_.c_str(), static_cast<UINT32>(lyric_.size()), mediaText_.Get(),
-                                  line, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                text->SetOpacity(1.0f);
-                context->PushAxisAlignedClip(
-                    D2D1::RectF(left - 1.0f, box.top, left + lineW * lyricProgress_, box.bottom),
-                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                context->DrawText(lyric_.c_str(), static_cast<UINT32>(lyric_.size()), mediaText_.Get(),
-                                  line, accent.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                context->PopAxisAlignedClip();
-                context->SetTransform(base);
+                drawLyric(layout.mediaText);
             } else {
                 const std::wstring caption = core::MediaCaption(media_);
                 context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
