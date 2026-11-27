@@ -7,8 +7,10 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 #include <map>
+#include <vector>
 
 namespace bruma::platform {
 
@@ -17,6 +19,33 @@ namespace {
 using Microsoft::WRL::ComPtr;
 
 constexpr int kIconPx = 48;
+
+// What the shell hands back is not always premultiplied: old .exe icons arrive with straight alpha
+// and a faint plate behind them (alpha under 12 %, e.g. 0x07FFFFFF), which read as premultiplied
+// glows into a light square, and some carry a one-pixel frame at the bitmap edge (alpha 0x33).
+// A channel above its own alpha can only be straight data, so premultiply those, and drop the
+// plate and the frame either way.
+void NormaliseAlpha(std::vector<uint8_t>& bgra, int size) {
+    constexpr uint8_t kPlateAlpha = 0x20;
+    constexpr uint8_t kFrameAlpha = 0x80;
+    bool straight = false;
+    for (size_t i = 0; i + 3 < bgra.size() && !straight; i += 4) {
+        const uint8_t a = bgra[i + 3];
+        straight = bgra[i] > a || bgra[i + 1] > a || bgra[i + 2] > a;
+    }
+    for (size_t i = 0; i + 3 < bgra.size(); i += 4) {
+        const uint8_t a = bgra[i + 3];
+        const int pixel = static_cast<int>(i / 4);
+        const int x = pixel % size;
+        const int y = pixel / size;
+        const bool ring = x == 0 || y == 0 || x == size - 1 || y == size - 1;
+        if (a <= (ring ? kFrameAlpha : kPlateAlpha)) {
+            bgra[i] = bgra[i + 1] = bgra[i + 2] = bgra[i + 3] = 0;
+        } else if (straight && a < 255) {
+            for (int c = 0; c < 3; ++c) bgra[i + c] = static_cast<uint8_t>((bgra[i + c] * a + 127) / 255);
+        }
+    }
+}
 
 std::shared_ptr<const AppIconPixels> FromItem(const std::wstring& parsingName, int px = kIconPx) {
     ComPtr<IShellItemImageFactory> factory;
@@ -43,6 +72,7 @@ std::shared_ptr<const AppIconPixels> FromItem(const std::wstring& parsingName, i
                                    DIB_RGB_COLORS);
         ReleaseDC(nullptr, dc);
         if (rows == 0) pixels.reset();
+        else NormaliseAlpha(pixels->bgra, info.bmWidth);
     } else {
         pixels.reset();
     }
