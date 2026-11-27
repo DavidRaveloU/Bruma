@@ -26,10 +26,10 @@ constexpr float kIdleHeightDip = 132.0f;
 // The widths of the strokes that round the transport icons, and how far a new title
 // travels while it slides in.
 constexpr float kIconStroke = 2.0f;
-constexpr float kPlayIconW = 16.0f;
-constexpr float kPlayIconH = 18.0f;
-constexpr float kSkipIconW = 17.0f;
-constexpr float kSkipIconH = 14.0f;
+constexpr float kPlayIconW = 22.0f;
+constexpr float kPlayIconH = 24.0f;
+constexpr float kSkipIconW = 22.0f;
+constexpr float kSkipIconH = 18.0f;
 constexpr float kTextTravel = 16.0f;
 constexpr float kCoverSettleScale = 0.9f;
 constexpr float kPressScale = 0.9f;
@@ -105,9 +105,9 @@ bool MediaPage::Create(IDWriteFactory* factory, platform::Media& media,
     lyrics_ = &lyrics;
     return lyricsView_.Create(factory) &&
            MakeIslandFormat(factory, th::UiFont, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                            DWRITE_TEXT_ALIGNMENT_CENTER, title_) &&
+                            DWRITE_TEXT_ALIGNMENT_LEADING, title_) &&
            MakeIslandFormat(factory, th::UiFont, th::TextSize, DWRITE_FONT_WEIGHT_NORMAL,
-                            DWRITE_TEXT_ALIGNMENT_CENTER, artist_) &&
+                            DWRITE_TEXT_ALIGNMENT_LEADING, artist_) &&
            MakeIslandFormat(factory, th::UiFont, 11.0f, DWRITE_FONT_WEIGHT_NORMAL,
                             DWRITE_TEXT_ALIGNMENT_LEADING, elapsed_) &&
            MakeIslandFormat(factory, th::UiFont, 11.0f, DWRITE_FONT_WEIGHT_NORMAL,
@@ -121,7 +121,7 @@ bool MediaPage::Create(IDWriteFactory* factory, platform::Media& media,
 float MediaPage::HeightDip() const {
     const core::MediaState state = media_->State();
     if (!state.active) return kIdleHeightDip;
-    return ui::ComputeMediaPanelLayout(state.sources).heightDip;
+    return ui::ComputeMediaPanelLayout(state.sources, lyricsOn_).heightDip;
 }
 
 bool MediaPage::Dirty() const {
@@ -169,7 +169,7 @@ ID2D1Bitmap* MediaPage::CoverBitmap(ID2D1DeviceContext* context) {
 int MediaPage::HitAt(float x, float y) const {
     const core::MediaState state = media_->State();
     if (!state.active) return -1;
-    const ui::MediaPanelLayout layout = ui::ComputeMediaPanelLayout(state.sources);
+    const ui::MediaPanelLayout layout = ui::ComputeMediaPanelLayout(state.sources, lyricsOn_);
     if (state.sources >= 0 && media_->Timeline().durationMs > 0 && Inside(layout.trackHit, x, y)) {
         return kSeekBar;
     }
@@ -235,7 +235,7 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     const core::MediaState state = media_->State();
     const core::MediaTimeline timeline = media_->Timeline();
     const std::vector<core::MediaSource> sources = media_->Sources();
-    const ui::MediaPanelLayout layout = ui::ComputeMediaPanelLayout(state.active ? state.sources : 0);
+    const ui::MediaPanelLayout layout = ui::ComputeMediaPanelLayout(state.active ? state.sources : 0, lyricsOn_);
 
     const long long now = NowMs();
     const long long elapsed = settled_ ? (std::min)(now - lastPaintMs_, 100LL) : 0;
@@ -387,8 +387,9 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
                          : timeline.positionMs;
             drawText(core::FormatClock(shown), elapsed_.Get(), layout.elapsed,
                      seeking_ ? palette.text.Get() : palette.dim.Get());
-            drawText(core::FormatClock(timeline.durationMs), total_.Get(), layout.total,
-                     palette.dim.Get());
+            // The time left, as a player shows it: what is not yet played, with a minus.
+            drawText(L"-" + core::FormatClock((std::max)(0LL, timeline.durationMs - shown)), total_.Get(),
+                     layout.total, palette.dim.Get());
         }
 
         // Transport. The side buttons are vector icons that brighten and show a soft
@@ -425,14 +426,14 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         const float mainRadius = (layout.playPause.right - layout.playPause.left) * 0.5f;
         const D2D1_POINT_2F mainCentre = Centre(layout.playPause);
         context->SetTransform(ScaleAbout(mainCentre, 1.0f - (1.0f - kPressScale) * press_[1]) * base);
-        ui::DrawDot(context, palette.accent.Get(), mainCentre, mainRadius);
-        palette.shine->SetOpacity(hover_[1]);
-        ui::DrawDot(context, palette.shine.Get(), mainCentre, mainRadius);
-        palette.shine->SetOpacity(1.0f);
+        // No disc: the icon alone, with a soft one fading in under the pointer.
+        palette.hoverBg->SetOpacity(hover_[1]);
+        ui::DrawDot(context, palette.hoverBg.Get(), mainCentre, mainRadius);
+        palette.hoverBg->SetOpacity(1.0f);
         ui::IconShape playPause[2];
         ui::PlayPauseShapes(core::EaseOutCubic(morph_), playPause);
         DrawIconShapes(context, playPause, CentredBox(layout.playPause, kPlayIconW, kPlayIconH),
-                       palette.background.Get());
+                       palette.text.Get());
         context->SetTransform(base);
 
         // The lyrics button, lit while they are on.

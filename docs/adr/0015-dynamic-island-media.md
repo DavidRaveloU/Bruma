@@ -197,3 +197,9 @@ positive for earlier) shifts the timing.
 
 Not done: a disk cache (the session cache is lost on restart), per-word timing (LRCLIB has
 none; the sweep is paced by the length of each line), and a choice of lyric sources beyond LRCLIB.
+
+## The expanded player, compact
+
+The music page is a header (a 76 DIP cover with the title and artist beside it), one progress line (time played, track, time left with a minus) and the transport, with the play/pause as a bare icon instead of an accent disc. With the lyrics on, the header grows to hold them (`ComputeMediaPanelLayout(sources, lyrics)`) and the panel resizes with it.
+
+The cover is read again for the first few seconds after a track change and replaced only when it differs: browsers often set the thumbnail after the title, so the first read could be the previous track's.

@@ -6,66 +6,72 @@ namespace bruma::ui {
 
 namespace {
 constexpr float kInset = 20.0f;
-constexpr float kCoverSize = 132.0f;
+constexpr float kCoverSize = 76.0f;
 constexpr float kCoverGap = 14.0f;
-constexpr float kTitleHeight = 26.0f;
+constexpr float kTitleHeight = 24.0f;
 constexpr float kArtistHeight = 20.0f;
-constexpr float kTrackGap = 16.0f;
+// With the lyrics on, the header grows to hold five lines.
+constexpr float kLyricsBlock = 164.0f;
+constexpr float kProgressGap = 18.0f;
+constexpr float kProgressRow = 16.0f;
 constexpr float kTrackHeight = 4.0f;
 constexpr float kTrackGrabY = 8.0f;
 constexpr float kTrackGrabX = 6.0f;
-constexpr float kTimeHeight = 16.0f;
-constexpr float kTimeWidth = 48.0f;
-constexpr float kControlsGap = 8.0f;
-constexpr float kSideButton = 36.0f;
+constexpr float kTimeWidth = 40.0f;
+constexpr float kTimeGap = 8.0f;
+constexpr float kControlsGap = 12.0f;
+constexpr float kSideButton = 40.0f;
 constexpr float kToggleButton = 32.0f;
-constexpr float kMainButton = 48.0f;
-constexpr float kButtonGap = 20.0f;
+constexpr float kMainButton = 52.0f;
+constexpr float kButtonGap = 24.0f;
 constexpr float kChipsGap = 14.0f;
 constexpr float kChipHeight = 28.0f;
 constexpr float kChipSpacing = 8.0f;
 constexpr float kBottomInset = 16.0f;
 } // namespace
 
-MediaPanelLayout ComputeMediaPanelLayout(int sources) {
+MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics) {
     MediaPanelLayout layout;
     layout.widthDip = kMediaPanelWidthDip;
 
-    // The cover is the face of the panel: large, centred, with the text under it.
-    const float coverLeft = (layout.widthDip - kCoverSize) * 0.5f;
-    layout.cover = D2D1::RectF(coverLeft, kInset, coverLeft + kCoverSize, kInset + kCoverSize);
-
-    layout.title = D2D1::RectF(kInset, layout.cover.bottom + kCoverGap, layout.widthDip - kInset,
-                               layout.cover.bottom + kCoverGap + kTitleHeight);
-    layout.artist = D2D1::RectF(kInset, layout.title.bottom, layout.widthDip - kInset,
+    // The header: a small cover with the title and artist beside it, centred on it.
+    layout.cover = D2D1::RectF(kInset, kInset, kInset + kCoverSize, kInset + kCoverSize);
+    const float textLeft = layout.cover.right + kCoverGap;
+    const float textTop = kInset + (kCoverSize - kTitleHeight - kArtistHeight) * 0.5f;
+    layout.title = D2D1::RectF(textLeft, textTop, layout.widthDip - kInset, textTop + kTitleHeight);
+    layout.artist = D2D1::RectF(textLeft, layout.title.bottom, layout.widthDip - kInset,
                                 layout.title.bottom + kArtistHeight);
+    float headerBottom = layout.cover.bottom;
+    if (lyrics) headerBottom = kInset + kLyricsBlock;
+    layout.lyricsArea = D2D1::RectF(kInset * 0.5f, kInset, layout.widthDip - kInset * 0.5f, headerBottom);
 
-    const float trackTop = layout.artist.bottom + kTrackGap;
-    layout.track = D2D1::RectF(kInset, trackTop, layout.widthDip - kInset, trackTop + kTrackHeight);
+    // One line for the progress: time played, the track, time left.
+    const float rowTop = headerBottom + kProgressGap;
+    const float rowMid = rowTop + kProgressRow * 0.5f;
+    layout.elapsed = D2D1::RectF(kInset, rowTop, kInset + kTimeWidth, rowTop + kProgressRow);
+    layout.total = D2D1::RectF(layout.widthDip - kInset - kTimeWidth, rowTop, layout.widthDip - kInset,
+                               rowTop + kProgressRow);
+    layout.track = D2D1::RectF(layout.elapsed.right + kTimeGap, rowMid - kTrackHeight * 0.5f,
+                               layout.total.left - kTimeGap, rowMid + kTrackHeight * 0.5f);
     layout.trackHit = D2D1::RectF(layout.track.left - kTrackGrabX, layout.track.top - kTrackGrabY,
                                   layout.track.right + kTrackGrabX, layout.track.bottom + kTrackGrabY);
-    const float timeTop = layout.track.bottom + 6.0f;
-    layout.elapsed = D2D1::RectF(kInset, timeTop, kInset + kTimeWidth, timeTop + kTimeHeight);
-    layout.total = D2D1::RectF(layout.widthDip - kInset - kTimeWidth, timeTop,
-                               layout.widthDip - kInset, timeTop + kTimeHeight);
 
     // Previous, play/pause and next, centred as a group and aligned on one line.
-    const float rowTop = layout.elapsed.bottom + kControlsGap;
-    const float rowMid = rowTop + kMainButton * 0.5f;
+    const float controlsTop = layout.elapsed.bottom + kControlsGap;
+    const float controlsMid = controlsTop + kMainButton * 0.5f;
     const float groupWidth = kSideButton * 2.0f + kMainButton + kButtonGap * 2.0f;
     float x = (layout.widthDip - groupWidth) * 0.5f;
-    layout.previous = D2D1::RectF(x, rowMid - kSideButton * 0.5f, x + kSideButton,
-                                  rowMid + kSideButton * 0.5f);
+    layout.previous = D2D1::RectF(x, controlsMid - kSideButton * 0.5f, x + kSideButton,
+                                  controlsMid + kSideButton * 0.5f);
     x += kSideButton + kButtonGap;
-    layout.playPause = D2D1::RectF(x, rowTop, x + kMainButton, rowTop + kMainButton);
+    layout.playPause = D2D1::RectF(x, controlsTop, x + kMainButton, controlsTop + kMainButton);
     x += kMainButton + kButtonGap;
-    layout.next = D2D1::RectF(x, rowMid - kSideButton * 0.5f, x + kSideButton,
-                              rowMid + kSideButton * 0.5f);
+    layout.next = D2D1::RectF(x, controlsMid - kSideButton * 0.5f, x + kSideButton,
+                              controlsMid + kSideButton * 0.5f);
 
-    layout.lyricsToggle = D2D1::RectF(layout.widthDip - kInset - kToggleButton, rowMid - kToggleButton * 0.5f,
-                                      layout.widthDip - kInset, rowMid + kToggleButton * 0.5f);
-    layout.lyricsArea = D2D1::RectF(kInset * 0.5f, kInset, layout.widthDip - kInset * 0.5f,
-                                    layout.artist.bottom);
+    layout.lyricsToggle = D2D1::RectF(layout.widthDip - kInset - kToggleButton,
+                                      controlsMid - kToggleButton * 0.5f, layout.widthDip - kInset,
+                                      controlsMid + kToggleButton * 0.5f);
 
     float bottom = layout.playPause.bottom;
     if (sources >= 2) {

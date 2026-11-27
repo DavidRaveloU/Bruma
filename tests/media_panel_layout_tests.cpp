@@ -27,22 +27,26 @@ void CheckOneSource() {
         CHECK(Inside(rect, l));
     }
 
-    // The cover is square and centred, and the text hangs under it, in order.
+    // The cover is square, at the left, with the title and artist beside it, in order.
     CHECK((l.cover.right - l.cover.left) == (l.cover.bottom - l.cover.top));
-    CHECK(((l.cover.left + l.cover.right) * 0.5f) == l.widthDip * 0.5f);
-    CHECK(l.title.top >= l.cover.bottom);
+    CHECK(l.title.left >= l.cover.right && l.artist.left >= l.cover.right);
     CHECK(l.artist.top >= l.title.bottom);
+    CHECK(l.title.top >= l.cover.top && l.artist.bottom <= l.cover.bottom);
 
-    // Rows stack top to bottom: text, progress, times, controls.
-    CHECK(l.track.top >= l.artist.bottom);
-    CHECK(l.elapsed.top >= l.track.bottom);
+    // Rows stack top to bottom: header, one line of progress, controls.
+    CHECK(l.elapsed.top >= l.cover.bottom);
+    CHECK(l.track.top >= l.cover.bottom);
     CHECK(l.previous.top >= l.elapsed.bottom);
     CHECK(l.playPause.top >= l.elapsed.bottom);
     CHECK(l.next.top >= l.elapsed.bottom);
 
-    // The two times do not collide, and the three buttons are separate, in order,
-    // with the main one the largest and the group centred.
+    // The progress line reads time played, track, time left, with no overlap.
+    CHECK(l.elapsed.right <= l.track.left && l.track.right <= l.total.left);
     CHECK(Disjoint(l.elapsed, l.total));
+    CHECK(Disjoint(l.elapsed, l.track) && Disjoint(l.track, l.total));
+
+    // The three buttons are separate, in order, with the main one the largest and the
+    // group centred.
     CHECK(Disjoint(l.previous, l.playPause));
     CHECK(Disjoint(l.playPause, l.next));
     CHECK(l.previous.right <= l.playPause.left && l.playPause.right <= l.next.left);
@@ -82,7 +86,7 @@ void CheckTrackGrab() {
     CHECK(l.trackHit.top < l.track.top && l.trackHit.bottom > l.track.bottom);
     CHECK(Inside(l.trackHit, l));
     CHECK(Disjoint(l.trackHit, l.playPause));
-    CHECK(Disjoint(l.trackHit, l.artist));
+    CHECK(Disjoint(l.trackHit, l.cover) && Disjoint(l.trackHit, l.artist));
 
     // The fraction follows the pointer along the track and stops at its ends.
     const float width = l.track.right - l.track.left;
@@ -99,6 +103,13 @@ void RunMediaPanelLayoutTests() {
     CheckOneSource();
     CheckSeveralSources();
     // Nonsense counts fall back to no footer.
+    // The lyrics take a taller header; everything below moves down with it.
+    const MediaPanelLayout plain = ComputeMediaPanelLayout(1);
+    const MediaPanelLayout karaoke = ComputeMediaPanelLayout(1, true);
+    CHECK(karaoke.heightDip > plain.heightDip);
+    CHECK(karaoke.lyricsArea.bottom > plain.cover.bottom);
+    CHECK(karaoke.track.top >= karaoke.lyricsArea.bottom);
+    CHECK(Inside(karaoke.lyricsToggle, karaoke) && Inside(karaoke.playPause, karaoke));
     CHECK(ComputeMediaPanelLayout(0).chipCount == 0);
     CHECK(ComputeMediaPanelLayout(-3).chipCount == 0);
 }

@@ -39,9 +39,10 @@ struct MediaPanelLayout {
     int chipCount = 0;
 };
 
-// Pure geometry, no GPU. `sources` is how many apps have a media session. Everything
+// Pure geometry, no GPU. `sources` is how many apps have a media session; `lyrics` makes
+// room for the karaoke where the header is. Everything
 // lies inside the panel and the rows stack downward without overlapping.
-MediaPanelLayout ComputeMediaPanelLayout(int sources);
+MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics = false);
 
 // How far along the track a pointer at `x` is, 0 to 1, clamped to the track's ends.
 float TrackFraction(const D2D1_RECT_F& track, float x);
