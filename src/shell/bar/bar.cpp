@@ -6,6 +6,7 @@
 #include <cwchar>
 
 #include "core/names.h"
+#include "core/privacy.h"
 
 #include "ui/battery_icon.h"
 #include "ui/media_panel_layout.h"
@@ -891,13 +892,14 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
             context->CreateSolidColorBrush(th::MicDot, amber.GetAddressOf());
             if (amber) ui::DrawDot(context, amber.Get(), dot, kMicDotRadius);
             // Hovering the dot names the app that has the microphone.
-            if (hoverMic_ && !micApp_.empty()) {
+            if (hoverMic_) {
+                const std::wstring sentence = core::MicUsageText(micApp_);
                 const float left = dot.x + kMicDotRadius + 6.0f;
-                const float right = (std::min)(left + 160.0f, layout.clock.left - 6.0f);
+                const float right = (std::min)(left + 300.0f, layout.clock.left - 6.0f);
                 if (right > left + 16.0f) {
                     const float top = layout.pillTop;
                     const float bottom = layout.midY + (layout.midY - layout.pillTop);
-                    context->DrawText(micApp_.c_str(), static_cast<UINT32>(micApp_.size()), ui_.Get(),
+                    context->DrawText(sentence.c_str(), static_cast<UINT32>(sentence.size()), ui_.Get(),
                                       D2D1::RectF(left, top, right, bottom), text.Get(),
                                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }

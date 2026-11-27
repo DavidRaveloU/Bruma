@@ -25,4 +25,12 @@ std::wstring ConsentKeyToPath(const std::wstring& key);
 // hash ("MSTeams_8wekyb3d8bbwe" is "MSTeams").
 std::wstring ConsentAppName(const std::wstring& key);
 
+// A packaged app's name made readable: "Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe" is
+// "Windows Sound Recorder". The publisher goes, and a capital after a lower-case letter
+// starts a new word; a run of capitals ("MSTeams") stays as it is.
+std::wstring ConsentPackageTitle(const std::wstring& key);
+
+// What the bar says about the app: "Helium is using the microphone".
+std::wstring MicUsageText(const std::wstring& app);
+
 } // namespace bruma::core

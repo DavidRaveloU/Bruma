@@ -32,4 +32,12 @@ void RunPrivacyTests() {
     CHECK(ConsentAppName(L"Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe") ==
           L"Microsoft.WindowsSoundRecorder");
     CHECK(ConsentAppName(L"plain") == L"plain");
+
+    CHECK(ConsentPackageTitle(L"Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe") == L"Windows Sound Recorder");
+    CHECK(ConsentPackageTitle(L"MSTeams_8wekyb3d8bbwe") == L"MSTeams");
+    CHECK(ConsentPackageTitle(L"Raycast.Raycast_qypenmj9wpt2a") == L"Raycast");
+    CHECK(ConsentPackageTitle(L"").empty());
+
+    CHECK(MicUsageText(L"Helium") == L"Helium is using the microphone");
+    CHECK(MicUsageText(L"") == L"Microphone in use");
 }

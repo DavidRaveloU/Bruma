@@ -31,4 +31,24 @@ std::wstring ConsentAppName(const std::wstring& key) {
     return name;
 }
 
+std::wstring ConsentPackageTitle(const std::wstring& key) {
+    std::wstring name = ConsentAppName(key);
+    const size_t dot = name.find_last_of(L'.');
+    if (dot != std::wstring::npos && dot + 1 < name.size()) name = name.substr(dot + 1);
+    std::wstring title;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const wchar_t c = name[i];
+        const bool upper = c >= L'A' && c <= L'Z';
+        const bool afterLower = i > 0 && name[i - 1] >= L'a' && name[i - 1] <= L'z';
+        if (upper && afterLower) title += L' ';
+        title += c;
+    }
+    return title;
+}
+
+std::wstring MicUsageText(const std::wstring& app) {
+    if (app.empty()) return L"Microphone in use";
+    return app + L" is using the microphone";
+}
+
 } // namespace bruma::core

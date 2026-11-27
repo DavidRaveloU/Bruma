@@ -5,6 +5,7 @@
 #include <wtsapi32.h>
 
 #include <algorithm>
+#include <vector>
 
 #include "core/privacy.h"
 
@@ -86,6 +87,37 @@ bool ProgramRunning(const std::wstring& path) {
     return found;
 }
 
+// The name the program gives itself ("Helium"), from its version resource, falling back to
+// the file name when it has none.
+std::wstring ProgramTitle(const std::wstring& path, const std::wstring& fallback) {
+    DWORD ignored = 0;
+    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &ignored);
+    if (size == 0) return fallback;
+    std::vector<unsigned char> data(size);
+    if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data())) return fallback;
+
+    struct Translation { WORD language, codePage; };
+    Translation* translation = nullptr;
+    UINT length = 0;
+    if (!VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation",
+                        reinterpret_cast<LPVOID*>(&translation), &length) ||
+        length < sizeof(Translation)) {
+        return fallback;
+    }
+    for (const wchar_t* field : {L"ProductName", L"FileDescription"}) {
+        wchar_t query[96];
+        swprintf_s(query, L"\\StringFileInfo\\%04x%04x\\%s", translation->language,
+                   translation->codePage, field);
+        wchar_t* value = nullptr;
+        UINT valueLength = 0;
+        if (VerQueryValueW(data.data(), query, reinterpret_cast<LPVOID*>(&value), &valueLength) &&
+            value && valueLength > 1 && value[0] != L'\0') {
+            return value;
+        }
+    }
+    return fallback;
+}
+
 // The first app under `root` (the store of one hive) that is really using the microphone.
 bool FindUser(HKEY root, unsigned long long since, std::wstring& app) {
     HKEY store = nullptr;
@@ -117,13 +149,13 @@ bool FindUser(HKEY root, unsigned long long since, std::wstring& app) {
                     continue;
                 }
                 if (EntryInUse(desktop, since) && ProgramRunning(core::ConsentKeyToPath(sub))) {
-                    app = core::ConsentAppName(sub);
+                    app = ProgramTitle(core::ConsentKeyToPath(sub), core::ConsentAppName(sub));
                     found = true;
                 }
                 RegCloseKey(desktop);
             }
         } else if (EntryInUse(app_key, since)) {
-            app = core::ConsentAppName(name);
+            app = core::ConsentPackageTitle(name);
             found = true;
         }
         RegCloseKey(app_key);
