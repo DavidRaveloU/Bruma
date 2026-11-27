@@ -48,6 +48,7 @@
 #include "platform/settings_store.h"
 #include "platform/toast_suppressor.h"
 #include "platform/tray.h"
+#include "platform/update_check.h"
 #include "shell/control_center.h"
 #include "shell/toast_banner.h"
 #include "shell/network_panel.h"
@@ -92,6 +93,7 @@ bruma::platform::ClipboardWatcher gClipboardWatcher;
 bruma::shell::BatteryPanel gBatteryPanel;
 bruma::shell::CalendarPanel gCalendarPanel;
 bruma::shell::AppMenuPanel gAppMenuPanel;
+bruma::platform::UpdateChecker gUpdates;
 bruma::shell::AccountPanel gAccountPanel;
 bruma::shell::IslandPanel gIslandPanel;
 bruma::shell::MediaPage gMediaPage;
@@ -801,7 +803,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
     // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
     gPicker.Start(instance);
+    gSpotlight.SetUpdates(&gUpdates);
     gSpotlight.Start(instance);
+    if (gSettings.GetBool("updates.check", true)) gUpdates.Start();
     gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
     const bool snipKey = gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true);
     // A tap of the Win key opens Spotlight instead of Windows' search; `spotlight.win_key=0` gives it back.
@@ -826,6 +830,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSnip.Stop();
     gPicker.Stop();
     gSpotlight.Stop();
+    gUpdates.Stop();
     gSpectrum.Stop();
     gSpotify.Stop();
     gTray.Stop();

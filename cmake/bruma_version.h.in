@@ -1,0 +1,5 @@
+#pragma once
+
+// Generated from project(Bruma VERSION ...) in CMakeLists.txt; do not edit.
+#define BRUMA_VERSION "@PROJECT_VERSION@"
+#define BRUMA_VERSION_W L"@PROJECT_VERSION@"

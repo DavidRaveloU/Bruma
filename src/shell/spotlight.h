@@ -3,6 +3,10 @@
 
 #include <memory>
 
+namespace bruma::platform {
+class UpdateChecker;
+}
+
 namespace bruma::shell {
 
 // Spotlight: a search field that opens apps, does arithmetic and searches the web, opened by a
@@ -18,6 +22,9 @@ public:
     ~Spotlight();
     Spotlight(const Spotlight&) = delete;
     Spotlight& operator=(const Spotlight&) = delete;
+
+    // The update checker whose answer Spotlight offers ("Update Bruma"); call before Start.
+    void SetUpdates(platform::UpdateChecker* updates);
 
     bool Start(HINSTANCE instance);
     void Stop();

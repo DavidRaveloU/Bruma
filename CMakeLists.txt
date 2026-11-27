@@ -82,6 +82,7 @@ add_library(bruma_platform STATIC
     src/platform/hotkeys.cpp
     src/platform/app_index.cpp
     src/platform/app_icons.cpp
+    src/platform/update_check.cpp
     src/platform/guard_launch.cpp
     src/platform/screen_capture.cpp
     src/platform/image_output.cpp
@@ -168,7 +169,11 @@ add_executable(BrumaGuard WIN32
 )
 add_dependencies(Bruma BrumaGuard)
 
+# The version, from project(Bruma VERSION ...), for every exe that reports or compares it.
+configure_file(cmake/bruma_version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/bruma_version.h" @ONLY)
+
 foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma BrumaGuard)
+    target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(${target} PRIVATE bruma_warnings)

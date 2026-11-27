@@ -28,6 +28,7 @@
 #include "platform/app_index.h"
 #include "platform/clipboard.h"
 #include "platform/focus.h"
+#include "platform/update_check.h"
 #include "shell/panel_motion.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
@@ -67,7 +68,7 @@ constexpr UINT_PTR kFocusTimer = 2;
 constexpr UINT kFocusPollMs = 120;
 constexpr ULONGLONG kFocusGraceMs = 1500;
 
-enum class Kind { App, Calc, Web };
+enum class Kind { Update, App, Calc, Web };
 
 struct Result {
     Kind kind = Kind::App;
@@ -139,6 +140,7 @@ std::wstring ClipboardText() {
 struct Spotlight::Impl {
     HINSTANCE instance = nullptr;
     std::thread thread;
+    platform::UpdateChecker* updates = nullptr;
     std::atomic<DWORD> threadId{0};
     HWND messageWindow = nullptr;
 
@@ -294,12 +296,40 @@ struct Spotlight::Impl {
     }
 
     // ================================================================ results
+    // An available update leads the list when nothing is typed or the query points at it; the
+    // same words offer a manual check when none is known.
+    void AddUpdateRow(const std::wstring& trimmed) {
+        if (!updates) return;
+        const platform::UpdateStatus status = updates->Status();
+        const std::wstring words = L"update bruma software update actualizar actualizacion upgrade";
+        const bool asked = trimmed.size() >= 3 && core::WoxFuzzyMatch(trimmed, words).score > 0;
+        if (status.available) {
+            if (!trimmed.empty() && !asked) return;
+            Result row;
+            row.kind = Kind::Update;
+            row.title = L"Update Bruma to " + Widen(status.release.tag);
+            row.subtitle = L"Enter to update";
+            row.id = L"update";
+            s.results.push_back(std::move(row));
+        } else if (asked) {
+            Result row;
+            row.kind = Kind::Update;
+            row.title = L"Check for Updates";
+            row.subtitle = status.checked ? L"Bruma is up to date" : L"Not checked yet";
+            s.results.push_back(std::move(row));
+        }
+    }
+
+    static std::wstring Widen(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
+
     void UpdateResults() {
         s.results.clear();
         const std::wstring folded = core::Fold(s.query);
         std::wstring trimmed = folded;
         while (!trimmed.empty() && trimmed.back() == L' ') trimmed.pop_back();
         while (!trimmed.empty() && trimmed.front() == L' ') trimmed.erase(trimmed.begin());
+
+        AddUpdateRow(trimmed);
 
         if (trimmed.empty()) {
             // Nothing typed: what is opened most.
@@ -374,6 +404,7 @@ struct Spotlight::Impl {
 
     static const wchar_t* SectionName(Kind kind) {
         switch (kind) {
+        case Kind::Update: return L"Software Update";
         case Kind::App: return L"Applications";
         case Kind::Calc: return L"Calculator";
         case Kind::Web: return L"Web";
@@ -383,6 +414,7 @@ struct Spotlight::Impl {
 
     static const wchar_t* ActionName(Kind kind) {
         switch (kind) {
+        case Kind::Update: return L"Update Bruma";
         case Kind::App: return L"Open Application";
         case Kind::Calc: return L"Copy Answer";
         case Kind::Web: return L"Search the Web";
@@ -720,9 +752,9 @@ struct Spotlight::Impl {
                     c->FillRoundedRectangle(rounded(iconRect, 7.0f), b);
                 }
             } else {
-                b->SetColor(WithAlpha(th::Accent, result.kind == Kind::Calc ? 0.32f : 0.20f));
+                b->SetColor(WithAlpha(th::Accent, result.kind == Kind::Web ? 0.20f : 0.32f));
                 c->FillRoundedRectangle(rounded(iconRect, 7.0f), b);
-                Text(c, b, result.kind == Kind::Calc ? L"" : L"", s.iconFont.Get(), iconRect, th::Text,
+                Text(c, b, result.kind == Kind::Calc ? L"" : result.kind == Kind::Update ? L"" : L"", s.iconFont.Get(), iconRect, th::Text,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
             }
 
@@ -785,6 +817,16 @@ struct Spotlight::Impl {
         const Result result = s.results[static_cast<size_t>(which)];
         Close();
         switch (result.kind) {
+        case Kind::Update:
+            if (!updates) break;
+            if (result.id.empty()) {
+                updates->CheckNow();
+            } else if (!platform::LaunchUpdater()) {
+                // A build tree or a portable copy has no installer beside it: the release page does.
+                ShellExecuteW(nullptr, L"open", L"https://github.com/DavidRaveloU/Bruma/releases/latest", nullptr, nullptr,
+                              SW_SHOWNORMAL);
+            }
+            break;
         case Kind::App:
             core::CountUse(usage, result.id, UnixNow());
             WriteUtf8(UsagePath(), core::FormatUsage(usage));
@@ -946,6 +988,8 @@ void Spotlight::Stop() {
     PostThreadMessageW(impl_->threadId, WM_QUIT, 0, 0);
     impl_->thread.join();
 }
+
+void Spotlight::SetUpdates(platform::UpdateChecker* updates) { impl_->updates = updates; }
 
 void Spotlight::Trigger() {
     if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmTrigger, 0, 0);
