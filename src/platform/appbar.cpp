@@ -62,6 +62,12 @@ bool ForegroundIsFullscreen(HWND self) {
     const HWND foreground = GetForegroundWindow();
     if (!foreground || foreground == self || !IsWindowVisible(foreground)) return false;
 
+    // Bruma's own full-screen surfaces (the colour picker, the screenshot overlay) are not an app to
+    // get out of the way of: hiding the shell for them made it blink every time one opened.
+    DWORD owner = 0;
+    GetWindowThreadProcessId(foreground, &owner);
+    if (owner == GetCurrentProcessId()) return false;
+
     wchar_t cls[64]{};
     GetClassNameW(foreground, cls, 64);
     if (IsShellSurface(cls)) return false;

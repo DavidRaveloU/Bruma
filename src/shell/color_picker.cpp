@@ -29,8 +29,6 @@ namespace {
 constexpr wchar_t kMessageClass[] = L"BrumaPickMsg";
 constexpr wchar_t kOverlayClass[] = L"BrumaPick";
 constexpr UINT kWmTrigger = WM_APP + 1;
-constexpr UINT_PTR kCloseTimer = 1;
-constexpr UINT kCopiedMs = 650; // how long "Copied" stays before the picker closes
 
 constexpr int kCellDip = 13;     // one screen pixel in the magnifier
 constexpr int kLabelDip = 34;    // the colour value under the magnifier
@@ -55,8 +53,6 @@ struct ColorPicker::Impl {
         std::vector<SnipRect> monitors;
         float scale = 1.0f;
         SnipPoint cursor;
-        bool copied = false;
-        std::wstring copiedText;
 
         ComPtr<ID2D1HwndRenderTarget> target;
         ComPtr<ID2D1Bitmap> picture; // the frozen screen, uploaded once
@@ -179,7 +175,6 @@ struct ColorPicker::Impl {
     }
 
     void EndSession() {
-        if (s.window) KillTimer(s.window, kCloseTimer);
         s.target.Reset();
         s.picture.Reset();
         s.brush.Reset();
@@ -210,10 +205,9 @@ struct ColorPicker::Impl {
         const std::wstring text = shift ? core::FormatRgb(colour) : ctrl ? core::FormatHsl(colour) : core::FormatHex(colour);
         if (!platform::ClipboardWatcher::SetText(text)) core::Log(L"picker: the clipboard was busy");
         core::Log(L"picker: picked %ls", core::FormatHex(colour).c_str());
-        s.copied = true;
-        s.copiedText = text;
-        SetTimer(s.window, kCloseTimer, kCopiedMs, nullptr);
-        Paint();
+        // Closes at once: the island says what was copied, and a frozen screen that lingers after the click
+        // reads as the shell hanging.
+        EndSession();
     }
 
     // ============================================================ painting
@@ -304,9 +298,9 @@ struct ColorPicker::Impl {
         s.target->DrawRoundedRectangle(D2D1::RoundedRect(ToF(labelRect), radius, radius), s.brush.Get(), 1.0f);
         const D2D1_COLOR_F ink = core::PrefersDarkText(colour) ? D2D1::ColorF(0.07f, 0.09f, 0.1f, 1.0f)
                                                                : D2D1::ColorF(1, 1, 1, 1);
-        DrawText(s.copied ? L"Copied  " + s.copiedText : core::FormatHex(colour), s.label.Get(), labelRect, ink);
+        DrawText(core::FormatHex(colour), s.label.Get(), labelRect, ink);
 
-        if (!s.copied) DrawHint(card, bounds, labelRect.bottom + 4);
+        DrawHint(card, bounds, labelRect.bottom + 4);
     }
 
     // The key hints under the card. The pill is as wide as its text needs (plus padding) and
@@ -350,21 +344,17 @@ struct ColorPicker::Impl {
             return 0;
         }
         case WM_SETCURSOR:
-            SetCursor(s.copied ? LoadCursorW(nullptr, IDC_ARROW) : nullptr); // the magnifier is the pointer
+            SetCursor(nullptr); // the magnifier is the pointer
             return TRUE;
         case WM_MOUSEMOVE:
-            if (s.copied) return 0;
             s.cursor = {GET_X_LPARAM(lParam) + s.frame.x, GET_Y_LPARAM(lParam) + s.frame.y};
             Paint();
             return 0;
         case WM_LBUTTONUP:
-            if (!s.copied) Pick(GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0);
+            Pick(GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0);
             return 0;
         case WM_RBUTTONDOWN:
             EndSession();
-            return 0;
-        case WM_TIMER:
-            if (wParam == kCloseTimer) EndSession();
             return 0;
         case WM_KEYDOWN: {
             int dx = 0;
@@ -376,11 +366,11 @@ struct ColorPicker::Impl {
             case VK_UP: dy = -1; break;
             case VK_DOWN: dy = 1; break;
             case VK_RETURN:
-                if (!s.copied) Pick(GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0);
+                Pick(GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0);
                 return 0;
             default: break;
             }
-            if ((dx || dy) && !s.copied) {
+            if (dx || dy) {
                 const SnipPoint next{s.cursor.x + dx, s.cursor.y + dy};
                 if (InPicture(next)) {
                     s.cursor = next;
