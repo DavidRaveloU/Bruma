@@ -50,6 +50,7 @@ void RunWallpaperTests();
 void RunSpectrumTests();
 void RunSpotifyTests();
 void RunHotkeyTests();
+void RunSnipTests();
 void RunMarqueeTests();
 void RunCoverTests();
 void RunTransportIconTests();
@@ -100,6 +101,7 @@ int main() {
     RunSpectrumTests();
     RunSpotifyTests();
     RunHotkeyTests();
+    RunSnipTests();
     RunMarqueeTests();
     RunCoverTests();
     RunTransportIconTests();
