@@ -35,6 +35,7 @@
 #include "platform/weather.h"
 #include "platform/wallpaper.h"
 #include "platform/audio_spectrum.h"
+#include "platform/hotkeys.h"
 #include "platform/spotify.h"
 #include "shell/island_panel.h"
 #include "shell/media_page.h"
@@ -98,6 +99,7 @@ bruma::platform::WeatherService gWeather;
 bruma::platform::LyricsService gLyrics;
 bruma::platform::AudioSpectrum gSpectrum;
 bruma::platform::SpotifyLibrary gSpotify;
+bruma::platform::Hotkeys gHotkeys;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -126,6 +128,9 @@ constexpr UINT_PTR kTimerId = 1;
 constexpr UINT kTimerMs = 250;
 constexpr UINT_PTR kLyricTimerId = 2;
 constexpr UINT kLyricFrameMs = 16;
+// A global shortcut fired (wParam = the chord id); see platform/hotkeys.
+constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
+constexpr int kHotkeySnip = 1;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
@@ -323,6 +328,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     using namespace bruma;
 
     switch (message) {
+    case kWmHotkey:
+        // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
+        core::Log(L"hotkeys: shortcut %d fired", static_cast<int>(wParam));
+        return 0;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {
@@ -777,6 +786,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     Paint(hwnd);
     SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
+    // Win+Shift+S is taken from Windows only once the tool that replaces it exists
+    // (`snip.intercept`, off until then).
+    if (gSettings.GetBool("snip.intercept", false)) {
+        gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
+        if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
+    }
     // Last: apps that were already running are told to send their icons again, and
     // the bar must be there to receive them.
     if (!gTray.Start(instance, [] { gTrayDirty = true; })) core::Log(L"app: tray start failed");
@@ -788,6 +803,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     // Hands every icon back to the Windows taskbar.
     gWallpapers.Stop();
+    gHotkeys.Stop();
     gSpectrum.Stop();
     gSpotify.Stop();
     gTray.Stop();

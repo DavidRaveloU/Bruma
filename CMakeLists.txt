@@ -28,6 +28,7 @@ add_library(bruma_core STATIC
     src/core/wallpaper.cpp
     src/core/spectrum.cpp
     src/core/spotify.cpp
+    src/core/hotkey.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -67,7 +68,7 @@ add_library(bruma_platform STATIC
     src/platform/wallpaper.cpp
     src/platform/audio_spectrum.cpp
     src/platform/input_language.cpp
-    src/platform/input_language.cpp
+    src/platform/hotkeys.cpp
     src/platform/spotify.cpp
     src/platform/app_icon.cpp
     src/platform/media.cpp
@@ -194,6 +195,7 @@ add_executable(bruma_tests
     tests/wallpaper_tests.cpp
     tests/spectrum_tests.cpp
     tests/spotify_tests.cpp
+    tests/hotkey_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

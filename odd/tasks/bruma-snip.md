@@ -15,7 +15,7 @@ Process model: one shell process, features as modules (ADR 0017, `docs/adr/0017-
 
 ## Tasks
 
-- [ ] T1 (S1, S4, S5) Hotkey service: `core/hotkey` state machine (tested) + `platform/hotkeys` hook thread. Swallows Win+Shift+S, neutralises the Start menu on Win release, recovers from a lost Win release. Route: inline.
+- [x] T1 (S1, S4, S5) Hotkey service: `core/hotkey` state machine (tested) + `platform/hotkeys` hook thread. Swallows Win+Shift+S, neutralises the Start menu on Win release, recovers from a lost Win release. Route: inline. Done: 2603f76..HEAD; live: synthetic Win+Shift+S fired id 1, no Snipping UI, no Start menu.
 - [ ] T2 (S2, S6) `platform/screen_capture`: the virtual desktop as one BGRA picture at the instant of the call. Route: inline.
 - [ ] T3 (S2, S6) Overlay and region selection: `core/snip_geometry` (tested) + overlay windows on their own UI thread. Route: inline.
 - [ ] T4 (S3) Window pick and the mode bar. Route: inline.
