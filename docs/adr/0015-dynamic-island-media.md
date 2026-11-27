@@ -169,9 +169,14 @@ Lyrics with no timing show as still text. The position comes from `core::MediaCl
 the sweep needs no extra reading, and the page repaints every frame only while the lyrics
 are on and the song plays.
 
-The collapsed island shows the line being sung in place of "Title - Artist" while a synced
-song plays (the title again when paused or between lines). It repaints once per line, not
-per frame, so the bar keeps its rule of not repainting while still; there is no sweep there.
+The collapsed island does it too: while a synced song plays it widens to hold the line
+being sung whole (`ComputeBarLayout`'s `mediaTextWidth`, taken evenly on both sides from the
+free room between the left pill and the clock, so nothing else moves), draws it dim, and
+sweeps the accent colour across it. It grows and shrinks back to "Title - Artist" at a steady
+pace, and a line still too wide for the room is scaled down (to 70 % at most). This repaints
+the bar every 16 ms, but only while a line is on show or the island is settling back, a
+second deliberate exception to not repainting while still; a paused or lyric-less song
+leaves the bar at its usual rate.
 
 They come from LRCLIB (lrclib.net, an open database, no key), following the Windhawk
 island's strategy: the song as reported, then with the title and artist cleaned of version
@@ -189,4 +194,4 @@ turns the lookup, the button and the collapsed line off; `lyrics.offset` (millis
 positive for earlier) shifts the timing.
 
 Not done: a disk cache (the session cache is lost on restart), per-word timing (LRCLIB has
-none; the sweep is paced by the length of each line), and a sweep on the collapsed island.
+none; the sweep is paced by the length of each line), and a choice of lyric sources beyond LRCLIB.

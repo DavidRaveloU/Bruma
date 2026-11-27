@@ -63,9 +63,18 @@ public:
     // (premultiplied BGRA, `px` x `px`; empty clears it). SetMedia returns true when
     // the bar changed.
     bool SetMedia(const core::MediaState& state);
-    // The line of lyrics being sung, which the collapsed island shows in place of the
-    // title while there is one (empty to show the title). Returns true when it changed.
-    bool SetLyricLine(const std::wstring& line);
+    // The line of lyrics being sung and how much of it has been sung (0 to 1). While
+    // there is one, the collapsed island widens to hold it whole and shows it as karaoke
+    // in place of the title; with an empty line it goes back to the title. Returns true
+    // when the bar changed.
+    struct LyricGlance {
+        std::wstring text;
+        float progress = 0.0f;
+    };
+    bool SetLyric(const LyricGlance& glance);
+    // Whether the lyric still changes what the bar draws (a line on show, or the island
+    // still settling back), so the caller keeps feeding it at frame rate.
+    bool LyricActive() const { return !lyric_.empty() || lyricWidth_ > 0.0f; }
     // The foremost timer, for the same collapsed island. It takes the island's place
     // when it rings, or when its widget saw activity more recently than the music
     // (`preferred`), or when nothing plays. Returns true when the bar changed.
@@ -140,7 +149,11 @@ private:
     int avatarPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> avatarBitmap_;
     core::MediaState media_;
-    std::wstring lyricLine_;
+    std::wstring lyric_;
+    float lyricProgress_ = 0.0f;
+    float lyricTarget_ = 0.0f; // the text width asked of the island for this line
+    float lyricWidth_ = 0.0f;  // what it has grown to so far; 0 when back to the title
+    long long lyricAtMs_ = 0;
     TimerGlance timer_;
     std::vector<std::uint8_t> artPixels_;
     int artPx_ = 0;

@@ -1,6 +1,8 @@
 #include "shell/bar/bar.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cwchar>
 
 #include "core/names.h"
@@ -16,6 +18,11 @@ using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
 
 namespace {
+// How fast the collapsed island grows to a line of lyrics, in DIPs per millisecond, and
+// the width under which, with no line, it is taken as back to the title.
+constexpr float kLyricGrowPerMs = 1.8f;
+constexpr float kLyricMinGrow = 2.0f;
+
 
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
                                         th::glyph::Microphone, th::glyph::Bluetooth,
@@ -146,7 +153,7 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
 ui::BarLayout Bar::Layout() const {
     return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
                                 trayMore_, ui::LeftSpec{appNameWidth_, desktops_},
-                                idleWidth_);
+                                idleWidth_, lyricWidth_);
 }
 
 bool Bar::SetAppName(const std::wstring& name) {
@@ -189,10 +196,42 @@ bool Bar::SetMedia(const core::MediaState& state) {
     return true;
 }
 
-bool Bar::SetLyricLine(const std::wstring& line) {
-    if (line == lyricLine_) return false;
-    lyricLine_ = line;
-    return true;
+bool Bar::SetLyric(const LyricGlance& glance) {
+    using namespace std::chrono;
+    const long long now =
+        duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    const long long elapsed = lyricAtMs_ == 0 ? 0 : (std::min)(now - lyricAtMs_, 100LL);
+    lyricAtMs_ = now;
+
+    bool changed = false;
+    if (glance.text != lyric_) {
+        lyric_ = glance.text;
+        lyricTarget_ = 0.0f;
+        if (!lyric_.empty() && dwrite_ && mediaText_) {
+            ComPtr<IDWriteTextLayout> measure;
+            DWRITE_TEXT_METRICS metrics{};
+            if (SUCCEEDED(dwrite_->CreateTextLayout(lyric_.c_str(), static_cast<UINT32>(lyric_.size()),
+                                                    mediaText_.Get(), 4000.0f, 40.0f,
+                                                    measure.GetAddressOf())) &&
+                SUCCEEDED(measure->GetMetrics(&metrics))) {
+                lyricTarget_ = metrics.width + 4.0f;
+            }
+        }
+        changed = true;
+    }
+    if (std::fabs(glance.progress - lyricProgress_) > 0.002f) {
+        lyricProgress_ = glance.progress;
+        changed = true;
+    }
+
+    // The island grows to the line and shrinks back to the title at a steady pace, a
+    // little under a quarter of a second for a full line.
+    const float step = static_cast<float>(elapsed) * kLyricGrowPerMs;
+    const float from = lyricWidth_;
+    if (lyricWidth_ < lyricTarget_) lyricWidth_ = (std::min)(lyricWidth_ + step, lyricTarget_);
+    else lyricWidth_ = (std::max)(lyricWidth_ - step, lyricTarget_);
+    if (lyric_.empty() && lyricWidth_ < kLyricMinGrow) lyricWidth_ = 0.0f;
+    return changed || lyricWidth_ != from;
 }
 
 bool Bar::SetWeather(const core::Weather& weather) {
@@ -688,9 +727,35 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                 context->FillRoundedRectangle(artShape, accentSoft.Get());
             }
 
-            const std::wstring caption = lyricLine_.empty() ? core::MediaCaption(media_) : lyricLine_;
-            context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
-                              layout.mediaText, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (!lyric_.empty()) {
+                // Karaoke: the line dim, then again in the accent up to what has been sung,
+                // shrunk a little if the room cannot hold it yet.
+                const D2D1_RECT_F box = layout.mediaText;
+                const float room = box.right - box.left;
+                const float full = (std::max)(lyricTarget_ - 4.0f, 1.0f);
+                const float scale = full > room ? (std::max)(0.7f, room / full) : 1.0f;
+                const float lineW = (std::min)(full, room / scale);
+                const float left = box.left + (room - lineW * scale) * 0.5f;
+                D2D1_MATRIX_3X2_F base;
+                context->GetTransform(&base);
+                context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(left, layout.midY)) * base);
+                const D2D1_RECT_F line = D2D1::RectF(left, box.top, left + lineW + 4.0f, box.bottom);
+                text->SetOpacity(0.5f);
+                context->DrawText(lyric_.c_str(), static_cast<UINT32>(lyric_.size()), mediaText_.Get(),
+                                  line, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                text->SetOpacity(1.0f);
+                context->PushAxisAlignedClip(
+                    D2D1::RectF(left - 1.0f, box.top, left + lineW * lyricProgress_, box.bottom),
+                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                context->DrawText(lyric_.c_str(), static_cast<UINT32>(lyric_.size()), mediaText_.Get(),
+                                  line, accent.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                context->PopAxisAlignedClip();
+                context->SetTransform(base);
+            } else {
+                const std::wstring caption = core::MediaCaption(media_);
+                context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
+                                  layout.mediaText, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
 
             // One dot per app with a session, the followed one in the accent colour.
             const int sourceDots = media_.sources >= 2 ? (std::min)(media_.sources, ui::kMaxMediaChips) : 0;

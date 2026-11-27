@@ -92,13 +92,46 @@ void PropertyAcrossAllWidths() {
     }
 }
 
+void MediaTextGrowsIntoFreeRoom() {
+    const LeftSpec spec{0.0f, 0};
+    for (float width = 860.0f; width <= 2560.0f; width += 20.0f) {
+        const BarLayout usual = ComputeBarLayout(width, kWindowHeight, 0, false, spec);
+        const BarLayout asked = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 4.0f, 300.0f);
+        const BarLayout huge = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 4.0f, 9000.0f);
+        const BarLayout lesser = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 4.0f, 20.0f);
+
+        // Asking for less than the usual width changes nothing.
+        CHECK_NEAR(lesser.mediaText.right - lesser.mediaText.left,
+                   usual.mediaText.right - usual.mediaText.left, 0.01);
+        CHECK_NEAR(lesser.albumArt.left, usual.albumArt.left, 0.01);
+
+        for (const BarLayout* layout : {&asked, &huge}) {
+            // It grows, stays centred, and never touches the pills on either side.
+            CHECK(layout->mediaText.right - layout->mediaText.left >=
+                  usual.mediaText.right - usual.mediaText.left - 0.01f);
+            CHECK_NEAR((layout->albumArt.left + layout->playPause.right) * 0.5f, width * 0.5f, 0.01);
+            CHECK(layout->albumArt.left >= layout->leftPill.right);
+            CHECK(layout->playPause.right <= layout->clock.left);
+            CHECK(layout->mediaText.right <= layout->sourceDots.left);
+            // Nothing else moved.
+            CHECK_NEAR(layout->clock.left, usual.clock.left, 0.01);
+            CHECK_NEAR(layout->leftPill.right, usual.leftPill.right, 0.01);
+        }
+        // Asked for 300, it gets 300 when the room is there, and the most it can otherwise.
+        CHECK(asked.mediaText.right - asked.mediaText.left <= 300.0f + 0.01f);
+        CHECK(huge.mediaText.right - huge.mediaText.left >=
+              asked.mediaText.right - asked.mediaText.left - 0.01f);
+        if (width >= 1500.0f) CHECK_NEAR(asked.mediaText.right - asked.mediaText.left, 300.0f, 0.01);
+    }
+}
+
 void IdleIslandFollowsItsText() {
     const LeftSpec spec{0.0f, 0};
     for (float width = 860.0f; width <= 2560.0f; width += 20.0f) {
         const BarLayout asked = ComputeBarLayout(width, kWindowHeight, 0, false, spec, 120.0f);
         const BarLayout media = ComputeBarLayout(width, kWindowHeight, 0, false, spec);
 
-        // The pill is as wide as it was asked, centred, and the default is the small button.
+        // The pill is as wide as it was asked, centred, and the default is the lesser button.
         CHECK_NEAR(asked.idleIsland.right - asked.idleIsland.left, 120.0f, 0.01);
         CHECK_NEAR((asked.idleIsland.left + asked.idleIsland.right) * 0.5f, width * 0.5f, 0.01);
         CHECK_NEAR(media.idleIsland.right - media.idleIsland.left, bruma::ui::kIdleIslandMin, 0.01);
@@ -268,6 +301,7 @@ void RunLayoutTests() {
     BatterySlotIsWideAndSettingsFollowsIt();
     PropertyAcrossAllWidths();
     Breakpoints();
+    MediaTextGrowsIntoFreeRoom();
     IdleIslandFollowsItsText();
     MediaStaysCentred();
     HitTargets();

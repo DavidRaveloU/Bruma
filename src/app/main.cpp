@@ -111,6 +111,8 @@ bool gTrayDirty = true;
 constexpr wchar_t kClassName[] = L"BrumaBar";
 constexpr UINT_PTR kTimerId = 1;
 constexpr UINT kTimerMs = 250;
+constexpr UINT_PTR kLyricTimerId = 2;
+constexpr UINT kLyricFrameMs = 16;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
@@ -217,18 +219,35 @@ void UpdateForFullscreen(HWND hwnd) {
 // Runs the timers (fire, save, ring) and tells the bar what to show of the foremost one.
 // A timer that starts ringing brings the island to the front on its page. Returns true
 // when the bar changed.
-// The line of the lyrics being sung, for the collapsed island; empty when nothing is
-// playing, the song has no timed lyrics yet, or it is between lines.
-std::wstring CurrentLyricLine() {
+// The line of the lyrics being sung and how much of it is sung, for the collapsed island;
+// empty when nothing is playing, the song has no timed lyrics yet, or it is between lines.
+bruma::shell::Bar::LyricGlance CurrentLyric() {
     const bruma::core::MediaState media = gMedia.State();
     const bruma::core::MediaTimeline timeline = gMedia.Timeline();
     gLyrics.Follow(media.active, media.title, media.artist, timeline.durationMs);
-    if (!media.playing) return {};
+    bruma::shell::Bar::LyricGlance none;
+    if (!media.playing) return none;
     const bruma::platform::LyricsState lyrics = gLyrics.Current();
-    if (lyrics.kind != bruma::platform::LyricsState::Kind::Found || !lyrics.synced) return {};
-    const int index =
-        bruma::core::CurrentLyricLine(*lyrics.lines, timeline.positionMs + gLyricsOffsetMs);
-    return index < 0 ? std::wstring() : (*lyrics.lines)[static_cast<size_t>(index)].text;
+    if (lyrics.kind != bruma::platform::LyricsState::Kind::Found || !lyrics.synced) return none;
+    const long long position = timeline.positionMs + gLyricsOffsetMs;
+    const int index = bruma::core::CurrentLyricLine(*lyrics.lines, position);
+    if (index < 0) return none;
+    return {(*lyrics.lines)[static_cast<size_t>(index)].text,
+            bruma::core::LyricLineProgress(*lyrics.lines, index, position)};
+}
+
+// Feeds the collapsed island its lyric and, while there is one on show or the island is
+// still settling, a frame timer so the sweep runs smoothly; it stops when the lyric goes.
+bool UpdateLyricBar(HWND hwnd) {
+    static bool framing = false;
+    const bool changed = gBar.SetLyric(CurrentLyric());
+    const bool wanted = gBar.LyricActive();
+    if (wanted && !framing) framing = SetTimer(hwnd, kLyricTimerId, kLyricFrameMs, nullptr) != 0;
+    else if (!wanted && framing) {
+        KillTimer(hwnd, kLyricTimerId);
+        framing = false;
+    }
+    return changed;
 }
 
 bool SyncTimers() {
@@ -306,6 +325,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         return 0;
     case WM_TIMER: {
+        if (wParam == kLyricTimerId) {
+            if (UpdateLyricBar(hwnd)) Paint(hwnd);
+            return 0;
+        }
         bool dirty = gBar.Tick();
         if (gForeground.Poll() && gBar.SetAppName(gForeground.Name())) dirty = true;
         {
@@ -322,7 +345,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             }
         }
         if (gBar.SetMedia(gMedia.State())) dirty = true;
-        if (gLyricsOn && gBar.SetLyricLine(CurrentLyricLine())) dirty = true;
+        if (gLyricsOn && UpdateLyricBar(hwnd)) dirty = true;
         if (SyncTimers()) dirty = true;
         if (gBar.SetWeather(gWeather.Current())) dirty = true;
         {

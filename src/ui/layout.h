@@ -134,8 +134,11 @@ BarContent ContentForWidth(float widthDip);
 // tray icons the bar would like to show; it shows as many as fit beside the clock
 // and the media block, and an overflow button for the rest. `trayMore` asks for
 // that button even when everything fits (some icons are hidden on purpose).
+// `mediaTextWidth` asks the collapsed island for a wider text (a line of lyrics): it
+// grows evenly about the centre into the free room between the left pill and the clock,
+// and never past it; 0, or less than the usual width, leaves it as it is.
 BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons = 0,
                            bool trayMore = false, const LeftSpec& leftSpec = {},
-                           float idleIslandWidth = kIdleIslandMin);
+                           float idleIslandWidth = kIdleIslandMin, float mediaTextWidth = 0.0f);
 
 } // namespace bruma::ui

@@ -54,8 +54,8 @@ float SystemPillWidth(int iconCount, bool battery) {
            theme::Gap * static_cast<float>(iconCount - 1) + extra;
 }
 
-float MediaWidth() {
-    return kArtSize + theme::Gap + kMediaTextWidth + theme::Gap + kSourceDotsWidth + theme::Gap +
+float MediaWidth(float textWidth = kMediaTextWidth) {
+    return kArtSize + theme::Gap + textWidth + theme::Gap + kSourceDotsWidth + theme::Gap +
            kPlayPauseSize;
 }
 
@@ -135,7 +135,7 @@ BarContent ContentForWidth(float widthDip) {
 }
 
 BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool trayMore,
-                           const LeftSpec& leftSpec, float idleIslandWidth) {
+                           const LeftSpec& leftSpec, float idleIslandWidth, float mediaTextWidth) {
     (void)heightDip;
 
     BarLayout out{};
@@ -234,14 +234,25 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
         const float idleWidth = std::clamp(idleIslandWidth, kIdleIslandMin, MediaWidth());
         out.idleIsland = D2D1::RectF((widthDip - idleWidth) * 0.5f, out.midY - kIdleIslandMin * 0.5f,
                                      (widthDip + idleWidth) * 0.5f, out.midY + kIdleIslandMin * 0.5f);
-        float x = (widthDip - MediaWidth()) * 0.5f;
+        // The text may ask for more room (a line of lyrics). Everything else is already
+        // placed, so it takes what lies free between the left pill and the clock, evenly
+        // on both sides to stay centred, and no more.
+        float textWidth = kMediaTextWidth;
+        if (mediaTextWidth > kMediaTextWidth) {
+            const float centre = widthDip * 0.5f;
+            const float half = (std::min)(centre - (out.leftPill.right + theme::Gap),
+                                          (out.clock.left - theme::Gap) - centre);
+            const float spare = half * 2.0f - MediaWidth();
+            textWidth += std::clamp(mediaTextWidth - kMediaTextWidth, 0.0f, (std::max)(spare, 0.0f));
+        }
+        float x = (widthDip - MediaWidth(textWidth)) * 0.5f;
 
         out.albumArt = D2D1::RectF(x, out.midY - kArtSize * 0.5f, x + kArtSize,
                                    out.midY + kArtSize * 0.5f);
         x += kArtSize + theme::Gap;
 
-        out.mediaText = D2D1::RectF(x, out.midY - 10.0f, x + kMediaTextWidth, out.midY + 10.0f);
-        x += kMediaTextWidth + theme::Gap;
+        out.mediaText = D2D1::RectF(x, out.midY - 10.0f, x + textWidth, out.midY + 10.0f);
+        x += textWidth + theme::Gap;
 
         out.sourceDots = D2D1::RectF(x, out.midY - 10.0f, x + kSourceDotsWidth, out.midY + 10.0f);
         x += kSourceDotsWidth + theme::Gap;
