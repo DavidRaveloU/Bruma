@@ -28,6 +28,7 @@ namespace wgi = winrt::Windows::Graphics::Imaging;
 namespace {
 
 constexpr int kArtPx = 128;
+constexpr int kCoverRechecks = 8; // at the poll rate, a few seconds
 constexpr auto kPollEvery = std::chrono::milliseconds(500);
 
 // The cover decoded to premultiplied BGRA at kArtPx; empty when it cannot be read.
@@ -101,6 +102,7 @@ struct Media::Impl {
 
     // What the worker knows between polls.
     std::wstring trackKey;
+    int coverRechecks = 0; // polls left in which the cover is read again after a track change
     unsigned long long startCounter = 0;
     std::map<std::wstring, unsigned long long> startedAt; // by app id
     std::map<std::wstring, bool> wasPlaying;
@@ -115,6 +117,7 @@ struct Media::Impl {
         std::vector<std::uint8_t> cover;
         std::vector<core::MediaSource> list;
         bool coverRead = false;
+        bool coverReread = false;
         wmc::GlobalSystemMediaTransportControlsSession current{nullptr};
         try {
             // Every app with a session, and which of them started playing last.
@@ -196,7 +199,9 @@ struct Media::Impl {
                             .count();
                 next.title = properties.Title().c_str();
                 next.artist = properties.Artist().c_str();
-                // The cover is decoded only when the track changes.
+                // The cover is decoded when the track changes, and again for a few polls
+                // after it: an app (a browser above all) often sets the thumbnail a moment
+                // after the title, and the first read can still be the previous cover.
                 const std::wstring key = list[static_cast<size_t>(chosen)].id + L"\n" + next.title +
                                          L"\n" + next.artist;
                 clockKey = key;
@@ -204,6 +209,11 @@ struct Media::Impl {
                     cover = ReadArt(properties);
                     coverRead = true;
                     trackKey = key;
+                    coverRechecks = kCoverRechecks;
+                } else if (coverRechecks > 0) {
+                    --coverRechecks;
+                    cover = ReadArt(properties);
+                    coverReread = true;
                 }
             } else {
                 trackKey.clear();
@@ -228,6 +238,8 @@ struct Media::Impl {
             clock.Reset();
         }
         session = current;
+        // A re-read only counts when it found a cover that differs from the one shown.
+        if (coverReread && !coverRead && !cover.empty() && cover != art) coverRead = true;
         // A new cover, or no session any more and a stale cover to drop.
         if (coverRead || (!next.active && !art.empty())) {
             art = std::move(cover);
