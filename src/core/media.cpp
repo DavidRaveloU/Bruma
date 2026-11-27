@@ -21,6 +21,37 @@ std::wstring MediaCaption(const MediaState& state) {
     return state.title + L" – " + state.artist;
 }
 
+namespace {
+
+std::wstring Lower(std::wstring text) {
+    for (wchar_t& c : text) c = static_cast<wchar_t>(std::towlower(c));
+    return text;
+}
+
+std::wstring WithoutExe(std::wstring name) {
+    if (name.size() > 4 && Lower(name.substr(name.size() - 4)) == L".exe") name.erase(name.size() - 4);
+    return name;
+}
+
+} // namespace
+
+int SourceForEntry(const std::wstring& entry, const std::vector<MediaSource>& sources) {
+    constexpr wchar_t kApps[] = L"shell:AppsFolder\\";
+    const size_t prefix = wcslen(kApps);
+    const bool packaged = Lower(entry).rfind(Lower(kApps), 0) == 0;
+    const std::wstring wanted = packaged ? Lower(entry.substr(prefix)) : std::wstring();
+    std::wstring stem;
+    if (!packaged) {
+        const size_t slash = entry.find_last_of(L"\\/");
+        stem = Lower(WithoutExe(slash == std::wstring::npos ? entry : entry.substr(slash + 1)));
+    }
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const std::wstring id = Lower(sources[i].id);
+        if (packaged ? id == wanted : (!stem.empty() && WithoutExe(id) == stem)) return static_cast<int>(i);
+    }
+    return -1;
+}
+
 std::wstring SourceName(const std::wstring& appId) {
     std::wstring name = appId;
     // A packaged app is "Package_publisherhash!AppId": the package is the name.

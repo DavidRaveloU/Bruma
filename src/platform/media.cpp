@@ -73,6 +73,7 @@ struct Media::Impl {
     std::wstring pinned; // the app the user picked, empty for none
     core::MediaClock clock; // where the track is, between the reports of the app
     wmc::GlobalSystemMediaTransportControlsSession session{nullptr};
+    std::map<std::wstring, wmc::GlobalSystemMediaTransportControlsSession> byId; // every app's session
     std::vector<std::uint8_t> art;
     bool artReady = false;
 
@@ -110,6 +111,7 @@ struct Media::Impl {
     std::wstring lastListing;
 
     void Poll(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager) {
+        std::vector<wmc::GlobalSystemMediaTransportControlsSession> everySession;
         core::MediaState next;
         long long reportedMs = 0;
         long long ageMs = 0;
@@ -136,9 +138,17 @@ struct Media::Impl {
                     newPlayer = true;
                 }
                 wasPlaying[source.id] = source.playing;
+                try {
+                    const auto properties = candidate.TryGetMediaPropertiesAsync().get();
+                    source.title = properties.Title().c_str();
+                    source.artist = properties.Artist().c_str();
+                } catch (...) {
+                    // an app that does not answer is listed without a title
+                }
                 source.startedAt = startedAt[source.id];
                 list.push_back(source);
                 sessions.push_back(candidate);
+                everySession.push_back(candidate);
             }
 
             // An app that closed is forgotten, so starting it again counts as a new start.
@@ -258,6 +268,8 @@ struct Media::Impl {
             clock.Reset();
         }
         session = current;
+        byId.clear();
+        for (size_t i = 0; i < list.size() && i < everySession.size(); ++i) byId.insert_or_assign(list[i].id, everySession[i]);
         // A re-read only counts when it found a cover that differs from the one shown.
         if (coverReread && !coverRead && !cover.empty() && cover != art) coverRead = true;
         // A new cover, or no session any more and a stale cover to drop.
@@ -269,6 +281,23 @@ struct Media::Impl {
 
     // Control calls are fire and forget: the app answers on its own time and the
     // bar never waits for it.
+    // The same for the session of one app, by its id (what core::MediaSource::id holds).
+    template <class Call>
+    void ControlSource(const std::wstring& id, Call&& call) {
+        wmc::GlobalSystemMediaTransportControlsSession target{nullptr};
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            const auto found = byId.find(id);
+            if (found != byId.end()) target = found->second;
+        }
+        if (!target) return;
+        try {
+            call(target);
+        } catch (...) {
+            core::Log(L"media: control failed");
+        }
+    }
+
     template <class Call>
     void Control(Call&& call) {
         wmc::GlobalSystemMediaTransportControlsSession current{nullptr};
@@ -343,6 +372,18 @@ bool Media::TakeArt(std::vector<std::uint8_t>& bgra, int& px) {
     heldArtPx_ = px;
     ++heldArtVersion_;
     return true;
+}
+
+void Media::PlayPause(const std::wstring& sourceId) {
+    impl_->ControlSource(sourceId, [](auto& session) { session.TryTogglePlayPauseAsync(); });
+}
+
+void Media::Next(const std::wstring& sourceId) {
+    impl_->ControlSource(sourceId, [](auto& session) { session.TrySkipNextAsync(); });
+}
+
+void Media::Previous(const std::wstring& sourceId) {
+    impl_->ControlSource(sourceId, [](auto& session) { session.TrySkipPreviousAsync(); });
 }
 
 void Media::PlayPause() {

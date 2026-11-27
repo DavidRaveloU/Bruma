@@ -165,3 +165,29 @@ void RunMediaTests() {
     b.sources = 2;
     CHECK(!(a == b));
 }
+
+void RunSourceForEntryTests() {
+    using bruma::core::MediaSource;
+    using bruma::core::SourceForEntry;
+    std::vector<MediaSource> sources(3);
+    sources[0].id = L"Spotify.exe";
+    sources[1].id = L"Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic";
+    sources[2].id = L"chrome.exe";
+
+    // A classic app is matched by the name of its exe, in any case and with or without ".exe".
+    CHECK(SourceForEntry(L"C:\\Users\\x\\AppData\\Roaming\\Spotify\\Spotify.exe", sources) == 0);
+    CHECK(SourceForEntry(L"c:\\apps\\CHROME.EXE", sources) == 2);
+    sources[2].id = L"Chrome";
+    CHECK(SourceForEntry(L"C:\\Program Files\\Google\\Chrome\\chrome.exe", sources) == 2);
+
+    // A packaged app by its AppUserModelID.
+    CHECK(SourceForEntry(L"shell:AppsFolder\\Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", sources) == 1);
+    CHECK(SourceForEntry(L"SHELL:APPSFOLDER\\microsoft.zunemusic_8wekyb3d8bbwe!microsoft.zunemusic", sources) == 1);
+
+    // No session, no match: another app, a prefix of a name, an empty entry or an empty list.
+    CHECK(SourceForEntry(L"C:\\Windows\\notepad.exe", sources) == -1);
+    CHECK(SourceForEntry(L"C:\\x\\Spot.exe", sources) == -1);
+    CHECK(SourceForEntry(L"shell:AppsFolder\\Other.App!App", sources) == -1);
+    CHECK(SourceForEntry(L"", sources) == -1);
+    CHECK(SourceForEntry(L"C:\\x\\Spotify.exe", {}) == -1);
+}

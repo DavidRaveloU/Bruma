@@ -46,10 +46,19 @@ struct MediaSource {
     std::wstring id;   // the app's identity, as Windows reports it
     std::wstring name; // what to call it
     bool playing = false;
+    // What this app is playing, so a list of apps can say it without selecting each one.
+    std::wstring title;
+    std::wstring artist;
     // Order in which sources started playing: higher is later, 0 is never (since
     // Bruma started).
     unsigned long long startedAt = 0;
 };
+
+// The media session that belongs to a Dock entry (the exe path of a classic app, or
+// "shell:AppsFolder" plus a backslash and the AppUserModelID of a packaged one), as an index into
+// `sources`, or -1. A classic app matches by the name of its exe ("...\Spotify.exe" is the source
+// "Spotify.exe" or "Spotify"); a packaged one by its AppUserModelID.
+int SourceForEntry(const std::wstring& entry, const std::vector<MediaSource>& sources);
 
 // A readable name from an app identity: "Spotify.exe" is "Spotify", and
 // "TelegramMessenger.TelegramDesktop_8wekyb3d8bbwe!App" is "TelegramDesktop".

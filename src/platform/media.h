@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "core/media.h"
@@ -52,6 +53,10 @@ public:
     void Seek(long long positionMs);
     void Next();
     void Previous();
+    // The same for the session of one app, by its id, whether or not the island follows it.
+    void PlayPause(const std::wstring& sourceId);
+    void Next(const std::wstring& sourceId);
+    void Previous(const std::wstring& sourceId);
     void SetShuffle(bool on);
     // One of core::kRepeat*.
     void SetRepeat(int mode);
