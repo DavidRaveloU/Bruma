@@ -78,6 +78,9 @@ public:
     // Whether the lyric still changes what the bar draws (a line on show, or the island
     // still settling back), so the caller keeps feeding it at frame rate.
     bool LyricActive() const { return !lyric_.empty() || lyricWidth_ > 0.0f; }
+    // Whether the title is scrolling like a ticker because it does not fit its room, which
+    // needs a frame timer of its own.
+    bool MarqueeActive() const;
     // The foremost timer, for the same collapsed island. It takes the island's place
     // when it rings, or when its widget saw activity more recently than the music
     // (`preferred`), or when nothing plays. Returns true when the bar changed.
@@ -145,6 +148,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> icons_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> initialsFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> mediaText_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> mediaTicker_; // the same, never trimmed
 
     std::wstring appName_;
     float appNameWidth_ = 0.0f;
@@ -168,6 +172,11 @@ private:
     bool HasTimerChip() const { return media_.active && timer_.active && !ShowsTimer(); }
     float MediaTextAsk() const;
     float TimerChipDip() const;
+    // Where the title is drawn: the island text, after the timer chip when there is one.
+    D2D1_RECT_F CaptionBox(const ui::BarLayout& layout) const;
+    float captionWidth_ = 0.0f;       // the title as drawn, in DIP
+    long long captionSinceMs_ = 0;    // when it began to show, for the ticker
+    std::wstring captionKey_;
     std::wstring TimerExtra() const;
     std::vector<std::uint8_t> artPixels_;
     int artPx_ = 0;

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cwchar>
 
+#include "core/marquee.h"
 #include "core/names.h"
 #include "core/privacy.h"
 
@@ -42,6 +43,10 @@ constexpr int kBatteryIndex = 5; // drawn, not a glyph
 // The dots in the collapsed island that tell how many media sources there are.
 constexpr float kSourceDotRadius = 1.6f;
 constexpr float kMicDotRadius = 3.0f;
+// The room asked for the title of the collapsed island; it takes what lies free, up to this.
+constexpr float kCaptionAskDip = 176.0f;
+// The ticker fades out over this much at each end of its box.
+constexpr float kMarqueeFadeDip = 12.0f;
 constexpr float kMicDotHit = 8.0f;
 constexpr float kMicDotOffset = 5.0f; // from the island's right edge to the dot's centre
 constexpr float kSourceDotStep = 5.5f;
@@ -136,6 +141,8 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
     if (!make(th::IconFont, th::IconSize, DWRITE_TEXT_ALIGNMENT_CENTER, icons_)) return false;
     if (!make(th::UiFont, 9.0f, DWRITE_TEXT_ALIGNMENT_CENTER, initialsFormat_)) return false;
     if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_LEADING, mediaText_)) return false;
+    if (!make(th::UiFont, th::TextSize, DWRITE_TEXT_ALIGNMENT_LEADING, mediaTicker_)) return false;
+    mediaTicker_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     ui_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
     // The clock must trim with an ellipsis instead of wrapping into a second line
@@ -177,7 +184,7 @@ float Bar::TimerChipDip() const {
 
 float Bar::MediaTextAsk() const {
     if (HasTimerChip()) {
-        return (lyricWidth_ > 0.0f ? lyricWidth_ : ui::kMediaTextWidthDip) + TimerChipDip();
+        return (std::max)(lyricWidth_, kCaptionAskDip) + TimerChipDip();
     }
     if (lyricWidth_ > 0.0f && ShowsTimer() && !timer_.ringing) return lyricWidth_ + TimerChipDip();
     if (ShowsTimer()) {
@@ -185,7 +192,21 @@ float Bar::MediaTextAsk() const {
         const float label = (std::min)(7.0f * static_cast<float>(TimerExtra().size()), 120.0f);
         return label > 0.0f ? TimerChipDip() + label : 0.0f;
     }
-    return lyricWidth_;
+    return media_.active ? (std::max)(lyricWidth_, kCaptionAskDip) : lyricWidth_;
+}
+
+D2D1_RECT_F Bar::CaptionBox(const ui::BarLayout& layout) const {
+    D2D1_RECT_F box = layout.mediaText;
+    if (HasTimerChip()) box.left += TimerChipDip();
+    return box;
+}
+
+bool Bar::MarqueeActive() const {
+    if (!media_.active || ShowsTimer() || !lyric_.empty() || captionWidth_ <= 0.0f) return false;
+    const ui::BarLayout layout = Layout();
+    if (!layout.content.media) return false;
+    const D2D1_RECT_F box = CaptionBox(layout);
+    return captionWidth_ > box.right - box.left;
 }
 
 ui::BarLayout Bar::Layout() const {
@@ -228,6 +249,25 @@ void Bar::SetAvatar(std::vector<std::uint8_t> bgra, int px) {
 bool Bar::SetMedia(const core::MediaState& state) {
     if (state == media_) return false;
     media_ = state;
+    // The title's width and the moment it began to show, for the ticker.
+    const std::wstring caption = core::MediaCaption(media_);
+    if (caption != captionKey_) {
+        captionKey_ = caption;
+        captionWidth_ = 0.0f;
+        captionSinceMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count();
+        if (!caption.empty() && dwrite_ && mediaTicker_) {
+            ComPtr<IDWriteTextLayout> measure;
+            DWRITE_TEXT_METRICS metrics{};
+            if (SUCCEEDED(dwrite_->CreateTextLayout(caption.c_str(), static_cast<UINT32>(caption.size()),
+                                                    mediaTicker_.Get(), 4000.0f, 40.0f,
+                                                    measure.GetAddressOf())) &&
+                SUCCEEDED(measure->GetMetrics(&metrics))) {
+                captionWidth_ = metrics.width + 2.0f;
+            }
+        }
+    }
     // The island may have appeared or gone from under the pointer.
     hoverPlay_ = false;
     hoverIdle_ = false;
@@ -857,8 +897,51 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                 drawLyric(textBox);
             } else {
                 const std::wstring caption = core::MediaCaption(media_);
-                context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
-                                  textBox, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                const float boxWidth = textBox.right - textBox.left;
+                if (captionWidth_ > boxWidth) {
+                    // Too long for its room: a ticker, faded at both ends of the box.
+                    const long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                              std::chrono::steady_clock::now().time_since_epoch())
+                                              .count();
+                    const float offset =
+                        core::MarqueeOffset(now - captionSinceMs_, captionWidth_, boxWidth);
+                    const float repeat = core::MarqueePeriodDip(captionWidth_);
+                    const float fade = (std::min)(kMarqueeFadeDip, boxWidth * 0.25f) / boxWidth;
+                    const D2D1_GRADIENT_STOP stops[4] = {{0.0f, D2D1::ColorF(0, 0.0f)},
+                                                         {fade, D2D1::ColorF(0, 1.0f)},
+                                                         {1.0f - fade, D2D1::ColorF(0, 1.0f)},
+                                                         {1.0f, D2D1::ColorF(0, 0.0f)}};
+                    ComPtr<ID2D1GradientStopCollection> collection;
+                    ComPtr<ID2D1LinearGradientBrush> mask;
+                    const bool masked =
+                        SUCCEEDED(context->CreateGradientStopCollection(stops, 4, collection.GetAddressOf())) &&
+                        SUCCEEDED(context->CreateLinearGradientBrush(
+                            D2D1::LinearGradientBrushProperties(D2D1::Point2F(textBox.left, 0.0f),
+                                                                D2D1::Point2F(textBox.right, 0.0f)),
+                            collection.Get(), mask.GetAddressOf()));
+                    if (masked) {
+                        context->PushLayer(D2D1::LayerParameters1(textBox, nullptr,
+                                                                  D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                                  D2D1::IdentityMatrix(), 1.0f, mask.Get(),
+                                                                  D2D1_LAYER_OPTIONS1_NONE),
+                                           nullptr);
+                    } else {
+                        context->PushAxisAlignedClip(textBox, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    }
+                    for (int copy = 0; copy < 2; ++copy) {
+                        const float left = textBox.left - offset + repeat * static_cast<float>(copy);
+                        context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()),
+                                          mediaTicker_.Get(),
+                                          D2D1::RectF(left, textBox.top, left + captionWidth_ + 4.0f,
+                                                      textBox.bottom),
+                                          text.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    }
+                    if (masked) context->PopLayer();
+                    else context->PopAxisAlignedClip();
+                } else {
+                    context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
+                                      textBox, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
             }
 
             // One dot per app with a session, the followed one in the accent colour.

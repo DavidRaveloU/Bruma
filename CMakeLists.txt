@@ -22,6 +22,7 @@ add_library(bruma_core STATIC
     src/platform/weather.cpp
     src/core/media.cpp
     src/core/lyrics.cpp
+    src/core/marquee.cpp
     src/core/privacy.cpp
     src/core/names.cpp
     src/core/desktops.cpp
@@ -173,6 +174,7 @@ add_executable(bruma_tests
     tests/weather_layout_tests.cpp
     tests/media_tests.cpp
     tests/lyrics_tests.cpp
+    tests/marquee_tests.cpp
     tests/privacy_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp

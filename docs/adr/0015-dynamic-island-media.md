@@ -16,7 +16,9 @@ the left pill by ADR 0014, will live inside the expanded island later.
   every player that integrates with Windows works without per-app code. A worker
   thread polls twice a second and hands over snapshots (`platform::Media`); the UI
   thread never waits on WinRT. The cover is decoded only when the track changes.
-- **Collapsed.** Cover, one line "Title - Artist" trimmed with an ellipsis, and a
+- **Collapsed.** Cover, one line "Title - Artist" (about 176 DIP when the bar has the room;
+  a title that still does not fit scrolls like a ticker, with a wait at the start and both
+  ends faded, `core/marquee.h`), and a
   play/pause button that controls the session. It takes the room the placeholder
   took, so the breakpoints in `ui/layout.cpp` are unchanged. With no session the
   island is not drawn and hits nothing.

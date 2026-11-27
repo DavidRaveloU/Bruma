@@ -243,14 +243,16 @@ bruma::shell::Bar::LyricGlance CurrentLyric() {
 // still settling, a frame timer so the sweep runs smoothly; it stops when the lyric goes.
 bool UpdateLyricBar(HWND hwnd) {
     static bool framing = false;
-    const bool changed = gBar.SetLyric(CurrentLyric());
-    const bool wanted = gBar.LyricActive();
+    // With the lyrics off the island never asks for them; the frame timer still serves a
+    // title that scrolls.
+    const bool changed = gBar.SetLyric(gLyricsOn ? CurrentLyric() : bruma::shell::Bar::LyricGlance{});
+    const bool wanted = gBar.LyricActive() || gBar.MarqueeActive();
     if (wanted && !framing) framing = SetTimer(hwnd, kLyricTimerId, kLyricFrameMs, nullptr) != 0;
     else if (!wanted && framing) {
         KillTimer(hwnd, kLyricTimerId);
         framing = false;
     }
-    return changed;
+    return changed || gBar.MarqueeActive();
 }
 
 bool SyncTimers() {
@@ -353,7 +355,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             }
         }
         if (gBar.SetMedia(gMedia.State())) dirty = true;
-        if (gLyricsOn && UpdateLyricBar(hwnd)) dirty = true;
+        if (UpdateLyricBar(hwnd)) dirty = true;
         if (gMicDot) {
             gMicPrivacy.Poll();
             if (gBar.SetMicInUse(gMicPrivacy.InUse(), gMicPrivacy.App())) dirty = true;
