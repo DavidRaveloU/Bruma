@@ -5,16 +5,21 @@
 
 namespace bruma::core {
 
-CoverCrop ComputeCoverCrop(unsigned sourceWidth, unsigned sourceHeight, int px) {
-    const double width = (std::max)(1u, sourceWidth);
-    const double height = (std::max)(1u, sourceHeight);
-    const double fill = px / (std::min)(width, height);
+CoverCrop ComputeFillCrop(unsigned sourceWidth, unsigned sourceHeight, int width, int height) {
+    const double sw = (std::max)(1u, sourceWidth);
+    const double sh = (std::max)(1u, sourceHeight);
+    // Scaled until both sides cover the target, whichever side that takes.
+    const double fill = (std::max)(width / sw, height / sh);
     CoverCrop crop;
-    crop.scaledWidth = (std::max)(px, static_cast<int>(std::lround(width * fill)));
-    crop.scaledHeight = (std::max)(px, static_cast<int>(std::lround(height * fill)));
-    crop.x = (crop.scaledWidth - px) / 2;
-    crop.y = (crop.scaledHeight - px) / 2;
+    crop.scaledWidth = (std::max)(width, static_cast<int>(std::lround(sw * fill)));
+    crop.scaledHeight = (std::max)(height, static_cast<int>(std::lround(sh * fill)));
+    crop.x = (crop.scaledWidth - width) / 2;
+    crop.y = (crop.scaledHeight - height) / 2;
     return crop;
+}
+
+CoverCrop ComputeCoverCrop(unsigned sourceWidth, unsigned sourceHeight, int px) {
+    return ComputeFillCrop(sourceWidth, sourceHeight, px, px);
 }
 
 } // namespace bruma::core

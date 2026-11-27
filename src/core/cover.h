@@ -13,4 +13,7 @@ struct CoverCrop {
 
 CoverCrop ComputeCoverCrop(unsigned sourceWidth, unsigned sourceHeight, int px);
 
+// The same for a rectangle of any proportions: a wallpaper thumbnail is 16:9.
+CoverCrop ComputeFillCrop(unsigned sourceWidth, unsigned sourceHeight, int width, int height);
+
 } // namespace bruma::core

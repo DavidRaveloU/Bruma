@@ -26,12 +26,14 @@
 #include "shell/battery_panel.h"
 #include "shell/account_panel.h"
 #include "shell/clipboard_page.h"
+#include "shell/wallpaper_page.h"
 #include "shell/timer_page.h"
 #include "platform/lyrics.h"
 #include "platform/mic_privacy.h"
 #include "shell/weather_page.h"
 #include "platform/timers.h"
 #include "platform/weather.h"
+#include "platform/wallpaper.h"
 #include "shell/island_panel.h"
 #include "shell/media_page.h"
 #include "shell/app_menu_panel.h"
@@ -85,6 +87,8 @@ bruma::shell::AccountPanel gAccountPanel;
 bruma::shell::IslandPanel gIslandPanel;
 bruma::shell::MediaPage gMediaPage;
 bruma::shell::ClipboardPage gClipboardPage;
+bruma::platform::Wallpapers gWallpapers;
+bruma::shell::WallpaperPage gWallpaperPage;
 bruma::platform::TimerService gTimers;
 bruma::platform::WeatherService gWeather;
 bruma::platform::LyricsService gLyrics;
@@ -569,6 +573,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // A yellow dot beside the collapsed island while an app uses the microphone;
     // `mic.dot=0` in settings.ini turns it off.
     gMicDot = gSettings.GetBool("mic.dot", true);
+    // The folder the wallpaper tab shows; `wallpaper.dir` in settings.ini overrides it.
+    {
+        const std::string folder = gSettings.Get("wallpaper.dir");
+        gWallpapers.SetFolder(folder.empty() ? bruma::platform::Wallpapers::DefaultFolder()
+                                             : bruma::core::Utf8ToWide(folder));
+        gWallpapers.Start();
+    }
     // The lyrics ask lrclib.net for the song playing. `lyrics=0` in settings.ini turns them
     // off; `lyrics.offset` (ms) shifts the timing, positive for earlier.
     if (gSettings.GetBool("lyrics", true)) {
@@ -700,7 +711,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         !gMediaPage.Create(gIslandPanel.Factory(), gMedia, gLyrics) ||
         !gTimerPage.Create(gIslandPanel.Factory(), gTimers) ||
         !gWeatherPage.Create(gIslandPanel.Factory(), gWeather) ||
-        !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory)) {
+        !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory) ||
+        !gWallpaperPage.Create(gIslandPanel.Factory(), gWallpapers)) {
         core::Log(L"app: island panel create failed");
     }
     gIslandPanel.AddPage(gMediaPage);
@@ -709,6 +721,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // with nothing playing the island opens on the weather (the clipboard when there is none).
     gIslandPanel.AddPage(gWeatherPage);
     gIslandPanel.AddPage(gClipboardPage);
+    gIslandPanel.AddPage(gWallpaperPage);
     gPanels.Register(Slot::Island, gIslandPanel);
 
     // Only the length is logged: what was copied stays out of the log.
@@ -761,6 +774,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         DispatchMessageW(&message);
     }
     // Hands every icon back to the Windows taskbar.
+    gWallpapers.Stop();
     gTray.Stop();
     gNetwork.Shutdown();
     // Release the watcher before the apartment goes away.

@@ -87,6 +87,8 @@ inline constexpr wchar_t View[] = L"\uE7B3";
 inline constexpr wchar_t Hide[] = L"\uED1A";
 inline constexpr wchar_t Check[] = L"\uE73E";
 inline constexpr wchar_t Timer[] = L"\uE916";
+inline constexpr wchar_t Picture[] = L"\uEB9F";
+inline constexpr wchar_t ChevronLeft[] = L"\uE76B";
 } // namespace glyph
 
 } // namespace bruma::ui::theme

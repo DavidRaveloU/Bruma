@@ -28,6 +28,14 @@ void RunCoverTests() {
     CHECK(none.scaledWidth >= 128 && none.scaledHeight >= 128);
     CHECK(none.x >= 0 && none.y >= 0);
 
+    // A 16:9 target from a 4:3 photo and from an ultrawide one.
+    CoverCrop photo = ComputeFillCrop(1600, 1200, 320, 180);
+    CHECK(photo.scaledWidth == 320 && photo.scaledHeight == 240);
+    CHECK(photo.x == 0 && photo.y == 30);
+    CoverCrop ultra = ComputeFillCrop(3440, 1440, 320, 180);
+    CHECK(ultra.scaledHeight == 180 && ultra.scaledWidth == 430);
+    CHECK(ultra.x == (430 - 320) / 2 && ultra.y == 0);
+
     // The crop always fits inside the scaled image.
     for (unsigned w = 16; w <= 4000; w += 137) {
         for (unsigned h = 16; h <= 4000; h += 211) {

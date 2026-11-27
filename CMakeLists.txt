@@ -25,6 +25,7 @@ add_library(bruma_core STATIC
     src/core/cover.cpp
     src/core/marquee.cpp
     src/core/privacy.cpp
+    src/core/wallpaper.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -61,6 +62,7 @@ add_library(bruma_platform STATIC
     src/platform/http.cpp
     src/platform/lyrics.cpp
     src/platform/mic_privacy.cpp
+    src/platform/wallpaper.cpp
     src/platform/media.cpp
     src/platform/network.cpp
     src/platform/app_launch.cpp
@@ -93,6 +95,7 @@ add_library(bruma_ui STATIC
     src/ui/transport_icons.cpp
     src/ui/island_layout.cpp
     src/ui/clipboard_layout.cpp
+    src/ui/wallpaper_layout.cpp
     src/ui/timer_layout.cpp
     src/ui/weather_layout.cpp
     src/ui/banner_sky.cpp
@@ -118,6 +121,7 @@ add_library(bruma_shell STATIC
     src/shell/lyrics_view.cpp
     src/shell/media_page.cpp
     src/shell/clipboard_page.cpp
+    src/shell/wallpaper_page.cpp
     src/shell/panel_motion.cpp
     src/shell/weather_page.cpp
     src/shell/timer_page.cpp
@@ -144,7 +148,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -178,6 +182,7 @@ add_executable(bruma_tests
     tests/cover_tests.cpp
     tests/marquee_tests.cpp
     tests/privacy_tests.cpp
+    tests/wallpaper_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp
