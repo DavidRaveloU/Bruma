@@ -72,6 +72,8 @@ struct Result {
     std::wstring title;
     std::wstring subtitle;
     std::wstring id; // parsing name, the calculator's answer, or the URL
+    std::wstring description;
+    platform::AppEntry app; // for an app: what the icon loader needs
 };
 
 std::wstring UsagePath() {
@@ -148,7 +150,19 @@ struct Spotlight::Impl {
     struct IndexedApp {
         platform::AppEntry app;
         std::wstring folded;
+        std::wstring foldedDesc;
     };
+
+    static Result AppResult(const platform::AppEntry& app) {
+        Result result;
+        result.kind = Kind::App;
+        result.title = app.name;
+        result.subtitle = app.packaged ? L"Store" : L"Application";
+        result.id = app.parsing;
+        result.description = app.description;
+        result.app = app;
+        return result;
+    }
     std::mutex indexLock;
     std::vector<IndexedApp> index;
     std::chrono::steady_clock::time_point indexedAt{};
@@ -260,6 +274,7 @@ struct Spotlight::Impl {
             for (platform::AppEntry& app : apps) {
                 IndexedApp indexed;
                 indexed.folded = core::Fold(app.name);
+                indexed.foldedDesc = core::Fold(app.description);
                 indexed.app = std::move(app);
                 fresh.push_back(std::move(indexed));
             }
@@ -293,8 +308,7 @@ struct Spotlight::Impl {
             std::stable_sort(favourites.begin(), favourites.end(),
                              [](const auto& a, const auto& b) { return a.first > b.first; });
             for (size_t i = 0; i < favourites.size() && i < kMaxSuggestions; ++i) {
-                s.results.push_back({Kind::App, favourites[i].second->app.name, L"Application",
-                                     favourites[i].second->app.parsing});
+                s.results.push_back(AppResult(favourites[i].second->app));
             }
             s.selected = 0;
             return;
@@ -310,14 +324,19 @@ struct Spotlight::Impl {
         {
             std::lock_guard<std::mutex> lock(indexLock);
             for (const IndexedApp& app : index) {
-                const int match = core::MatchScore(app.folded, trimmed);
+                int match = core::MatchScore(app.folded, trimmed);
+                // What the program says it is also finds it, at half the weight of its name, and only
+                // for a query long enough not to match everything.
+                if (trimmed.size() >= 3 && !app.foldedDesc.empty()) {
+                    match = std::max(match, core::MatchScore(app.foldedDesc, trimmed) / 2);
+                }
                 if (match == 0) continue;
                 const auto it = usage.find(app.app.parsing);
                 scored.push_back({core::RankScore(match, it == usage.end() ? 0 : it->second), &app});
             }
             std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
             for (size_t i = 0; i < scored.size() && i < static_cast<size_t>(kMaxApps); ++i) {
-                s.results.push_back({Kind::App, scored[i].second->app.name, L"Application", scored[i].second->app.parsing});
+                s.results.push_back(AppResult(scored[i].second->app));
             }
         }
 
@@ -535,12 +554,12 @@ struct Spotlight::Impl {
     // Starts loading what is not cached yet, if no load is running (the next one is picked up
     // when this one reports in).
     void LoadMissingIcons() {
-        std::vector<std::wstring> missing;
+        std::vector<platform::AppEntry> missing;
         for (const Result& result : s.results) {
             if (result.kind != Kind::App) continue;
             bool known = false;
             CachedIcon(result.id, known);
-            if (!known) missing.push_back(result.id);
+            if (!known) missing.push_back(result.app);
         }
         if (missing.empty() || iconBusy.exchange(true)) return;
         if (iconThread.joinable()) iconThread.join();
@@ -548,10 +567,10 @@ struct Spotlight::Impl {
         const HWND notify = messageWindow;
         iconThread = std::thread([this, missing, px, notify] {
             const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            for (const std::wstring& id : missing) {
-                auto pixels = platform::LoadAppIcon(id, px);
+            for (const platform::AppEntry& app : missing) {
+                auto pixels = platform::LoadAppIcon(app, px);
                 std::lock_guard<std::mutex> lock(iconLock);
-                icons[id] = pixels;
+                icons[app.parsing] = pixels;
             }
             if (SUCCEEDED(com)) CoUninitialize();
             iconBusy = false;
@@ -697,8 +716,17 @@ struct Spotlight::Impl {
                      DWRITE_TEXT_ALIGNMENT_CENTER);
             }
 
-            Text(c, b, result.title, s.rowFont.Get(), D2D1::RectF(iconRect.right + 12, row.top, row.right - 120, row.bottom),
-                 th::Text);
+            const float titleLeft = iconRect.right + 12;
+            Text(c, b, result.title, s.rowFont.Get(), D2D1::RectF(titleLeft, row.top, row.right - 120, row.bottom), th::Text);
+            // What the program says it is, beside its name; it is clipped before it reaches the type.
+            if (!result.description.empty()) {
+                const float descLeft = titleLeft + TextWidth(result.title, s.rowFont.Get()) + 10;
+                const float descRight = row.right - 112;
+                if (descRight - descLeft > 40) {
+                    Text(c, b, result.description, s.chipFont.Get(), D2D1::RectF(descLeft, row.top, descRight, row.bottom),
+                         WithAlpha(th::TextDim, 0.9f));
+                }
+            }
             Text(c, b, result.subtitle, s.rowFont.Get(), D2D1::RectF(row.right - 200, row.top, row.right - 12, row.bottom),
                  WithAlpha(th::TextDim, 0.85f), DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
