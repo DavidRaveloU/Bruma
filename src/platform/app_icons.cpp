@@ -310,13 +310,16 @@ std::shared_ptr<const AppIconPixels> LoadAppIcon(const AppEntry& app, int px) {
     } else {
         // 1. The icon the shortcut declares: the only one some tools (.msc, iconless launchers) have.
         if (!app.iconPath.empty()) best = FileIcon(app.iconPath, app.iconIndex);
-        // 2. The shell's image, unless it is blank.
+        // 2. A plain program (no arguments) knows its own icon best: the shell's 256 px image of some
+        //    exes is a mostly empty plate, while the exe carries the real artwork.
+        if (!HasVisiblePixels(best) && app.args.empty()) best = FileIcon(app.target, 0);
+        // 3. The shell's image, unless it is blank.
         Pix shell;
         if (!HasVisiblePixels(best)) {
             shell = ShellImage(app.parsing, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK);
             if (HasVisiblePixels(shell)) best = shell;
         }
-        // 3. When the shell fails (system tools, advertised shortcuts, icons in an installer cache):
+        // 4. When the shell fails (system tools, advertised shortcuts, icons in an installer cache):
         //    the program's own resources, then what Explorer would show.
         if (!HasVisiblePixels(best)) best = FileIcon(app.target, 0);
         if (!HasVisiblePixels(best)) best = SystemImageListIcon(app.target, nullptr);
