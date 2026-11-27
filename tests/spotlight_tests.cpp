@@ -4,6 +4,7 @@
 
 #include "core/calc.h"
 #include "core/spotlight_match.h"
+#include "core/usage_log.h"
 
 using namespace bruma::core;
 
@@ -96,4 +97,35 @@ void RunSpotlightTests() {
     CHECK(FormatNumber(1024.0) == L"1024");
     CHECK(FormatNumber(-0.0) == L"0");
     CHECK(FormatNumber(1.0 / 3.0) == L"0.3333333333");
+    // The usage log: round trip, tolerant parsing, and a hard limit on its size.
+    {
+        UsageCounts counts;
+        CountUse(counts, L"chrome");
+        CountUse(counts, L"chrome");
+        CountUse(counts, L"code");
+        CHECK(counts[L"chrome"] == 2 && counts[L"code"] == 1);
+        const std::wstring text = FormatUsage(counts);
+        CHECK(text == L"2\tchrome\n1\tcode\n");
+        CHECK(ParseUsage(text) == counts);
+        // Repeated ids add up; bad lines are skipped; CRLF is accepted.
+        const UsageCounts parsed = ParseUsage(L"3\ta\r\n2\ta\nnotab\n\tnoid\nx\tb\n0\tz\n-1\ty\n");
+        CHECK(parsed.size() == 1 && parsed.at(L"a") == 5);
+        // A line that is not one of ours (far too long) is ignored, not parsed.
+        CHECK(ParseUsage(L"1\t" + std::wstring(kMaxUsageLine + 10, L'x') + L"\n").empty());
+        // Ids that would break the format are not counted.
+        UsageCounts odd;
+        CountUse(odd, L"");
+        CountUse(odd, L"a\tb");
+        CountUse(odd, L"a\nb");
+        CHECK(odd.empty());
+        // Growth is bounded: the least used go, the newest stays.
+        UsageCounts big;
+        for (size_t i = 0; i < kMaxUsageEntries + 50; ++i) {
+            CountUse(big, L"app" + std::to_wstring(i));
+            if (i < 10) CountUse(big, L"app" + std::to_wstring(i)); // the first ten are used twice
+        }
+        CHECK(big.size() == kMaxUsageEntries);
+        CHECK(big.count(L"app0") == 1 && big.count(L"app" + std::to_wstring(kMaxUsageEntries + 49)) == 1);
+        CHECK(ParseUsage(FormatUsage(big)).size() == kMaxUsageEntries);
+    }
 }

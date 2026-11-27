@@ -35,6 +35,7 @@ add_library(bruma_core STATIC
     src/core/snip_geometry.cpp
     src/core/snip_naming.cpp
     src/core/spotlight_match.cpp
+    src/core/usage_log.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -75,6 +76,7 @@ add_library(bruma_platform STATIC
     src/platform/audio_spectrum.cpp
     src/platform/input_language.cpp
     src/platform/hotkeys.cpp
+    src/platform/app_index.cpp
     src/platform/guard_launch.cpp
     src/platform/screen_capture.cpp
     src/platform/image_output.cpp

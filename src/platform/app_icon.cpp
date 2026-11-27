@@ -76,6 +76,8 @@ bool EndsWithExe(const std::wstring& id) {
 
 } // namespace
 
+std::shared_ptr<const AppIconPixels> AppIconForItem(const std::wstring& parsingName) { return FromItem(parsingName); }
+
 std::shared_ptr<const AppIconPixels> AppIconFor(const std::wstring& sourceId) {
     static std::map<std::wstring, std::shared_ptr<const AppIconPixels>> cache;
     const auto cached = cache.find(sourceId);
