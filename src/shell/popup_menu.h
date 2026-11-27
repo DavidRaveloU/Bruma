@@ -1,0 +1,50 @@
+#pragma once
+#include <windows.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace bruma::gfx {
+struct Device;
+}
+
+namespace bruma::shell {
+
+struct MenuItem {
+    int id = 0;
+    std::wstring label;
+    bool separator = false;
+    bool enabled = true;
+    bool danger = false; // drawn in red: an action that closes or removes something
+};
+
+// A context menu in Bruma's own style (the Dock's glass), which replaces the system's popup menu:
+// that one cannot be styled, and it opened behind the Dock. It takes the foreground, so a click
+// anywhere else, or Esc, closes it; Up / Down / Enter work too.
+//
+// UI thread only. `onChoose` runs once, after the menu has closed, with the id of the row.
+class PopupMenu {
+public:
+    PopupMenu();
+    ~PopupMenu();
+    PopupMenu(const PopupMenu&) = delete;
+    PopupMenu& operator=(const PopupMenu&) = delete;
+
+    bool Create(HINSTANCE instance, gfx::Device& device);
+    void Destroy();
+
+    // Opens the menu above a point: its bottom edge is at `bottomY` and it is centred on
+    // `anchorX` (screen pixels), kept inside `monitor`.
+    void ShowAbove(std::vector<MenuItem> items, int anchorX, int bottomY, const RECT& monitor,
+                   std::function<void(int)> onChoose);
+    void Hide();
+    bool Visible() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace bruma::shell

@@ -1,6 +1,7 @@
 #include "shell/dock.h"
 
 #include "shell/dock_preview.h"
+#include "shell/popup_menu.h"
 
 #include <d2d1_3.h>
 #include <shellapi.h>
@@ -101,6 +102,7 @@ struct Dock::Impl {
     std::vector<float> scales, targets; // the size of each icon now and where it is heading
     bool animating = false;
     DockPreview preview;
+    PopupMenu menu;
     bool previewTimerOn = false;
     std::wstring previewEntry; // the app whose card is open
     int shownHover = -1; // the icon `hoverSince` counts for
@@ -233,7 +235,10 @@ void Dock::Impl::Place() {
     const int left = monitor.left + ((monitor.right - monitor.left) - width) / 2;
     const int top = monitor.bottom - height;
     SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
-                 SWP_NOACTIVATE | (hiddenForFullscreen ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+                 SWP_NOACTIVATE | (hiddenForFullscreen ? SWP_HIDEWINDOW : SWP_SHOWWINDOW) |
+                     // Raised again only when it first appears: raising it every time it resizes put it above
+                     // a menu or a card that opened after it.
+                     (IsWindowVisible(hwnd) ? SWP_NOZORDER : 0));
     platform::ReserveBottomOfPrimary(Px(ui::DockReservedDip(layout)));
 }
 
@@ -377,7 +382,7 @@ void Dock::Impl::Paint() {
         }
 
         // The name of the icon under the pointer, in a little glass plate above it.
-        if (!preview.Visible() && hover >= 0 && hover < static_cast<int>(items.size()) && !items[static_cast<size_t>(hover)].label.empty()) {
+        if (!preview.Visible() && !menu.Visible() && hover >= 0 && hover < static_cast<int>(items.size()) && !items[static_cast<size_t>(hover)].label.empty()) {
             const std::wstring& name = items[static_cast<size_t>(hover)].label;
             ComPtr<IDWriteTextLayout> measured;
             if (SUCCEEDED(dwrite->CreateTextLayout(name.c_str(), static_cast<UINT32>(name.size()), labelFormat.Get(),
@@ -463,7 +468,7 @@ void Dock::Impl::StopPreviewTimer() {
 void Dock::Impl::ShowPreview(int index) {
     if (index < 0 || index >= static_cast<int>(items.size()) || layout.icon.empty()) return;
     const core::DockItem& item = items[static_cast<size_t>(index)];
-    if (!item.running()) return;
+    if (!item.running() || menu.Visible()) return;
     RECT window{};
     GetWindowRect(hwnd, &window);
     const ui::DockFrame plain = ui::ArrangeFrame(layout, std::vector<float>(layout.icon.size(), 1.0f));
@@ -543,40 +548,56 @@ void Dock::Impl::OnClick(int index) {
     Refresh();
 }
 
-void Dock::Impl::OnContextMenu(int index, POINT screen) {
-    if (index < 0 || index >= static_cast<int>(items.size())) return;
+void Dock::Impl::OnContextMenu(int index, POINT) {
+    if (index < 0 || index >= static_cast<int>(items.size()) || layout.icon.empty()) return;
     const core::DockItem item = items[static_cast<size_t>(index)];
-    HMENU menu = CreatePopupMenu();
-    if (!menu) return;
-    AppendMenuW(menu, MF_STRING, kOpen, item.running() ? L"Show" : L"Open");
-    AppendMenuW(menu, MF_STRING, kPin, item.pinned ? L"Remove from Dock" : L"Keep in Dock");
-    if (item.running()) AppendMenuW(menu, MF_STRING, kClose, item.windows.size() > 1 ? L"Close all windows" : L"Close");
+    preview.Hide();
 
-    // A menu closes on a click elsewhere only if its owner is the foreground window.
-    platform::BringToFront(hwnd);
-    const UINT chosen = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_CENTERALIGN,
-                                                         screen.x, screen.y, 0, hwnd, nullptr));
-    DestroyMenu(menu);
-    PostMessageW(hwnd, WM_NULL, 0, 0);
-
-    switch (chosen) {
-    case kOpen:
-        OnClick(index);
-        break;
-    case kPin:
-        pins = core::TogglePin(pins, item.entry);
-        SavePins();
-        items.clear(); // rebuilt below, so the pin shows at once
-        Refresh();
-        break;
-    case kClose:
-        for (const unsigned long long window : item.windows) {
-            platform::PerformWindowAction(reinterpret_cast<HWND>(window), core::WindowAction::Close);
-        }
-        break;
-    default:
-        break;
+    std::vector<MenuItem> rows;
+    rows.push_back({kOpen, item.running() ? L"Show" : L"Open"});
+    rows.push_back({0, L"", true});
+    rows.push_back({kPin, item.pinned ? L"Remove from Dock" : L"Keep in Dock"});
+    if (item.running()) {
+        rows.push_back({0, L"", true});
+        MenuItem close{kClose, item.windows.size() > 1 ? L"Close all windows" : L"Close window"};
+        close.danger = true;
+        rows.push_back(close);
     }
+
+    // Above the pill, centred on the icon.
+    RECT window{};
+    GetWindowRect(hwnd, &window);
+    const ui::DockFrame plain = ui::ArrangeFrame(layout, std::vector<float>(layout.icon.size(), 1.0f));
+    const D2D1_RECT_F icon = plain.icon[static_cast<size_t>(index)];
+    const int anchorX = window.left + Px(OriginX() + (icon.left + icon.right) / 2.0f);
+    const int bottomY = window.top + Px(OriginY()) - Px(14.0f);
+
+    menu.ShowAbove(std::move(rows), anchorX, bottomY, platform::MonitorRect(hwnd), [this, item](int id) {
+        switch (id) {
+        case kOpen:
+            if (item.running()) {
+                platform::ActivateWindow(reinterpret_cast<HWND>(item.windows.front()));
+            } else {
+                const auto found = std::find_if(items.begin(), items.end(), [&](const core::DockItem& i) { return core::SameEntry(i.entry, item.entry); });
+                if (found != items.end()) OnClick(static_cast<int>(found - items.begin()));
+            }
+            break;
+        case kPin:
+            pins = core::TogglePin(pins, item.entry);
+            SavePins();
+            items.clear(); // rebuilt below, so the pin shows at once
+            Refresh();
+            break;
+        case kClose:
+            for (const unsigned long long window : item.windows) {
+                platform::PerformWindowAction(reinterpret_cast<HWND>(window), core::WindowAction::Close);
+            }
+            break;
+        default:
+            break;
+        }
+    });
+    Paint(); // the name label gives way to the menu
 }
 
 LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -693,6 +714,7 @@ bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStor
     if (!impl->preview.Create(instance, device, media, [impl] { return impl->pointerActive; })) {
         core::Log(L"dock: the preview card could not be created");
     }
+    if (!impl->menu.Create(instance, device)) core::Log(L"dock: the context menu could not be created");
     if (taskbar) taskbar->SetBottomOwned(true);
     impl_->Refresh();
     SetTimer(impl_->hwnd, kPollTimer, kPollMs, nullptr);
@@ -707,6 +729,7 @@ void Dock::Stop() {
     KillTimer(impl_->hwnd, kPollTimer);
     KillTimer(impl_->hwnd, kAnimTimer);
     KillTimer(impl_->hwnd, kPreviewTimer);
+    impl_->menu.Destroy();
     impl_->preview.Destroy();
     // The edge goes back before the window does, so nothing is left reserved for a Dock that is gone.
     platform::ReleaseBottomOfPrimary();
