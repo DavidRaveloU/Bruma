@@ -37,6 +37,8 @@ add_library(bruma_core STATIC
     src/core/app_meta.cpp
     src/core/spotlight_match.cpp
     src/core/wox_match.cpp
+    src/core/version.cpp
+    src/core/release_info.cpp
     src/core/usage_log.cpp
     src/core/names.cpp
     src/core/desktops.cpp
@@ -216,6 +218,7 @@ add_executable(bruma_tests
     tests/guard_policy_tests.cpp
     tests/snip_tests.cpp
     tests/spotlight_tests.cpp
+    tests/update_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp
