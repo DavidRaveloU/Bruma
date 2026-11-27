@@ -3,6 +3,7 @@
 #include <mmsystem.h>
 
 #include <algorithm>
+#include <map>
 #include <cstdlib>
 #include <string>
 #include <shellapi.h>
@@ -98,6 +99,7 @@ bruma::platform::Media gMedia;
 bruma::core::ClipboardHistory gClipboardHistory;
 bruma::platform::ClipboardWatcher gClipboardWatcher;
 bruma::core::ConnectionTracker gConnections;
+std::map<wchar_t, std::wstring> gDriveNames; // announced drives, by letter, for when they leave
 // Set where a notice is raised outside the tick, so the next tick repaints the bar.
 std::atomic<bool> gNoticeFresh{false};
 const ULONGLONG gStartedAtMs = GetTickCount64();
@@ -346,6 +348,19 @@ void ToggleForemostTimer() {
     else gTimers.Set().Pause(id, now);
 }
 
+// A drive was unplugged: it is gone, so the name it had comes from when it arrived.
+bool SetDriveGoneNotice(unsigned long unitMask) {
+    using namespace bruma;
+    const std::wstring letters = core::DriveLettersFromMask(unitMask);
+    if (letters.empty()) return false;
+    const auto known = gDriveNames.find(letters[0]);
+    if (known == gDriveNames.end()) return false; // never announced (fixed disk, network share)
+    const std::wstring title = known->second;
+    gDriveNames.erase(known);
+    core::Log(L"island: drive %lc: removed", letters[0]);
+    return gBar.SetNotice({L"", title, L"Disconnected · " + std::wstring(1, letters[0]) + L":"});
+}
+
 // A drive was plugged in: "Backup  Connected - E:" on the island. True when the bar changed.
 bool SetDriveNotice(unsigned long unitMask) {
     using namespace bruma;
@@ -357,6 +372,7 @@ bool SetDriveNotice(unsigned long unitMask) {
     wchar_t label[MAX_PATH + 1] = L"";
     GetVolumeInformationW(root.c_str(), label, MAX_PATH, nullptr, nullptr, nullptr, nullptr, 0);
     const std::wstring title = label[0] ? label : (type == DRIVE_REMOVABLE ? L"USB drive" : L"Drive");
+    gDriveNames[letters[0]] = title;
     core::Log(L"island: drive %lc: connected", letters[0]);
     return gBar.SetNotice({L"\uE88E", title, L"Connected \u00B7 " + std::wstring(1, letters[0]) + L":"});
 }
@@ -383,6 +399,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // sign of a Bluetooth connection the watcher can miss; a volume arriving is a drive.
         if (wParam == DBT_DEVNODES_CHANGED) {
             gBluetooth.Nudge();
+        } else if (wParam == DBT_DEVICEREMOVECOMPLETE && lParam) {
+            const auto* header = reinterpret_cast<const DEV_BROADCAST_HDR*>(lParam);
+            if (header->dbch_devicetype == DBT_DEVTYP_VOLUME) {
+                const auto* volume = reinterpret_cast<const DEV_BROADCAST_VOLUME*>(lParam);
+                if (!(volume->dbcv_flags & (DBTF_MEDIA | DBTF_NET)) && SetDriveGoneNotice(volume->dbcv_unitmask)) {
+                    Paint(hwnd);
+                }
+            }
         } else if (wParam == DBT_DEVICEARRIVAL && lParam) {
             const auto* header = reinterpret_cast<const DEV_BROADCAST_HDR*>(lParam);
             if (header->dbch_devicetype == DBT_DEVTYP_VOLUME) {
@@ -456,7 +480,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             gBluetoothPanel.Refresh();
             // Devices already connected when Bruma starts are read in the first seconds; they are not news.
             const bool settled = GetTickCount64() - gStartedAtMs > kNoticeQuietMs;
-            for (const std::wstring& name : gConnections.Observe(gBluetooth.Devices())) {
+            const std::vector<std::wstring> arrived = gConnections.Observe(gBluetooth.Devices());
+            // With the radio off every device drops at once, which is the switch and not news.
+            const std::vector<std::wstring> left = gBluetooth.Adapter() == bruma::core::BluetoothAdapterState::On
+                                                       ? gConnections.Left()
+                                                       : std::vector<std::wstring>{};
+            if (settled && !left.empty()) {
+                PlaySoundW(L"DeviceDisconnect", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, left.front(), L"Disconnected"})) dirty = true;
+            }
+            for (const std::wstring& name : arrived) {
                 core::Log(L"island: bluetooth device connected%ls", settled ? L"" : L" (too early to announce)");
                 if (!settled) continue;
                 // The sound Windows plays for a USB device, so a Bluetooth connection is heard the same way

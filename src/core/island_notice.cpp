@@ -6,17 +6,21 @@
 namespace bruma::core {
 
 std::vector<std::wstring> ConnectionTracker::Observe(const std::vector<BluetoothDeviceInfo>& devices) {
-    std::vector<std::wstring> now;
+    std::vector<Link> now;
     std::vector<std::wstring> arrived;
+    const auto has = [](const std::vector<Link>& links, const std::wstring& key) {
+        return std::any_of(links.begin(), links.end(), [&](const Link& l) { return l.key == key; });
+    };
     for (const BluetoothDeviceInfo& device : devices) {
         if (!device.connected) continue;
         std::wstring key = DeviceKeyFromId(device.id);
-        const bool isNew = std::find(connected_.begin(), connected_.end(), key) == connected_.end();
-        if (isNew && primed_ && !device.name.empty() &&
-            std::find(now.begin(), now.end(), key) == now.end()) {
-            arrived.push_back(device.name);
-        }
-        now.push_back(std::move(key));
+        if (has(now, key)) continue;
+        if (primed_ && !device.name.empty() && !has(connected_, key)) arrived.push_back(device.name);
+        now.push_back({std::move(key), device.name});
+    }
+    left_.clear();
+    for (const Link& link : connected_) {
+        if (!link.name.empty() && !has(now, link.key)) left_.push_back(link.name);
     }
     connected_ = std::move(now);
     primed_ = true;

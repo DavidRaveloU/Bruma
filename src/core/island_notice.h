@@ -19,8 +19,8 @@ struct IslandNotice {
     bool operator==(const IslandNotice&) const = default;
 };
 
-// Tells which devices a read brought online that were not connected in the read before, so
-// a notice is shown once per connection and never for what was already connected at
+// Tells which devices a read brought online that were not connected in the read before (and,
+// through Left, which went away), so a notice is shown once per connection and never for what was already connected at
 // startup (the first read only primes it).
 class ConnectionTracker {
 public:
@@ -28,8 +28,17 @@ public:
     // device however many radios list it; a device without a name is never announced.
     std::vector<std::wstring> Observe(const std::vector<BluetoothDeviceInfo>& devices);
 
+    // The names of the devices the last Observe found no longer connected (switched off, out of
+    // range, removed), by the name they had while connected.
+    const std::vector<std::wstring>& Left() const { return left_; }
+
 private:
-    std::vector<std::wstring> connected_; // DeviceKeyFromId of what was connected
+    struct Link {
+        std::wstring key; // DeviceKeyFromId
+        std::wstring name;
+    };
+    std::vector<Link> connected_;
+    std::vector<std::wstring> left_;
     bool primed_ = false;
 };
 

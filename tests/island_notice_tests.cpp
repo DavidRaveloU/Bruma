@@ -39,6 +39,19 @@ void RunIslandNoticeTests() {
                            Device(L"BTHENUM#Dev-11:22:33:44:55:66", L"AirPods Pro", true)})
               .size() == 1);
 
+    // Switching it off is a departure, by the name it had; coming back is not a second one.
+    ConnectionTracker away;
+    away.Observe({Device(L"BTHENUM#Dev-aa:bb:cc:dd:ee:ff", L"Pad", true)});
+    away.Observe({Device(L"BTHENUM#Dev-aa:bb:cc:dd:ee:ff", L"Pad", false)});
+    CHECK(away.Left().size() == 1);
+    CHECK(away.Left()[0] == L"Pad");
+    away.Observe({Device(L"BTHENUM#Dev-aa:bb:cc:dd:ee:ff", L"Pad", false)});
+    CHECK(away.Left().empty());
+    // Removed from the list altogether is a departure too.
+    away.Observe({Device(L"BTHENUM#Dev-aa:bb:cc:dd:ee:ff", L"Pad", true)});
+    away.Observe({});
+    CHECK(away.Left().size() == 1);
+
     // A device with no name is not announced; two ids of one physical device count once.
     ConnectionTracker other;
     other.Observe({});
