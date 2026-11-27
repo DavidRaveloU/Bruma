@@ -18,7 +18,8 @@ struct AppIconPixels {
 std::shared_ptr<const AppIconPixels> AppIconFor(const std::wstring& sourceId);
 
 // The icon of a shell item by its parsing name ("shell:AppsFolder\<AUMID>" or a path), not
-// cached. Needs COM on the calling thread.
-std::shared_ptr<const AppIconPixels> AppIconForItem(const std::wstring& parsingName);
+// cached, asked of the shell at `px` square (it may hand back a larger one). Needs COM on the
+// calling thread.
+std::shared_ptr<const AppIconPixels> AppIconForItem(const std::wstring& parsingName, int px = 48);
 
 } // namespace bruma::platform

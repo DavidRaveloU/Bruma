@@ -10,7 +10,7 @@ namespace bruma::shell {
 // Down choose, Esc clears and then closes.
 //
 // It runs on a thread of its own (ADR 0017). While it is closed it holds an index of the
-// installed apps and a small usage table, nothing else; the window and everything it draws with
+// installed apps and a small usage table, nothing else; the window and what it draws with
 // are created when it opens and released when it closes.
 class Spotlight {
 public:

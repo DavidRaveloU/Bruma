@@ -24,6 +24,6 @@ bool LaunchApp(const std::wstring& parsing);
 
 // An app's icon, square, as BGRA pixels; null when it has none. Needs COM on the calling
 // thread. Not cached: the caller keeps what it needs.
-std::shared_ptr<const AppIconPixels> LoadAppIcon(const std::wstring& parsing);
+std::shared_ptr<const AppIconPixels> LoadAppIcon(const std::wstring& parsing, int px);
 
 } // namespace bruma::platform

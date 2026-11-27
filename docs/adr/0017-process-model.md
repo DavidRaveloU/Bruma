@@ -66,4 +66,4 @@ another's windows. What features share goes through `platform/` services, as tod
 
 ## Spotlight
 
-Spotlight runs on its own UI thread like the snip and colour tools. While closed it keeps only the app index and the usage table; the window and every D2D resource are created on open and released on close. The app list is enumerated on a worker thread and refreshed when older than five minutes.
+Spotlight runs on its own UI thread like the snip and colour tools. While closed it keeps only the app index and the usage table; the window, its surface and the fonts are created on open and released on close; the GPU device (its own, since the shell's is single-threaded) is made on the first opening and kept. The app list is enumerated on a worker thread and refreshed when older than five minutes.

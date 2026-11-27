@@ -18,11 +18,11 @@ using Microsoft::WRL::ComPtr;
 
 constexpr int kIconPx = 48;
 
-std::shared_ptr<const AppIconPixels> FromItem(const std::wstring& parsingName) {
+std::shared_ptr<const AppIconPixels> FromItem(const std::wstring& parsingName, int px = kIconPx) {
     ComPtr<IShellItemImageFactory> factory;
     if (FAILED(SHCreateItemFromParsingName(parsingName.c_str(), nullptr, IID_PPV_ARGS(&factory)))) return nullptr;
     HBITMAP bitmap = nullptr;
-    if (FAILED(factory->GetImage(SIZE{kIconPx, kIconPx}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap)) || !bitmap) {
+    if (FAILED(factory->GetImage(SIZE{px, px}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap)) || !bitmap) {
         return nullptr;
     }
     BITMAP info{};
@@ -76,7 +76,7 @@ bool EndsWithExe(const std::wstring& id) {
 
 } // namespace
 
-std::shared_ptr<const AppIconPixels> AppIconForItem(const std::wstring& parsingName) { return FromItem(parsingName); }
+std::shared_ptr<const AppIconPixels> AppIconForItem(const std::wstring& parsingName, int px) { return FromItem(parsingName, px); }
 
 std::shared_ptr<const AppIconPixels> AppIconFor(const std::wstring& sourceId) {
     static std::map<std::wstring, std::shared_ptr<const AppIconPixels>> cache;

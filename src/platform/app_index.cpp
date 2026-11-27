@@ -72,8 +72,8 @@ bool LaunchApp(const std::wstring& parsing) {
     return ok;
 }
 
-std::shared_ptr<const AppIconPixels> LoadAppIcon(const std::wstring& parsing) {
-    return AppIconForItem(parsing);
+std::shared_ptr<const AppIconPixels> LoadAppIcon(const std::wstring& parsing, int px) {
+    return AppIconForItem(parsing, px);
 }
 
 } // namespace bruma::platform

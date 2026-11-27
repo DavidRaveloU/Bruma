@@ -1,6 +1,6 @@
 #include "shell/spotlight.h"
 
-#include <d2d1.h>
+#include <d2d1_3.h>
 #include <dwmapi.h>
 #include <dwrite.h>
 #include <shellapi.h>
@@ -21,9 +21,13 @@
 #include "core/spotlight_match.h"
 #include "core/spotify.h"
 #include "core/usage_log.h"
+#include "gfx/device.h"
+#include "gfx/surface.h"
 #include "platform/app_index.h"
 #include "platform/clipboard.h"
 #include "platform/focus.h"
+#include "shell/panel_motion.h"
+#include "ui/primitives.h"
 #include "ui/theme.h"
 
 namespace bruma::shell {
@@ -40,17 +44,22 @@ constexpr UINT kWmIndexReady = WM_APP + 2;
 constexpr UINT_PTR kCaretTimer = 1;
 constexpr UINT kCaretMs = 530;
 constexpr std::chrono::minutes kIndexMaxAge{5};
-
-// Measures in DIP.
-constexpr float kWidth = 640.0f;
-constexpr float kFieldHeight = 60.0f;
-constexpr float kRowHeight = 46.0f;
-constexpr float kPad = 10.0f;
-constexpr float kRadius = 16.0f;
-constexpr float kIconSize = 28.0f;
+// Measures in DIP. The window is the card plus a margin all round that holds its shadow.
+constexpr float kWidth = 680.0f;
+constexpr float kMargin = 28.0f;
+constexpr float kFieldHeight = 68.0f;
+constexpr float kRowHeight = 52.0f;
+constexpr float kPad = 12.0f;
+constexpr float kRadius = 24.0f;
+constexpr float kRowRadius = 14.0f;
+constexpr float kIconSize = 32.0f;
+constexpr int kShadowSteps = 12;
 constexpr int kMaxApps = 7;
 constexpr int kMaxSuggestions = 5;
 constexpr size_t kMaxQuery = 200;
+constexpr UINT_PTR kFocusTimer = 2;
+constexpr UINT kFocusPollMs = 120;
+constexpr ULONGLONG kFocusGraceMs = 1500;
 
 enum class Kind { App, Calc, Web };
 
@@ -123,8 +132,13 @@ struct Spotlight::Impl {
     std::atomic<DWORD> threadId{0};
     HWND messageWindow = nullptr;
 
-    ComPtr<ID2D1Factory> d2d;
     ComPtr<IDWriteFactory> dwrite;
+    // Its own device: the shell's is single-threaded and belongs to the bar's thread. Made on
+    // the first opening and kept, so every later opening is as fast as it can be.
+    gfx::Device device;
+    bool deviceReady = false;
+    gfx::Surface surface;
+    PanelMotion motion;
 
     // ---------------------------------------------------------------- app index and usage
     struct IndexedApp {
@@ -149,22 +163,21 @@ struct Spotlight::Impl {
         std::vector<Result> results;
         int selected = 0;
         int hover = -1;
-        int width = 0;
+        int width = 0; // the window, in pixels
         int height = 0;
+        bool sawForeground = false;
+        ULONGLONG openedAt = 0;
 
-        ComPtr<ID2D1HwndRenderTarget> target;
-        ComPtr<ID2D1SolidColorBrush> brush;
         ComPtr<IDWriteTextFormat> queryFont;
         ComPtr<IDWriteTextFormat> rowFont;
         ComPtr<IDWriteTextFormat> smallFont;
         ComPtr<IDWriteTextFormat> iconFont;
-        std::map<std::wstring, ComPtr<ID2D1Bitmap>> bitmaps; // per render target
+        std::map<std::wstring, ComPtr<ID2D1Bitmap>> bitmaps;
     } s;
 
     // ================================================================ thread
     void Run(std::atomic<bool>& ready) {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf());
         DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                             reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()));
 
@@ -193,7 +206,6 @@ struct Spotlight::Impl {
         }
         Close();
         if (messageWindow) DestroyWindow(messageWindow);
-        d2d.Reset();
         dwrite.Reset();
         if (SUCCEEDED(com)) CoUninitialize();
     }
@@ -309,8 +321,28 @@ struct Spotlight::Impl {
         else Open();
     }
 
+    // The card, in the window's DIPs.
+    static D2D1_RECT_F Card(float heightDip) {
+        return D2D1::RectF(kMargin, kMargin, kMargin + kWidth, kMargin + heightDip);
+    }
+
+    static float CardHeight(int rows) {
+        float height = kPad + kFieldHeight + kPad;
+        if (rows > 0) height += 1.0f + kPad + rows * kRowHeight;
+        return height;
+    }
+
+    int WindowHeightPx() const {
+        return static_cast<int>((CardHeight(static_cast<int>(s.results.size())) + 2 * kMargin) * s.scale);
+    }
+
     void Open() {
         s = Session{};
+        if (!deviceReady) deviceReady = device.Create();
+        if (!deviceReady) {
+            core::Log(L"spotlight: no graphics device");
+            return;
+        }
         s.scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
         bool stale = false;
         {
@@ -324,133 +356,143 @@ struct Spotlight::Impl {
         GetCursorPos(&cursor);
         MONITORINFO info{sizeof(info)};
         GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &info);
-        s.width = static_cast<int>(kWidth * s.scale);
-        s.height = HeightFor(static_cast<int>(s.results.size()));
+        s.width = static_cast<int>((kWidth + 2 * kMargin) * s.scale);
+        s.height = WindowHeightPx();
         const int monitorW = info.rcMonitor.right - info.rcMonitor.left;
         const int monitorH = info.rcMonitor.bottom - info.rcMonitor.top;
         const int x = info.rcMonitor.left + (monitorW - s.width) / 2;
-        const int y = info.rcMonitor.top + static_cast<int>(monitorH * 0.2f);
+        const int y = info.rcMonitor.top + static_cast<int>(monitorH * 0.2f) - static_cast<int>(kMargin * s.scale);
 
-        s.window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kWindowClass, L"BrumaSpotlight", WS_POPUP, x, y,
-                                   s.width, s.height, nullptr, nullptr, instance, this);
-        if (!s.window || !CreateTarget()) {
+        // No WS_EX_NOACTIVATE: it has to take the foreground to receive typing.
+        s.window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, kWindowClass,
+                                   L"BrumaSpotlight", WS_POPUP, x, y, s.width, s.height, nullptr, nullptr, instance,
+                                   this);
+        if (!s.window) {
             core::Log(L"spotlight: the window could not be created");
+            return;
+        }
+        s.open = true;
+        s.openedAt = GetTickCount64();
+        if (!CreateFonts()) {
             Close();
             return;
         }
-        const DWORD round = 2; // DWMWCP_ROUND
-        DwmSetWindowAttribute(s.window, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
-        s.open = true;
-        ShowWindow(s.window, SW_SHOW);
+        Paint();
+        if (!surface.Valid()) {
+            Close();
+            return;
+        }
+        motion.Cancel(s.window);
+        motion.Prepare(device, surface, 0.5f);
+        SetWindowPos(s.window, HWND_TOPMOST, x, y, s.width, s.height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         platform::BringToFront(s.window);
         SetFocus(s.window);
+        motion.Open(s.window, device, surface);
         SetTimer(s.window, kCaretTimer, kCaretMs, nullptr);
-        Paint();
+        SetTimer(s.window, kFocusTimer, kFocusPollMs, nullptr);
     }
 
     void Close() {
         HWND window = s.window;
-        if (window) KillTimer(window, kCaretTimer);
-        s.target.Reset();
-        s.brush.Reset();
+        s.open = false;
+        s.window = nullptr;
+        if (window) {
+            KillTimer(window, kCaretTimer);
+            KillTimer(window, kFocusTimer);
+            motion.Cancel(window);
+        }
+        if (deviceReady) surface.Detach(device);
         s.queryFont.Reset();
         s.rowFont.Reset();
         s.smallFont.Reset();
         s.iconFont.Reset();
         s.bitmaps.clear();
-        s.window = nullptr;
-        s.open = false;
         s.results.clear();
         if (window) DestroyWindow(window);
     }
 
-    int HeightFor(int rows) const {
-        float height = kPad + kFieldHeight + kPad;
-        if (rows > 0) height += 1.0f + kPad * 0.5f + rows * kRowHeight + kPad * 0.5f;
-        return static_cast<int>(height * s.scale);
-    }
-
+    // Makes the card taller or shorter for the rows it now has.
     void Resize() {
-        if (!s.window || !s.target) return;
-        const int height = HeightFor(static_cast<int>(s.results.size()));
+        if (!s.window) return;
+        const int height = WindowHeightPx();
         if (height == s.height) return;
         s.height = height;
         SetWindowPos(s.window, nullptr, 0, 0, s.width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        s.target->Resize(D2D1::SizeU(static_cast<UINT>(s.width), static_cast<UINT>(height)));
     }
 
-    bool CreateTarget() {
-        const D2D1_SIZE_U size = D2D1::SizeU(static_cast<UINT>(s.width), static_cast<UINT>(s.height));
-        if (FAILED(d2d->CreateHwndRenderTarget(
-                D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
-                                             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
-                                             96.0f, 96.0f),
-                D2D1::HwndRenderTargetProperties(s.window, size, D2D1_PRESENT_OPTIONS_IMMEDIATELY),
-                s.target.GetAddressOf()))) {
-            return false;
-        }
-        s.target->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), s.brush.GetAddressOf());
-        const auto font = [&](const wchar_t* family, float dip, DWRITE_FONT_WEIGHT weight, ComPtr<IDWriteTextFormat>& out) {
-            if (FAILED(dwrite->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                                dip * s.scale, L"en-us", out.GetAddressOf()))) {
+    bool CreateFonts() {
+        const auto font = [&](const wchar_t* family, float dip, DWRITE_FONT_WEIGHT weight,
+                              ComPtr<IDWriteTextFormat>& out) {
+            if (FAILED(dwrite->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
+                                                DWRITE_FONT_STRETCH_NORMAL, dip, L"en-us", out.GetAddressOf()))) {
                 return;
             }
             out->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         };
-        font(th::UiFont, 22.0f, DWRITE_FONT_WEIGHT_NORMAL, s.queryFont);
+        font(th::UiFont, 26.0f, DWRITE_FONT_WEIGHT_LIGHT, s.queryFont);
         font(th::UiFont, 15.0f, DWRITE_FONT_WEIGHT_NORMAL, s.rowFont);
         font(th::UiFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, s.smallFont);
-        font(th::IconFont, 18.0f, DWRITE_FONT_WEIGHT_NORMAL, s.iconFont);
-        if (s.smallFont) s.smallFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-        if (s.iconFont) s.iconFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        return s.brush && s.queryFont && s.rowFont && s.smallFont && s.iconFont;
+        font(th::IconFont, 20.0f, DWRITE_FONT_WEIGHT_NORMAL, s.iconFont);
+        return s.queryFont && s.rowFont && s.smallFont && s.iconFont;
     }
 
-    // ================================================================ geometry
-    float Px(float dip) const { return dip * s.scale; }
-
-    D2D1_RECT_F RowRect(int row) const {
-        const float top = Px(kPad + kFieldHeight + kPad * 0.5f + 1.0f + kPad * 0.5f) + row * Px(kRowHeight);
-        return D2D1::RectF(Px(kPad), top, static_cast<float>(s.width) - Px(kPad), top + Px(kRowHeight));
+    // ================================================================ geometry (DIPs)
+    static D2D1_RECT_F RowRect(int row) {
+        const float top = kMargin + kPad + kFieldHeight + 1.0f + kPad + row * kRowHeight;
+        return D2D1::RectF(kMargin + kPad, top, kMargin + kWidth - kPad, top + kRowHeight);
     }
 
+    // `x`, `y` in window pixels.
     int RowAt(int x, int y) const {
+        const float dx = x / s.scale;
+        const float dy = y / s.scale;
         for (int i = 0; i < static_cast<int>(s.results.size()); ++i) {
             const D2D1_RECT_F r = RowRect(i);
-            if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return i;
+            if (dx >= r.left && dx < r.right && dy >= r.top && dy < r.bottom) return i;
         }
         return -1;
     }
 
     // ================================================================ painting
-    ID2D1Bitmap* IconBitmap(const std::wstring& parsing) {
+    ID2D1Bitmap* IconBitmap(ID2D1DeviceContext* context, const std::wstring& parsing) {
         const auto cached = s.bitmaps.find(parsing);
         if (cached != s.bitmaps.end()) return cached->second.Get();
 
-        auto pixels = icons.find(parsing) != icons.end() ? icons[parsing] : nullptr;
-        if (icons.find(parsing) == icons.end()) {
-            pixels = platform::LoadAppIcon(parsing);
+        const auto known = icons.find(parsing);
+        std::shared_ptr<const platform::AppIconPixels> pixels;
+        if (known != icons.end()) {
+            pixels = known->second;
+        } else {
+            // Asked of the shell at the pixels it will cover, so it is trimmed as little as possible.
+            pixels = platform::LoadAppIcon(parsing, static_cast<int>(kIconSize * s.scale + 0.5f));
             icons[parsing] = pixels;
         }
         ComPtr<ID2D1Bitmap> bitmap;
         if (pixels && pixels->size > 0) {
-            s.target->CreateBitmap(D2D1::SizeU(pixels->size, pixels->size), pixels->bgra.data(), pixels->size * 4,
-                                   D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                                                                            D2D1_ALPHA_MODE_PREMULTIPLIED)),
-                                   bitmap.GetAddressOf());
+            context->CreateBitmap(D2D1::SizeU(pixels->size, pixels->size), pixels->bgra.data(), pixels->size * 4,
+                                  D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                                                                           D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                                  bitmap.GetAddressOf());
         }
         s.bitmaps[parsing] = bitmap;
         return bitmap.Get();
     }
 
-    void Text(const std::wstring& text, IDWriteTextFormat* format, const D2D1_RECT_F& rect, const D2D1_COLOR_F& color) {
-        s.brush->SetColor(color);
-        s.target->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, rect, s.brush.Get(),
-                           D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    static D2D1_COLOR_F WithAlpha(D2D1_COLOR_F color, float alpha) {
+        color.a = alpha;
+        return color;
     }
 
-    // Where the caret is, in pixels from the start of the query text.
+    static void Text(ID2D1DeviceContext* c, ID2D1SolidColorBrush* brush, const std::wstring& text,
+                     IDWriteTextFormat* format, const D2D1_RECT_F& rect, const D2D1_COLOR_F& color,
+                     DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+        brush->SetColor(color);
+        format->SetTextAlignment(align);
+        c->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, rect, brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    // Where the caret is, in DIPs from the start of the query text.
     float CaretX() {
         ComPtr<IDWriteTextLayout> layout;
         const std::wstring head = s.query.substr(0, s.caret);
@@ -462,66 +504,116 @@ struct Spotlight::Impl {
     }
 
     void Paint() {
-        if (!s.target || !s.open) return;
-        ID2D1HwndRenderTarget* rt = s.target.Get();
-        rt->BeginDraw();
-        const float w = static_cast<float>(s.width);
-        const float h = static_cast<float>(s.height);
-        rt->Clear(th::BarBg);
-        s.brush->SetColor(th::BarBorder);
-        rt->DrawRectangle(D2D1::RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), s.brush.Get(), 1.0f);
+        if (!s.open || !s.window) return;
+        RECT client{};
+        GetClientRect(s.window, &client);
+        if (client.right <= 0 || client.bottom <= 0) return;
+        const float dpi = 96.0f * s.scale;
+        if (!surface.Valid()) {
+            if (!surface.Attach(device, s.window, client.right, client.bottom, dpi)) return;
+        } else if (!surface.Resize(device, client.right, client.bottom)) {
+            return;
+        }
+        surface.Draw(device, [&](ID2D1DeviceContext* c, float, float) { Render(c); });
+    }
+
+    void Render(ID2D1DeviceContext* c) {
+        ComPtr<ID2D1SolidColorBrush> brush;
+        c->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), brush.GetAddressOf());
+        if (!brush) return;
+        ID2D1SolidColorBrush* b = brush.Get();
+        const D2D1_RECT_F card = Card(CardHeight(static_cast<int>(s.results.size())));
+        const auto rounded = [](const D2D1_RECT_F& r, float radius) { return D2D1::RoundedRect(r, radius, radius); };
+
+        // A soft shadow: rounded rects that grow and fade, pushed down a little.
+        for (int i = 0; i < kShadowSteps; ++i) {
+            const float grow = (kShadowSteps - i) * 1.5f;
+            const D2D1_RECT_F r = D2D1::RectF(card.left - grow, card.top - grow + 8.0f, card.right + grow,
+                                              card.bottom + grow + 8.0f);
+            b->SetColor(D2D1::ColorF(0, 0, 0, 0.028f));
+            c->FillRoundedRectangle(rounded(r, kRadius + grow), b);
+        }
+
+        // The card: a hair lighter at the top, with a faint light edge.
+        const D2D1_GRADIENT_STOP stops[2] = {{0.0f, D2D1::ColorF(0x13232D, 1.0f)}, {1.0f, D2D1::ColorF(0x0D1920, 1.0f)}};
+        ComPtr<ID2D1GradientStopCollection> collection;
+        ComPtr<ID2D1LinearGradientBrush> fill;
+        if (SUCCEEDED(c->CreateGradientStopCollection(stops, 2, collection.GetAddressOf()))) {
+            c->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, card.top),
+                                                                             D2D1::Point2F(0, card.bottom)),
+                                         collection.Get(), fill.GetAddressOf());
+        }
+        if (fill) {
+            c->FillRoundedRectangle(rounded(card, kRadius), fill.Get());
+        } else {
+            b->SetColor(th::BarBg);
+            c->FillRoundedRectangle(rounded(card, kRadius), b);
+        }
+        b->SetColor(D2D1::ColorF(1, 1, 1, 0.10f));
+        c->DrawRoundedRectangle(rounded(D2D1::RectF(card.left + 0.5f, card.top + 0.5f, card.right - 0.5f, card.bottom - 0.5f),
+                                        kRadius - 0.5f),
+                                b, 1.0f);
 
         // The field: a magnifier, then the text or the placeholder.
-        const float fieldTop = Px(kPad);
-        const float fieldBottom = fieldTop + Px(kFieldHeight);
-        Text(L"", s.iconFont.Get(), D2D1::RectF(Px(kPad + 6), fieldTop, Px(kPad + 38), fieldBottom), th::TextDim);
-        const float textLeft = Px(kPad + 48);
-        const D2D1_RECT_F textRect = D2D1::RectF(textLeft, fieldTop, w - Px(kPad + 12), fieldBottom);
-        s.queryFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-        if (s.query.empty()) Text(L"Spotlight Search", s.queryFont.Get(), textRect, th::TextDim);
-        else Text(s.query, s.queryFont.Get(), textRect, th::Text);
+        const float fieldTop = card.top + kPad;
+        const float fieldBottom = fieldTop + kFieldHeight;
+        Text(c, b, L"", s.iconFont.Get(), D2D1::RectF(card.left + 18, fieldTop, card.left + 54, fieldBottom),
+             th::TextDim, DWRITE_TEXT_ALIGNMENT_CENTER);
+        const float textLeft = card.left + 66;
+        const D2D1_RECT_F textRect = D2D1::RectF(textLeft, fieldTop, card.right - 24, fieldBottom);
+        if (s.query.empty()) Text(c, b, L"Spotlight Search", s.queryFont.Get(), textRect, WithAlpha(th::TextDim, 0.8f));
+        else Text(c, b, s.query, s.queryFont.Get(), textRect, th::Text);
         if (s.caretOn) {
             const float x = textLeft + CaretX();
-            const float pad = Px(15);
-            s.brush->SetColor(th::Accent);
-            rt->FillRectangle(D2D1::RectF(x, fieldTop + pad, x + std::max(1.5f, Px(1.5f)), fieldBottom - pad), s.brush.Get());
+            b->SetColor(th::Accent);
+            c->FillRoundedRectangle(rounded(D2D1::RectF(x, fieldTop + 18, x + 2.0f, fieldBottom - 18), 1.0f), b);
         }
 
-        if (!s.results.empty()) {
-            const float lineY = Px(kPad + kFieldHeight + kPad * 0.5f);
-            s.brush->SetColor(th::BarBorder);
-            rt->FillRectangle(D2D1::RectF(Px(kPad), lineY, w - Px(kPad), lineY + 1.0f), s.brush.Get());
-        }
+        if (s.results.empty()) return;
+        const float lineY = fieldBottom + kPad * 0.5f;
+        b->SetColor(D2D1::ColorF(1, 1, 1, 0.07f));
+        c->FillRectangle(D2D1::RectF(card.left + 16, lineY, card.right - 16, lineY + 1.0f), b);
 
         for (int i = 0; i < static_cast<int>(s.results.size()); ++i) {
             const Result& result = s.results[static_cast<size_t>(i)];
             const D2D1_RECT_F row = RowRect(i);
-            if (i == s.selected) {
-                s.brush->SetColor(th::AccentSoft);
-                rt->FillRoundedRectangle(D2D1::RoundedRect(row, Px(10), Px(10)), s.brush.Get());
-            } else if (i == s.hover) {
-                s.brush->SetColor(th::HoverBg);
-                rt->FillRoundedRectangle(D2D1::RoundedRect(row, Px(10), Px(10)), s.brush.Get());
+            const bool selected = i == s.selected;
+            if (selected) {
+                b->SetColor(WithAlpha(th::Accent, 0.24f));
+                c->FillRoundedRectangle(rounded(row, kRowRadius), b);
             }
 
-            const float iconLeft = row.left + Px(12);
-            const float iconTop = row.top + (Px(kRowHeight) - Px(kIconSize)) * 0.5f;
-            const D2D1_RECT_F iconRect = D2D1::RectF(iconLeft, iconTop, iconLeft + Px(kIconSize), iconTop + Px(kIconSize));
+            // The icon sits on whole pixels so it is never resampled off the grid.
+            const float scale = s.scale;
+            const float iconLeft = std::round((row.left + 14) * scale) / scale;
+            const float iconTop = std::round((row.top + (kRowHeight - kIconSize) * 0.5f) * scale) / scale;
+            const D2D1_RECT_F iconRect = D2D1::RectF(iconLeft, iconTop, iconLeft + kIconSize, iconTop + kIconSize);
             if (result.kind == Kind::App) {
-                if (ID2D1Bitmap* bitmap = IconBitmap(result.id)) rt->DrawBitmap(bitmap, iconRect);
+                if (ID2D1Bitmap* bitmap = IconBitmap(c, result.id)) {
+                    c->DrawBitmap(bitmap, iconRect, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                }
             } else {
-                s.brush->SetColor(th::HoverBg);
-                rt->FillRoundedRectangle(D2D1::RoundedRect(iconRect, Px(8), Px(8)), s.brush.Get());
-                Text(result.kind == Kind::Calc ? L"" : L"", s.iconFont.Get(), iconRect, th::Text);
+                b->SetColor(WithAlpha(th::Accent, result.kind == Kind::Calc ? 0.30f : 0.20f));
+                c->FillRoundedRectangle(rounded(iconRect, 9.0f), b);
+                Text(c, b, result.kind == Kind::Calc ? L"" : L"", s.iconFont.Get(), iconRect, th::Text,
+                     DWRITE_TEXT_ALIGNMENT_CENTER);
             }
 
-            const D2D1_RECT_F titleRect = D2D1::RectF(iconRect.right + Px(14), row.top, row.right - Px(120), row.bottom);
-            s.rowFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-            Text(result.title, s.rowFont.Get(), titleRect, th::Text);
-            Text(result.subtitle, s.smallFont.Get(), D2D1::RectF(row.right - Px(240), row.top, row.right - Px(14), row.bottom),
-                 th::TextDim);
+            Text(c, b, result.title, s.rowFont.Get(), D2D1::RectF(iconRect.right + 14, row.top, row.right - 120, row.bottom),
+                 th::Text);
+            if (selected) {
+                // The key that opens it, as a small chip.
+                const D2D1_RECT_F chip = D2D1::RectF(row.right - 44, row.top + 14, row.right - 14, row.bottom - 14);
+                b->SetColor(D2D1::ColorF(1, 1, 1, 0.12f));
+                c->FillRoundedRectangle(rounded(chip, 7.0f), b);
+                Text(c, b, L"↵", s.smallFont.Get(), chip, th::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+                Text(c, b, result.subtitle, s.smallFont.Get(), D2D1::RectF(row.right - 260, row.top, row.right - 54, row.bottom),
+                     WithAlpha(th::Text, 0.6f), DWRITE_TEXT_ALIGNMENT_TRAILING);
+            } else {
+                Text(c, b, result.subtitle, s.smallFont.Get(), D2D1::RectF(row.right - 260, row.top, row.right - 18, row.bottom),
+                     th::TextDim, DWRITE_TEXT_ALIGNMENT_TRAILING);
+            }
         }
-        if (rt->EndDraw() == D2DERR_RECREATE_TARGET) Close();
     }
 
     // ================================================================ input
@@ -593,9 +685,15 @@ struct Spotlight::Impl {
             return 0;
         }
         case WM_TIMER:
+            if (motion.OnTimer(window, wParam)) return 0;
             if (wParam == kCaretTimer) {
                 s.caretOn = !s.caretOn;
                 Paint();
+            } else if (wParam == kFocusTimer) {
+                // Belt and braces: it also closes when the foreground moves without a WM_ACTIVATE.
+                const bool front = GetForegroundWindow() == window;
+                if (front) s.sawForeground = true;
+                else if (s.sawForeground || GetTickCount64() - s.openedAt > kFocusGraceMs) Close();
             }
             return 0;
         case WM_CHAR:
@@ -676,6 +774,9 @@ struct Spotlight::Impl {
         case WM_ACTIVATE:
             // Clicking away closes it, as in macOS.
             if (LOWORD(wParam) == WA_INACTIVE && s.open) Close();
+            return 0;
+        case WM_KILLFOCUS:
+            if (s.open) Close();
             return 0;
         default:
             break;
