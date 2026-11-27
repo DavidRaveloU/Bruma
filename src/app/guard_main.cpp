@@ -1,5 +1,5 @@
 // BrumaGuard: waits for a Bruma process to end. If it left Windows' notification banners
-// switched off (killed from Task Manager, crashed) it puts them back at once, and if Bruma
+// switched off or the Windows taskbar hidden (killed from Task Manager, crashed) it puts them back at once, and if Bruma
 // crashed it starts it again. A clean exit has already restored everything and is the user's
 // choice, as is "End task": neither is restarted. Bruma starts the guard at launch, and the new
 // Bruma starts the next one.
@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "core/paths.h"
 #include "platform/toast_suppressor.h"
+#include "platform/windows_taskbar.h"
 
 namespace {
 
@@ -98,7 +99,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
 
     platform::ToastSuppressor suppressor;
     suppressor.Repair();
-    core::Log(L"guard: bruma ended (exit code 0x%08lX), banners repaired", exitCode);
+    platform::WindowsTaskbar taskbar;
+    taskbar.Repair();
+    core::Log(L"guard: bruma ended (exit code 0x%08lX), banners and taskbar repaired", exitCode);
 
     if (core::IsCrashExit(exitCode)) {
         const std::wstring path = CrashLogPath();

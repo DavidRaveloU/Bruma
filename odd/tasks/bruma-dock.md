@@ -1,0 +1,21 @@
+# Bruma dock and Windows taskbar removal
+Objective: replace the Windows taskbar with Bruma's own dock; the Windows taskbar must be gone from the screen.
+Branch: main (work-unit commits). Delivery: ask-on-risk. Runner: build/windows-x64/Release/bruma_tests.exe + live PowerShell checks.
+
+## Specs
+S1. "La idea es que la taskbar de windows desaparezca por completo. No es que simplemente siga viviendo y que se baje su opacidad o cosas así, sino que de verdad no haya nada"
+S2. Decision (user, option A): hide the Windows taskbar windows (`Shell_TrayWnd`, `Shell_SecondaryTrayWnd` of Explorer) and keep them hidden, as WacOS does. Bruma does not replace Explorer as the shell.
+S3. While Bruma runs the taskbar leaves no visible trace and reserves no screen space: no hover reveal, no autohide strip, none on secondary monitors.
+S4. Everything changed is put back when Bruma ends: clean exit, session end, crash or kill (BrumaGuard, `--repair-banners`, RunOnce), like the notification banners (ADR 0013).
+S5. The dock is part of `Bruma.exe` (ADR 0017). If any feature adds a separate exe, update kPayload, tools/package.ps1 and CloseBruma (memory: bruma-installer-payload).
+S6. The dock itself (contents, behaviour, look): open, waiting for the user's decision after T1.
+
+## Tasks
+| ID | Spec | Route | Status | Evidence |
+|----|------|-------|--------|----------|
+| T1 | S1-S4 | inline | done | hidden after a forced show and the Win key; work area 1080 (was 1032); kill with autohide=1, mm=1 restored by BrumaGuard; clean exit restores; ADR 0019 |
+| T2 | S6 | inline | pending | dock, needs product decision |
+
+## Log
+L1 (2026-11-27): "Vamos con el Dock. La idea es que la taskbar de windows desaparezca por completo. No es que simplemente siga viviendo y que se baje su opacidad o cosas así, sino que de verdad no haya nada"
+L2 (2026-11-27): "La A" (hide and keep hidden; Bruma stays a shell on top of Explorer)

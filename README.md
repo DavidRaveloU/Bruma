@@ -56,6 +56,13 @@ tapping Win again. Apps you open often rise in the list; the counts live in
 `%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.win_key=0` in the settings leaves the Win
 key alone.
 
+## Windows taskbar
+
+While Bruma runs, Explorer's taskbar is hidden and kept hidden: it does not come back with the
+Win key, a notification or a display change, it reserves no space, and autohide and the
+secondary-monitor taskbars are switched off. Everything is put back when Bruma exits, and also if
+it is killed (BrumaGuard, or the next start). See ADR 0019.
+
 ## Install and updates
 
 `BrumaSetup.exe` installs Bruma for the current user, with no admin rights, to

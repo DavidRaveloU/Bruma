@@ -36,6 +36,7 @@
 #include "platform/wallpaper.h"
 #include "platform/audio_spectrum.h"
 #include "platform/guard_launch.h"
+#include "platform/windows_taskbar.h"
 #include "platform/hotkeys.h"
 #include "platform/spotify.h"
 #include "shell/island_panel.h"
@@ -73,6 +74,7 @@ bruma::shell::BluetoothPanel gBluetoothPanel;
 bruma::shell::ControlCenter gControlCenter;
 bruma::shell::ToastBanner gToast;
 bruma::platform::ToastSuppressor gToastSuppressor;
+bruma::platform::WindowsTaskbar gWindowsTaskbar;
 bruma::shell::PanelHost gPanels;
 bruma::platform::Audio gAudio;
 bruma::platform::Network gNetwork;
@@ -490,8 +492,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     }
     case WM_DISPLAYCHANGE:
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+        gWindowsTaskbar.ReclaimWorkArea();
         Paint(hwnd);
         return 0;
+    case WM_SETTINGCHANGE:
+        // Explorer takes back the space of its hidden taskbar when the work area is recomputed.
+        if (wParam == SPI_SETWORKAREA) gWindowsTaskbar.ReclaimWorkArea();
+        break;
     case WM_DPICHANGED: {
         const auto* target = reinterpret_cast<const RECT*>(lParam);
         SetWindowPos(hwnd, nullptr, target->left, target->top, target->right - target->left,
@@ -518,7 +525,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // Windows may end the process right after this returns, without WM_DESTROY.
         // Banners Bruma turned off must come back now, or they stay off for good
         // when Bruma is not the next thing to start.
-        if (wParam) gToastSuppressor.Shutdown();
+        if (wParam) {
+            gToastSuppressor.Shutdown();
+            gWindowsTaskbar.Shutdown();
+        }
         return 0;
     case WM_DESTROY:
         platform::UnregisterAppBar(hwnd);
@@ -552,7 +562,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // leave. Behind the instance check, so a running Bruma keeps what it owns.
     if (commandLine && wcsstr(commandLine, L"--repair-banners")) {
         gToastSuppressor.Repair();
-        core::Log(L"app: repaired banners from a past run");
+        gWindowsTaskbar.Repair();
+        core::Log(L"app: repaired banners and the Windows taskbar from a past run");
         CloseHandle(singleInstance);
         return 0;
     }
@@ -643,6 +654,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
+    // The dock replaces the Windows taskbar, which must leave nothing on screen.
+    gWindowsTaskbar.Init();
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
@@ -842,6 +855,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gBrightness.Shutdown();
     // Puts Windows' banners back; it must not be skipped on a normal exit.
     gToastSuppressor.Shutdown();
+    gWindowsTaskbar.Shutdown();
     CoUninitialize();
     return 0;
 }

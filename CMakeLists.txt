@@ -31,6 +31,7 @@ add_library(bruma_core STATIC
     src/core/hotkey.cpp
     src/core/color_pick.cpp
     src/core/guard_policy.cpp
+    src/core/taskbar_state.cpp
     src/core/calc.cpp
     src/core/snip_geometry.cpp
     src/core/snip_naming.cpp
@@ -100,6 +101,7 @@ add_library(bruma_platform STATIC
     src/platform/tray_icon.cpp
     src/platform/notifications.cpp
     src/platform/toast_suppressor.cpp
+    src/platform/windows_taskbar.cpp
     src/platform/radio.cpp
 )
 
@@ -228,6 +230,7 @@ add_executable(bruma_tests
     tests/hotkey_tests.cpp
     tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
+    tests/taskbar_state_tests.cpp
     tests/snip_tests.cpp
     tests/spotlight_tests.cpp
     tests/update_tests.cpp

@@ -55,6 +55,7 @@ void RunSpotlightTests();
 void RunUpdateTests();
 void RunColorPickTests();
 void RunGuardPolicyTests();
+void RunTaskbarStateTests();
 void RunMarqueeTests();
 void RunCoverTests();
 void RunTransportIconTests();
@@ -110,6 +111,7 @@ int main() {
     RunUpdateTests();
     RunColorPickTests();
     RunGuardPolicyTests();
+    RunTaskbarStateTests();
     RunMarqueeTests();
     RunCoverTests();
     RunTransportIconTests();
