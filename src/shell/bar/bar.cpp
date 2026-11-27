@@ -24,6 +24,7 @@ constexpr float kLyricGrowPerMs = 1.8f;
 constexpr float kLyricMinGrow = 2.0f;
 // What the time left takes, with its gap, when the karaoke sits beside it on a timer.
 constexpr float kTimerChipDip = 56.0f;
+constexpr float kTimerChipHoursExtra = 16.0f; // "1:04:53" needs more than "4:53"
 
 
 const wchar_t* const kSystemGlyphs[] = {th::glyph::Volume, th::glyph::Network,
@@ -39,6 +40,8 @@ constexpr int kBatteryIndex = 5; // drawn, not a glyph
 
 // The dots in the collapsed island that tell how many media sources there are.
 constexpr float kSourceDotRadius = 1.6f;
+constexpr float kMicDotRadius = 3.0f;
+constexpr float kMicDotOffset = 5.0f; // from the island's right edge to the dot's centre
 constexpr float kSourceDotStep = 5.5f;
 
 // The constants above name items, not positions. With the battery shown (six
@@ -154,11 +157,16 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
 
 // The text width asked of the collapsed island: the lyric's, and room for the timer's chip
 // where it sits beside the text.
+// The room of a timer's ring and time beside the island's text; hours need a little more.
+float Bar::TimerChipDip() const {
+    return kTimerChipDip + (timer_.time.size() > 5 ? kTimerChipHoursExtra : 0.0f);
+}
+
 float Bar::MediaTextAsk() const {
     if (HasTimerChip()) {
-        return (lyricWidth_ > 0.0f ? lyricWidth_ : ui::kMediaTextWidthDip) + kTimerChipDip;
+        return (lyricWidth_ > 0.0f ? lyricWidth_ : ui::kMediaTextWidthDip) + TimerChipDip();
     }
-    if (lyricWidth_ > 0.0f && ShowsTimer() && !timer_.ringing) return lyricWidth_ + kTimerChipDip;
+    if (lyricWidth_ > 0.0f && ShowsTimer() && !timer_.ringing) return lyricWidth_ + TimerChipDip();
     return lyricWidth_;
 }
 
@@ -205,6 +213,12 @@ bool Bar::SetMedia(const core::MediaState& state) {
     // The island may have appeared or gone from under the pointer.
     hoverPlay_ = false;
     hoverIdle_ = false;
+    return true;
+}
+
+bool Bar::SetMicInUse(bool inUse) {
+    if (inUse == micInUse_) return false;
+    micInUse_ = inUse;
     return true;
 }
 
@@ -727,11 +741,11 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                 // The time left, small, and the karaoke beside it. A ringing timer keeps the
                 // whole island: it is the one thing that must not be missed.
                 D2D1_RECT_F timeBox = layout.mediaText;
-                timeBox.right = timeBox.left + kTimerChipDip - 8.0f;
+                timeBox.right = timeBox.left + TimerChipDip() - 8.0f;
                 context->DrawText(timer_.time.c_str(), static_cast<UINT32>(timer_.time.size()),
                                   mediaText_.Get(), timeBox, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 D2D1_RECT_F lyricBox = layout.mediaText;
-                lyricBox.left += kTimerChipDip;
+                lyricBox.left += TimerChipDip();
                 drawLyric(lyricBox);
             } else {
                 const std::wstring caption =
@@ -786,11 +800,11 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                 ui::DrawRing(context, nullptr, ring, 5.5f, timer_.fraction, tone, 1.5f);
                 D2D1_RECT_F timeBox = textBox;
                 timeBox.left += 16.0f;
-                timeBox.right = textBox.left + kTimerChipDip - 6.0f;
+                timeBox.right = textBox.left + TimerChipDip() - 6.0f;
                 context->DrawText(timer_.time.c_str(), static_cast<UINT32>(timer_.time.size()),
                                   mediaText_.Get(), timeBox, timer_.paused ? dim.Get() : text.Get(),
                                   D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                textBox.left += kTimerChipDip;
+                textBox.left += TimerChipDip();
             }
             if (!lyric_.empty()) {
                 drawLyric(textBox);
@@ -821,6 +835,19 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
             }
             ui::DrawGlyph(context, media_.playing ? th::glyph::Pause : th::glyph::Play,
                           icons_.Get(), hoverPlay_ ? text.Get() : dim.Get(), layout.playPause);
+        }
+
+        // The microphone is in use: a yellow dot just right of the island, whichever form
+        // it takes. It sits in the gap before the clock, which is 8 DIP at least.
+        if (micInUse_ && layout.content.media) {
+            const bool hasIsland = media_.active || ShowsTimer();
+            const float edge = hasIsland ? layout.playPause.right : layout.idleIsland.right;
+            ComPtr<ID2D1SolidColorBrush> amber;
+            context->CreateSolidColorBrush(th::MicDot, amber.GetAddressOf());
+            if (amber) {
+                ui::DrawDot(context, amber.Get(), D2D1::Point2F(edge + kMicDotOffset, layout.midY),
+                            kMicDotRadius);
+            }
         }
     });
 }

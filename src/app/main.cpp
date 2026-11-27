@@ -28,6 +28,7 @@
 #include "shell/clipboard_page.h"
 #include "shell/timer_page.h"
 #include "platform/lyrics.h"
+#include "platform/mic_privacy.h"
 #include "shell/weather_page.h"
 #include "platform/timers.h"
 #include "platform/weather.h"
@@ -88,6 +89,8 @@ bruma::platform::TimerService gTimers;
 bruma::platform::WeatherService gWeather;
 bruma::platform::LyricsService gLyrics;
 bool gLyricsOn = false;
+bruma::platform::MicPrivacy gMicPrivacy;
+bool gMicDot = false;
 int gLyricsOffsetMs = 0;
 bruma::shell::TimerPage gTimerPage;
 bruma::shell::WeatherPage gWeatherPage;
@@ -346,6 +349,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         if (gBar.SetMedia(gMedia.State())) dirty = true;
         if (gLyricsOn && UpdateLyricBar(hwnd)) dirty = true;
+        if (gMicDot) {
+            gMicPrivacy.Poll();
+            if (gBar.SetMicInUse(gMicPrivacy.InUse())) dirty = true;
+        }
         if (SyncTimers()) dirty = true;
         if (gBar.SetWeather(gWeather.Current())) dirty = true;
         {
@@ -552,6 +559,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gAccount.Start(128);
     gMedia.Start();
     gTimers.Start();
+    // A yellow dot beside the collapsed island while an app uses the microphone;
+    // `mic.dot=0` in settings.ini turns it off.
+    gMicDot = gSettings.GetBool("mic.dot", true);
     // The lyrics ask lrclib.net for the song playing. `lyrics=0` in settings.ini turns them
     // off; `lyrics.offset` (ms) shifts the timing, positive for earlier.
     if (gSettings.GetBool("lyrics", true)) {

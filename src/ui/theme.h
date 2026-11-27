@@ -14,6 +14,8 @@ inline const D2D1_COLOR_F Text = D2D1::ColorF(0xC3D1D8, 1.0f);
 inline const D2D1_COLOR_F TextDim = D2D1::ColorF(0x7C8E97, 1.0f);
 inline const D2D1_COLOR_F HoverBg = D2D1::ColorF(0x1E3440, 1.0f);
 inline const D2D1_COLOR_F Danger = D2D1::ColorF(0xE05A5A, 1.0f);
+// The dot that says the microphone is in use.
+inline const D2D1_COLOR_F MicDot = D2D1::ColorF(0xFFC83D, 1.0f);
 
 // Geometry in DIPs, on a 4/8 rhythm.
 inline constexpr float BarHeight = 38.0f;

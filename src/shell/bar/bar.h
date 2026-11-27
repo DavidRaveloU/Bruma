@@ -72,6 +72,9 @@ public:
         float progress = 0.0f;
     };
     bool SetLyric(const LyricGlance& glance);
+    // Whether an app is using the microphone: a small yellow dot beside the collapsed
+    // island. Returns true when the bar changed.
+    bool SetMicInUse(bool inUse);
     // Whether the lyric still changes what the bar draws (a line on show, or the island
     // still settling back), so the caller keeps feeding it at frame rate.
     bool LyricActive() const { return !lyric_.empty() || lyricWidth_ > 0.0f; }
@@ -149,6 +152,7 @@ private:
     int avatarPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> avatarBitmap_;
     core::MediaState media_;
+    bool micInUse_ = false;
     std::wstring lyric_;
     float lyricProgress_ = 0.0f;
     float lyricTarget_ = 0.0f; // the text width asked of the island for this line
@@ -158,6 +162,7 @@ private:
     // Whether the music has the island with a timer behind it, which then shows as a chip.
     bool HasTimerChip() const { return media_.active && timer_.active && !ShowsTimer(); }
     float MediaTextAsk() const;
+    float TimerChipDip() const;
     std::vector<std::uint8_t> artPixels_;
     int artPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> artBitmap_;

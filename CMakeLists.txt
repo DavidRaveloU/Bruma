@@ -22,6 +22,7 @@ add_library(bruma_core STATIC
     src/platform/weather.cpp
     src/core/media.cpp
     src/core/lyrics.cpp
+    src/core/privacy.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -57,6 +58,7 @@ add_library(bruma_platform STATIC
     src/platform/clipboard.cpp
     src/platform/http.cpp
     src/platform/lyrics.cpp
+    src/platform/mic_privacy.cpp
     src/platform/media.cpp
     src/platform/network.cpp
     src/platform/app_launch.cpp
@@ -140,7 +142,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -171,6 +173,7 @@ add_executable(bruma_tests
     tests/weather_layout_tests.cpp
     tests/media_tests.cpp
     tests/lyrics_tests.cpp
+    tests/privacy_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp
