@@ -54,8 +54,9 @@ struct Hotkeys::Impl {
         mods.shift = Down(VK_SHIFT);
         mods.ctrl = Down(VK_CONTROL);
         mods.alt = Down(VK_MENU);
+        mods.mouse = Down(VK_LBUTTON) || Down(VK_RBUTTON) || Down(VK_MBUTTON) || Down(VK_XBUTTON1) || Down(VK_XBUTTON2);
 
-        const core::KeyOutcome out = self->machine.OnKey(key->vkCode, down, mods);
+        const core::KeyOutcome out = self->machine.OnKey(key->vkCode, down, mods, key->time);
         if (out.maskWin) TypeMuteKey();
         if (out.fired != 0) PostMessageW(self->notify, self->message, static_cast<WPARAM>(out.fired), 0);
         if (out.swallow) return 1;

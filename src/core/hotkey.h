@@ -12,7 +12,11 @@ struct Modifiers {
     bool shift = false;
     bool ctrl = false;
     bool alt = false;
+    bool mouse = false; // a mouse button is down: Win is held for dragging, not tapped
 };
+
+// A Win press longer than this is Win being held (AltSnap-style drags, other tools), not a tap.
+inline constexpr unsigned kMaxTapMs = 350;
 
 // A shortcut: a key with the exact set of modifiers. `id` is what a feature gets told when
 // it fires, and must not be 0.
@@ -48,7 +52,9 @@ public:
     // `mods` is the state of the modifiers right now (GetAsyncKeyState), not what the
     // machine remembers: a Win release that never reached the hook (a UAC prompt, the secure
     // desktop) must not leave a shortcut stuck on.
-    KeyOutcome OnKey(unsigned vk, bool down, const Modifiers& mods);
+    // `nowMs` is the event time in milliseconds (wraps; only differences are used); 0 skips the
+    // duration check.
+    KeyOutcome OnKey(unsigned vk, bool down, const Modifiers& mods, unsigned nowMs = 0);
 
 private:
     std::vector<Chord> chords_;
@@ -58,6 +64,7 @@ private:
     int tapId_ = 0;
     bool winDown_ = false;  // a Win key is down and the hook has seen it
     bool winClean_ = false; // nothing else was pressed since
+    unsigned winSince_ = 0; // when it went down
 };
 
 } // namespace bruma::core

@@ -12,7 +12,7 @@ bool IsWin(unsigned vk) { return vk == 0x5B || vk == 0x5C; } // VK_LWIN, VK_RWIN
 
 } // namespace
 
-KeyOutcome HotkeyMachine::OnKey(unsigned vk, bool down, const Modifiers& mods) {
+KeyOutcome HotkeyMachine::OnKey(unsigned vk, bool down, const Modifiers& mods, unsigned nowMs) {
     KeyOutcome out;
     if (tapId_ != 0) {
         if (IsWin(vk)) {
@@ -20,10 +20,13 @@ KeyOutcome HotkeyMachine::OnKey(unsigned vk, bool down, const Modifiers& mods) {
                 if (!winDown_) {
                     winDown_ = true;
                     winClean_ = true;
+                    winSince_ = nowMs;
                 }
+                if (mods.mouse) winClean_ = false;
             } else if (winDown_) {
                 winDown_ = false;
-                if (winClean_) {
+                const bool quick = nowMs == 0 || nowMs - winSince_ <= kMaxTapMs;
+                if (winClean_ && quick && !mods.mouse) {
                     out.fired = tapId_;
                     out.maskWin = true;
                 }

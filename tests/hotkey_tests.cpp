@@ -96,6 +96,27 @@ void RunHotkeyTests() {
         CHECK(machine.OnKey(kLWin, false, none).fired == 0);
     }
 
+    // Win held (a window drag with the mouse, AltSnap-style) is not a tap: too long, or a button down.
+    {
+        constexpr unsigned kLWin = 0x5B;
+        const Modifiers none{};
+        const Modifiers win{true, false, false, false};
+        Modifiers dragging = win;
+        dragging.mouse = true;
+        HotkeyMachine machine;
+        machine.AddWinTap(9);
+        machine.OnKey(kLWin, true, win, 1000);
+        CHECK(machine.OnKey(kLWin, false, none, 1000 + kMaxTapMs + 1).fired == 0);
+        machine.OnKey(kLWin, true, win, 5000);
+        CHECK(machine.OnKey(kLWin, false, none, 5000 + kMaxTapMs).fired == 9);
+        // A button down when Win comes up, even for a short press.
+        machine.OnKey(kLWin, true, win, 9000);
+        CHECK(machine.OnKey(kLWin, false, dragging, 9100).fired == 0);
+        // And the next quick tap still works.
+        machine.OnKey(kLWin, true, win, 12000);
+        CHECK(machine.OnKey(kLWin, false, none, 12100).fired == 9);
+    }
+
     // Win used in a combination is not a tap, and the next tap still is.
     {
         constexpr unsigned kLWin = 0x5B;
