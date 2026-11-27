@@ -47,6 +47,15 @@ shows a magnifier of the pixels around the pointer with the colour under it. Cli
 HEX; Shift+click copies `rgb()`, Ctrl+click `hsl()`. Arrow keys move the pointer one pixel; Esc
 or right click cancels.
 
+## Spotlight
+
+A tap of the Win key opens a search field (Start does not open). Type to find an installed app,
+do arithmetic (`2+3*4`, `(10-4)/3`, `2^8`, `15%`), or search the web. Up/Down or Tab choose,
+Enter opens (a calculation is copied), Esc clears and then closes; so does clicking away or
+tapping Win again. Apps you open often rise in the list; the counts live in
+`%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.win_key=0` in the settings leaves the Win
+key alone.
+
 ## Docs
 
 - `docs/adr/` architecture decision records

@@ -1,0 +1,33 @@
+#pragma once
+#include <windows.h>
+
+#include <memory>
+
+namespace bruma::shell {
+
+// Spotlight: a search field that opens apps, does arithmetic and searches the web, opened by a
+// tap of the Win key. Typing narrows the list at once; Enter opens the selected result, Up and
+// Down choose, Esc clears and then closes.
+//
+// It runs on a thread of its own (ADR 0017). While it is closed it holds an index of the
+// installed apps and a small usage table, nothing else; the window and everything it draws with
+// are created when it opens and released when it closes.
+class Spotlight {
+public:
+    Spotlight();
+    ~Spotlight();
+    Spotlight(const Spotlight&) = delete;
+    Spotlight& operator=(const Spotlight&) = delete;
+
+    bool Start(HINSTANCE instance);
+    void Stop();
+
+    // Opens Spotlight, or closes it when it is already open. Safe from any thread.
+    void Trigger();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace bruma::shell

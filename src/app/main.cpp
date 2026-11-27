@@ -55,6 +55,7 @@
 #include "shell/input_panel.h"
 #include "shell/color_picker.h"
 #include "shell/snip_tool.h"
+#include "shell/spotlight.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
 #include "shell/volume_popover.h"
@@ -105,6 +106,7 @@ bruma::platform::SpotifyLibrary gSpotify;
 bruma::platform::Hotkeys gHotkeys;
 bruma::shell::SnipTool gSnip;
 bruma::shell::ColorPicker gPicker;
+bruma::shell::Spotlight gSpotlight;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -337,7 +339,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case kWmHotkey:
         // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
         if (wParam == kHotkeySnip) gSnip.Trigger();
-        if (wParam == kHotkeyWinTap) core::Log(L"hotkeys: Win tapped");
+        if (wParam == kHotkeyWinTap) gSpotlight.Trigger();
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -799,6 +801,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
     // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
     gPicker.Start(instance);
+    gSpotlight.Start(instance);
     gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
     const bool snipKey = gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true);
     // A tap of the Win key opens Spotlight instead of Windows' search; `spotlight.win_key=0` gives it back.
@@ -822,6 +825,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gHotkeys.Stop();
     gSnip.Stop();
     gPicker.Stop();
+    gSpotlight.Stop();
     gSpectrum.Stop();
     gSpotify.Stop();
     gTray.Stop();

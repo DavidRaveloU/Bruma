@@ -42,9 +42,12 @@ std::vector<AppEntry> EnumerateApps() {
             while (children->Next(1, &item, &fetched) == S_OK && fetched == 1) {
                 AppEntry entry;
                 entry.name = DisplayName(item.Get(), SIGDN_NORMALDISPLAY);
-                entry.parsing = DisplayName(item.Get(), SIGDN_DESKTOPABSOLUTEPARSING);
+                // The name relative to the apps folder is the app's id (an AUMID, or a path for
+                // old shortcuts); prefixed, it is something the shell can open and draw.
+                const std::wstring relative = DisplayName(item.Get(), SIGDN_PARENTRELATIVEPARSING);
                 item.Reset();
-                if (entry.name.empty() || entry.parsing.empty()) continue;
+                if (entry.name.empty() || relative.empty()) continue;
+                entry.parsing = L"shell:AppsFolder\\" + relative;
                 // The same app can be listed twice (a shortcut in two folders).
                 if (!seen.insert(core::Fold(entry.name) + L"|" + entry.parsing).second) continue;
                 apps.push_back(std::move(entry));

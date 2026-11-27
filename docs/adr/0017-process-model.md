@@ -63,3 +63,7 @@ another's windows. What features share goes through `platform/` services, as tod
   100 MB); an open feature's memory is not allowed to stay behind.
 - Pure logic (shortcut state machine, selection geometry, naming) lives in `core/` with
   tests, because the window code has none.
+
+## Spotlight
+
+Spotlight runs on its own UI thread like the snip and colour tools. While closed it keeps only the app index and the usage table; the window and every D2D resource are created on open and released on close. The app list is enumerated on a worker thread and refreshed when older than five minutes.

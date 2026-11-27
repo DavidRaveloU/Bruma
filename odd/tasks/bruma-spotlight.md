@@ -15,9 +15,9 @@ Objective: a Spotlight-style launcher opened by tapping the Win key (Windows' St
 - [x] T1 (S1) Bare-Win tap in `core/hotkey` (tested) and the hook; `spotlight.win_key` setting. Route: inline. Done: live, a Win tap fired the shortcut and Start did not take the foreground.
 - [x] T2 (S3) `core/spotlight_match`: normalisation, scoring, ranking, usage bonus (pure, tested). Route: inline. Done: tests.
 - [x] T3 (S2) `core/calc`: the calculator (pure, tested). Route: inline. Done: tests.
-- [ ] T4 (S2) `platform/app_index`: installed apps (name, id, icon) and launching. Route: inline.
-- [ ] T5 (S2, S4) `shell/spotlight`: window, text field, list, keys, launch. Route: inline.
-- [ ] T6 Wiring, README, ADR note. Route: inline.
+- [x] T4 (S2) `platform/app_index`: installed apps (name, id, icon) and launching. Route: inline.
+- [x] T5 (S2, S4) `shell/spotlight`: window, text field, list, keys, launch. Route: inline.
+- [x] T6 Wiring, README, ADR note. Route: inline.
 
 ## Log
 

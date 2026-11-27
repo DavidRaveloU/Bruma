@@ -135,6 +135,7 @@ add_library(bruma_shell STATIC
     src/shell/input_panel.cpp
     src/shell/color_picker.cpp
     src/shell/snip_tool.cpp
+    src/shell/spotlight.cpp
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
     src/shell/app_menu_panel.cpp
@@ -173,7 +174,7 @@ target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 ad
                                                       windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs bcrypt crypt32 ws2_32 dwmapi)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
-target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
+target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32 dwmapi)
 target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_ui bruma_core
                                       user32 shell32)
 target_link_libraries(BrumaGuard PRIVATE bruma_platform bruma_core user32)
