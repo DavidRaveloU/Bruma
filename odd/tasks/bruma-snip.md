@@ -16,12 +16,12 @@ Process model: one shell process, features as modules (ADR 0017, `docs/adr/0017-
 ## Tasks
 
 - [x] T1 (S1, S4, S5) Hotkey service: `core/hotkey` state machine (tested) + `platform/hotkeys` hook thread. Swallows Win+Shift+S, neutralises the Start menu on Win release, recovers from a lost Win release. Route: inline. Done: 2603f76..HEAD; live: synthetic Win+Shift+S fired id 1, no Snipping UI, no Start menu.
-- [ ] T2 (S2, S6) `platform/screen_capture`: the virtual desktop as one BGRA picture at the instant of the call. Route: inline.
-- [ ] T3 (S2, S6) Overlay and region selection: `core/snip_geometry` (tested) + overlay windows on their own UI thread. Route: inline.
-- [ ] T4 (S3) Window pick and the mode bar. Route: inline.
-- [ ] T5 (S3) Delivery: clipboard, PNG in `Pictures\Screenshots`, file naming (pure, tested). Route: inline.
-- [ ] T6 (S3) Floating thumbnail. Route: inline.
-- [ ] T7 Docs and settings keys (`snip.*`). Route: inline.
+- [x] T2 (S2, S6) `platform/screen_capture`: the virtual desktop as one BGRA picture at the instant of the call. Route: inline. Done: live, a drag captured exactly the selected size from the frozen frame.
+- [x] T3 (S2, S6) Overlay and region selection: `core/snip_geometry` (tested) + overlay windows on their own UI thread. Route: inline. Done: 267639 checks green; overlay shows dim, lifted selection and size label.
+- [x] T4 (S3) Window pick and the mode bar. Route: inline. Done: live, W then click captured a real window (1389x911); Region/Window/Screen bar; Esc and right click cancel.
+- [x] T5 (S3) Delivery: clipboard, PNG in `Pictures\Screenshots`, file naming (pure, tested). Route: inline. Done: live, PNG in Pictures\Screenshots and the same picture on the clipboard; Ctrl keeps it off the disk.
+- [x] T6 (S3) Floating thumbnail. Route: inline. Done: live, thumbnail at the work-area corner, fades in and out, click opens the file.
+- [x] T7 Docs and settings keys (`snip.*`). Route: inline. Done: README and settings keys `snip.intercept`, `snip.save`, `snip.thumbnail`.
 
 ## Log
 

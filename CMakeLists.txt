@@ -29,6 +29,8 @@ add_library(bruma_core STATIC
     src/core/spectrum.cpp
     src/core/spotify.cpp
     src/core/hotkey.cpp
+    src/core/snip_geometry.cpp
+    src/core/snip_naming.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -69,6 +71,8 @@ add_library(bruma_platform STATIC
     src/platform/audio_spectrum.cpp
     src/platform/input_language.cpp
     src/platform/hotkeys.cpp
+    src/platform/screen_capture.cpp
+    src/platform/image_output.cpp
     src/platform/spotify.cpp
     src/platform/app_icon.cpp
     src/platform/media.cpp
@@ -122,7 +126,7 @@ add_library(bruma_shell STATIC
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
     src/shell/input_panel.cpp
-    src/shell/input_panel.cpp
+    src/shell/snip_tool.cpp
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
     src/shell/app_menu_panel.cpp
@@ -158,7 +162,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs bcrypt crypt32 ws2_32)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs bcrypt crypt32 ws2_32 dwmapi)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32)
@@ -196,6 +200,7 @@ add_executable(bruma_tests
     tests/spectrum_tests.cpp
     tests/spotify_tests.cpp
     tests/hotkey_tests.cpp
+    tests/snip_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

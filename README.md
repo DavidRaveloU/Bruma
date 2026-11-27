@@ -23,6 +23,23 @@ Requires Visual Studio 2022+ (MSVC) and the Windows 10/11 SDK.
 Each layer is a static library. Dependencies point one way only:
 `core <- platform <- gfx <- ui <- shell <- app`.
 
+## Screenshots
+
+Win+Shift+S opens Bruma's own capture tool; Windows' never appears. The screen is frozen at the
+instant of the shortcut, dimmed, and a bar picks what to capture (keys in brackets):
+
+- Region (R): drag. Hold Alt to grow from the centre.
+- Window (W or Space): click the window under the pointer.
+- Screen (F): click a monitor.
+
+Esc or right click cancels. The result goes to the clipboard and to `Pictures\Screenshots`, and a
+thumbnail slides in at the corner (click it to open the file). Hold Ctrl when you capture to keep
+it off the disk. Settings in `settings.ini`:
+
+    snip.intercept=0   give Win+Shift+S back to Windows
+    snip.save=0        clipboard only
+    snip.thumbnail=0   no corner thumbnail
+
 ## Docs
 
 - `docs/adr/` architecture decision records

@@ -52,6 +52,7 @@
 #include "shell/network_panel.h"
 #include "shell/panel_host.h"
 #include "shell/input_panel.h"
+#include "shell/snip_tool.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
 #include "shell/volume_popover.h"
@@ -100,6 +101,7 @@ bruma::platform::LyricsService gLyrics;
 bruma::platform::AudioSpectrum gSpectrum;
 bruma::platform::SpotifyLibrary gSpotify;
 bruma::platform::Hotkeys gHotkeys;
+bruma::shell::SnipTool gSnip;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -330,7 +332,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     switch (message) {
     case kWmHotkey:
         // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
-        core::Log(L"hotkeys: shortcut %d fired", static_cast<int>(wParam));
+        if (wParam == kHotkeySnip) gSnip.Trigger();
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -786,9 +788,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     Paint(hwnd);
     SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
-    // Win+Shift+S is taken from Windows only once the tool that replaces it exists
-    // (`snip.intercept`, off until then).
-    if (gSettings.GetBool("snip.intercept", false)) {
+    // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
+    gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
+    if (gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true)) {
         gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
         if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
     }
@@ -804,6 +806,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // Hands every icon back to the Windows taskbar.
     gWallpapers.Stop();
     gHotkeys.Stop();
+    gSnip.Stop();
     gSpectrum.Stop();
     gSpotify.Stop();
     gTray.Stop();
