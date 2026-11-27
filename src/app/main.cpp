@@ -35,6 +35,7 @@
 #include "platform/weather.h"
 #include "platform/wallpaper.h"
 #include "platform/audio_spectrum.h"
+#include "platform/guard_launch.h"
 #include "platform/hotkeys.h"
 #include "platform/spotify.h"
 #include "shell/island_panel.h"
@@ -546,6 +547,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         CloseHandle(singleInstance);
         return 0;
     }
+
+    // Brings Bruma back after a crash and puts the notification banners back.
+    platform::StartGuard();
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 

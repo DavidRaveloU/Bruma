@@ -54,9 +54,11 @@ another's windows. What features share goes through `platform/` services, as tod
 
 ## Consequences
 
-- A crash in any feature takes the bar with it. To make that survivable, `BrumaGuard.exe`
-  should become a supervisor that restarts `Bruma.exe` after a crash. That is a follow-up,
-  not part of this decision.
+- A crash in any feature takes the bar with it. `BrumaGuard.exe` makes that survivable: Bruma
+  starts it at launch, and when Bruma ends with a crash exit code (an NTSTATUS error) it puts
+  the notification banners back and starts Bruma again. A clean exit and "End task" are the
+  user's choice and are not restarted. Three crashes inside a minute stop the restarts, so a
+  shell that crashes on start does not loop (`core/guard_policy`, tested).
 - Features free what they hold when they close (a screenshot of three 4K screens is over
   100 MB); an open feature's memory is not allowed to stay behind.
 - Pure logic (shortcut state machine, selection geometry, naming) lives in `core/` with
