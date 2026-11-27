@@ -1,0 +1,19 @@
+#pragma once
+#include <windows.h>
+
+namespace bruma::platform {
+
+// Takes `px` from the bottom of the primary monitor's work area, so that maximised windows stop
+// above the Dock. Set directly with SPI_SETWORKAREA and not as an appbar: Explorer's hidden
+// taskbar is still registered at the bottom edge and would push an appbar up (ADR 0019). Does
+// nothing when the work area already ends there. Returns whether anything changed.
+bool ReserveBottomOfPrimary(int px);
+
+// Gives the bottom of the primary monitor back (the work area ends at the monitor's edge).
+void ReleaseBottomOfPrimary();
+
+// Tells every maximised window of another process to refit the work area, which is what the
+// broadcast would do; the broadcast itself makes Explorer recompute and undo the change.
+void RefitMaximisedWindows();
+
+} // namespace bruma::platform

@@ -14,7 +14,7 @@ S6. Dock v1 (user, option A): pinned apps plus the apps that are open, each with
 | ID | Spec | Route | Status | Evidence |
 |----|------|-------|--------|----------|
 | T1 | S1-S4 | inline | done | hidden after a forced show and the Win key; work area 1080 (was 1032); kill with autohide=1, mm=1 restored by BrumaGuard; clean exit restores; ADR 0019 |
-| T2 | S6 | inline | pending | dock, needs product decision |
+| T2 | S6 | inline | done | dock v1: model + layout (18cd932), windows, work area, window and wiring (this commit); checked live: icons, running dots, hover, click minimise/restore, pin saved, clean exit gives the edge back |
 
 ## Log
 L1 (2026-11-27): "Vamos con el Dock. La idea es que la taskbar de windows desaparezca por completo. No es que simplemente siga viviendo y que se baje su opacidad o cosas así, sino que de verdad no haya nada"

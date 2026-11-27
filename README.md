@@ -63,6 +63,13 @@ Win key, a notification or a display change, it reserves no space, and autohide 
 secondary-monitor taskbars are switched off. Everything is put back when Bruma exits, and also if
 it is killed (BrumaGuard, or the next start). See ADR 0019.
 
+## Dock
+
+A pill at the bottom of the screen with the apps you pinned and the ones that are open, a dot under
+each one that runs. Click starts an app, brings it forward, or puts it away; right click pins it,
+unpins it or closes it. It takes the bottom of the work area, so maximised windows stop above it.
+Pins live in `dock.pinned` in `settings.ini`; `dock.enabled=0` turns the Dock off.
+
 ## Install and updates
 
 `BrumaSetup.exe` installs Bruma for the current user, with no admin rights, to

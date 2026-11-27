@@ -4,6 +4,7 @@
 
 #include <shellapi.h>
 
+#include <atomic>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "core/paths.h"
 #include "core/taskbar_state.h"
 #include "platform/guard_launch.h"
+#include "platform/work_area.h"
 
 namespace bruma::platform {
 
@@ -149,6 +151,9 @@ void TellExplorer() { EnumWindows(TellOne, 0); }
 
 // shortcut: a taskbar docked at the top is not reclaimed (Bruma's own bar is there); do it when
 // someone asks for the Windows taskbar at the top.
+// Set while the Dock reserves the bottom edge itself: that edge is then not the taskbar's to give back.
+std::atomic<bool> gBottomOwned{false};
+
 void ReclaimEdges() {
     std::vector<RECT> bars;
     EnumWindows(
@@ -177,7 +182,7 @@ void ReclaimEdges() {
                 const bool wide = bar.right - bar.left >= bar.bottom - bar.top;
                 const LONG midX = (info.rcMonitor.left + info.rcMonitor.right) / 2;
                 const LONG midY = (info.rcMonitor.top + info.rcMonitor.bottom) / 2;
-                if (wide && bar.top >= midY && want.bottom == bar.top) {
+                if (wide && bar.top >= midY && want.bottom == bar.top && !gBottomOwned) {
                     want.bottom = info.rcMonitor.bottom;
                 } else if (!wide && bar.left >= midX && want.right == bar.left) {
                     want.right = info.rcMonitor.right;
@@ -195,22 +200,7 @@ void ReclaimEdges() {
         reinterpret_cast<LPARAM>(&context));
     if (!context.changed) return;
 
-    // Maximised windows refit to the new work area when told; only theirs, never the broadcast.
-    EnumWindows(
-        [](HWND window, LPARAM) -> BOOL {
-            DWORD pid = 0;
-            GetWindowThreadProcessId(window, &pid);
-            wchar_t name[64] = {};
-            GetClassNameW(window, name, 64);
-            if (pid == GetCurrentProcessId() || core::IsExplorerTaskbarClass(name) || !IsWindowVisible(window) ||
-                !IsZoomed(window)) {
-                return TRUE;
-            }
-            DWORD_PTR ignored = 0;
-            SendMessageTimeoutW(window, WM_SETTINGCHANGE, SPI_SETWORKAREA, 0, SMTO_ABORTIFHUNG, 200, &ignored);
-            return TRUE;
-        },
-        0);
+    RefitMaximisedWindows();
 }
 
 // Windows shows a taskbar window (the Win key, a notification, Explorer restarting) and the hook
@@ -270,7 +260,8 @@ struct WindowsTaskbar::Impl {
             AppBarState(true, static_cast<UINT_PTR>(state.autohide));
         }
         RunBounded(ShowAllThread, 2000);
-        if (state.Changed()) TellExplorer();
+        // Always: the work area may have been set by hand (the Dock), and Explorer recomputes it when asked.
+        TellExplorer();
         DeleteFileW(StatePath().c_str());
         UnregisterRepair();
     }
@@ -340,6 +331,8 @@ void WindowsTaskbar::Shutdown() {
     impl_->Restore();
     core::Log(L"windows taskbar: restored");
 }
+
+void WindowsTaskbar::SetBottomOwned(bool owned) { gBottomOwned = owned; }
 
 void WindowsTaskbar::ReclaimWorkArea() {
     if (impl_->active) ReclaimEdges();

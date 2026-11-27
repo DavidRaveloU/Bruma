@@ -103,6 +103,8 @@ add_library(bruma_platform STATIC
     src/platform/notifications.cpp
     src/platform/toast_suppressor.cpp
     src/platform/windows_taskbar.cpp
+    src/platform/open_windows.cpp
+    src/platform/work_area.cpp
     src/platform/radio.cpp
 )
 
@@ -143,6 +145,7 @@ add_library(bruma_shell STATIC
     src/shell/network_panel.cpp
     src/shell/toast_banner.cpp
     src/shell/power_panel.cpp
+    src/shell/dock.cpp
     src/shell/input_panel.cpp
     src/shell/color_picker.cpp
     src/shell/snip_tool.cpp

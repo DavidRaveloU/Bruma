@@ -31,6 +31,10 @@ public:
     // area ends exactly at the taskbar is touched, so whatever else reserves space stays.
     void ReclaimWorkArea();
 
+    // Tells the taskbar that something else (the Dock) reserves the bottom edge, so ReclaimWorkArea
+    // leaves it alone.
+    void SetBottomOwned(bool owned);
+
     // Puts back whatever a past run left changed and shows the taskbar, without hiding
     // anything. What the guard and `Bruma.exe --repair-banners` run after a killed run.
     void Repair();

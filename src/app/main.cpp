@@ -57,6 +57,7 @@
 #include "shell/input_panel.h"
 #include "shell/color_picker.h"
 #include "shell/snip_tool.h"
+#include "shell/dock.h"
 #include "shell/spotlight.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
@@ -75,6 +76,7 @@ bruma::shell::ControlCenter gControlCenter;
 bruma::shell::ToastBanner gToast;
 bruma::platform::ToastSuppressor gToastSuppressor;
 bruma::platform::WindowsTaskbar gWindowsTaskbar;
+bruma::shell::Dock gDock;
 bruma::shell::PanelHost gPanels;
 bruma::platform::Audio gAudio;
 bruma::platform::Network gNetwork;
@@ -527,6 +529,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // when Bruma is not the next thing to start.
         if (wParam) {
             gToastSuppressor.Shutdown();
+            gDock.Stop();
             gWindowsTaskbar.Shutdown();
         }
         return 0;
@@ -656,6 +659,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gToastSuppressor.Init();
     // The dock replaces the Windows taskbar, which must leave nothing on screen.
     gWindowsTaskbar.Init();
+    gDock.Start(instance, gDevice, gSettings, &gWindowsTaskbar);
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
         return 1;
@@ -855,6 +859,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gBrightness.Shutdown();
     // Puts Windows' banners back; it must not be skipped on a normal exit.
     gToastSuppressor.Shutdown();
+    gDock.Stop();
     gWindowsTaskbar.Shutdown();
     CoUninitialize();
     return 0;
