@@ -52,66 +52,11 @@ constexpr char kPinsKey[] = "dock.pinned";
 
 enum MenuCommand : UINT { kOpen = 1, kPin, kClose };
 
-// Where the visible part of an icon is, so that every icon fills the same square however much
-// transparent margin the app gave it, and what to put behind it when its shape is not a square
-// (a round icon): the average colour of what it draws.
-struct IconShape {
-    float x = 0.0f, y = 0.0f, side = 0.0f; // source square, in the icon's own pixels
-    D2D1_COLOR_F backdrop{};
-    bool needsBackdrop = false;
-};
-
-IconShape AnalyseIcon(const platform::AppIconPixels& icon) {
-    const int n = icon.size;
-    IconShape shape;
-    shape.side = static_cast<float>(n);
-    if (n <= 0 || icon.bgra.size() < static_cast<size_t>(n) * n * 4) return shape;
-    const auto alphaAt = [&](int x, int y) { return icon.bgra[(static_cast<size_t>(y) * n + x) * 4 + 3]; };
-
-    int left = n, top = n, right = -1, bottom = -1;
-    double r = 0, g = 0, b = 0, weight = 0;
-    for (int y = 0; y < n; ++y) {
-        for (int x = 0; x < n; ++x) {
-            const unsigned char a = alphaAt(x, y);
-            if (a < 24) continue;
-            left = std::min(left, x);
-            right = std::max(right, x);
-            top = std::min(top, y);
-            bottom = std::max(bottom, y);
-            if (a >= 200) {
-                const unsigned char* px = &icon.bgra[(static_cast<size_t>(y) * n + x) * 4];
-                r += px[2] * 255.0 / a;
-                g += px[1] * 255.0 / a;
-                b += px[0] * 255.0 / a;
-                weight += 1;
-            }
-        }
-    }
-    if (right < left || bottom < top) return shape;
-
-    // A square around the visible part, kept inside the image.
-    const int side = std::min(n, std::max(right - left, bottom - top) + 1);
-    const int x0 = std::clamp((left + right + 1 - side) / 2, 0, n - side);
-    const int y0 = std::clamp((top + bottom + 1 - side) / 2, 0, n - side);
-    shape.x = static_cast<float>(x0);
-    shape.y = static_cast<float>(y0);
-    shape.side = static_cast<float>(side);
-
-    // A corner that is not drawn means the shape is not a square.
-    const int inset = std::max(1, side / 16);
-    shape.needsBackdrop = alphaAt(x0 + inset, y0 + inset) < 200 || alphaAt(x0 + side - 1 - inset, y0 + inset) < 200 ||
-                          alphaAt(x0 + inset, y0 + side - 1 - inset) < 200 ||
-                          alphaAt(x0 + side - 1 - inset, y0 + side - 1 - inset) < 200;
-    if (weight > 0) shape.backdrop = D2D1::ColorF(static_cast<float>(r / weight / 255.0), static_cast<float>(g / weight / 255.0), static_cast<float>(b / weight / 255.0));
-    return shape;
-}
-
 // The icons the worker threads have fetched, shared with the window so that a thread that
 // finishes after the Dock closed has somewhere safe to write.
 struct IconBank {
     std::mutex mutex;
     std::map<std::wstring, std::shared_ptr<const platform::AppIconPixels>> icons; // null: the shell has none
-    std::map<std::wstring, IconShape> shapes;
     std::vector<std::wstring> asked;
     std::atomic<HWND> window{nullptr};
 };
@@ -264,10 +209,8 @@ void Dock::Impl::RequestIcons() {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         for (const std::wstring& entry : wanted) {
             std::shared_ptr<const platform::AppIconPixels> icon = platform::AppIconForItem(entry, kIconRequestPx);
-            const IconShape shape = icon ? AnalyseIcon(*icon) : IconShape{};
             {
                 std::lock_guard<std::mutex> lock(bank->mutex);
-                if (icon) bank->shapes[Key(entry)] = shape;
                 bank->icons[Key(entry)] = std::move(icon);
             }
             if (HWND window = bank->window.load()) PostMessageW(window, kIconsReady, 0, 0);
@@ -318,15 +261,12 @@ void Dock::Impl::Paint() {
 
             std::shared_ptr<const platform::AppIconPixels> pixels;
             bool known = false;
-            IconShape shape;
             {
                 std::lock_guard<std::mutex> lock(bank->mutex);
                 const auto found = bank->icons.find(Key(item.entry));
                 if (found != bank->icons.end()) {
                     known = true;
                     pixels = found->second;
-                    const auto analysed = bank->shapes.find(Key(item.entry));
-                    if (analysed != bank->shapes.end()) shape = analysed->second;
                 }
             }
             ComPtr<ID2D1Bitmap> bitmap;
@@ -336,23 +276,7 @@ void Dock::Impl::Paint() {
                                       bitmap.GetAddressOf());
             }
             if (bitmap) {
-                // Every icon is the same rounded square: the visible part fills it, and a round icon
-                // sits on a backdrop of its own colour.
-                ComPtr<ID2D1Factory> factory;
-                context->GetFactory(factory.GetAddressOf());
-                ComPtr<ID2D1RoundedRectangleGeometry> clip;
-                const float radius = (rect.right - rect.left) * 0.22f;
-                factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, radius, radius), clip.GetAddressOf());
-                context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-                if (shape.needsBackdrop) {
-                    ComPtr<ID2D1SolidColorBrush> backdrop;
-                    context->CreateSolidColorBrush(shape.backdrop, backdrop.GetAddressOf());
-                    context->FillRectangle(rect, backdrop.Get());
-                }
-                const float n = static_cast<float>(pixels->size);
-                const D2D1_RECT_F source = shape.side > 0.0f ? D2D1::RectF(shape.x, shape.y, shape.x + shape.side, shape.y + shape.side) : D2D1::RectF(0, 0, n, n);
-                context->DrawBitmap(bitmap.Get(), rect, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &source);
-                context->PopLayer();
+                context->DrawBitmap(bitmap.Get(), rect, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             } else {
                 // Not here yet, or the shell has no icon: a tile with the first letter.
                 ui::FillPill(context, hovered ? hot.Get() : tile.Get(), ui::RoundedRect(rect, layout.iconDip * 0.22f));
