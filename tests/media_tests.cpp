@@ -81,6 +81,12 @@ void CheckMediaClock() {
 } // namespace
 
 void RunMediaTests() {
+    // Repeat cycles off, list, track, off; an unavailable mode never turns into one.
+    CHECK(bruma::core::NextRepeatMode(bruma::core::kRepeatNone) == bruma::core::kRepeatList);
+    CHECK(bruma::core::NextRepeatMode(bruma::core::kRepeatList) == bruma::core::kRepeatTrack);
+    CHECK(bruma::core::NextRepeatMode(bruma::core::kRepeatTrack) == bruma::core::kRepeatNone);
+    CHECK(bruma::core::NextRepeatMode(bruma::core::kRepeatUnavailable) == bruma::core::kRepeatUnavailable);
+    CHECK(bruma::core::NextRepeatMode(9) == 9);
     CheckMediaClock();
     MediaState state;
     state.active = true;

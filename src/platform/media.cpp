@@ -102,6 +102,7 @@ struct Media::Impl {
 
     // What the worker knows between polls.
     std::wstring trackKey;
+    int lastShuffleKey = -1; // logs a change of shuffle or repeat, to see what an app reports
     int coverRechecks = 0; // polls left in which the cover is read again after a track change
     unsigned long long startCounter = 0;
     std::map<std::wstring, unsigned long long> startedAt; // by app id
@@ -184,6 +185,25 @@ struct Media::Impl {
             if (current) {
                 next.active = true;
                 next.playing = list[static_cast<size_t>(chosen)].playing;
+                {
+                    const auto info = current.GetPlaybackInfo();
+                    const auto controls = info.Controls();
+                    next.shuffleAvailable = controls.IsShuffleEnabled();
+                    const auto shuffle = info.IsShuffleActive();
+                    next.shuffleOn = shuffle && shuffle.Value();
+                    const auto repeat = info.AutoRepeatMode();
+                    next.repeatMode = controls.IsRepeatEnabled() && repeat
+                                          ? static_cast<int>(repeat.Value())
+                                          : core::kRepeatUnavailable;
+                    const int shuffleKey = (next.shuffleAvailable ? 1 : 0) | (next.shuffleOn ? 2 : 0) |
+                                           ((next.repeatMode + 1) << 2);
+                    if (shuffleKey != lastShuffleKey) {
+                        lastShuffleKey = shuffleKey;
+                        core::Log(L"media: shuffle available=%d on=%d repeat=%d (raw shuffle %s)",
+                                  next.shuffleAvailable, next.shuffleOn, next.repeatMode,
+                                  shuffle ? L"set" : L"null");
+                    }
+                }
                 const auto properties = current.TryGetMediaPropertiesAsync().get();
                 const auto line = current.GetTimelineProperties();
                 durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -347,6 +367,17 @@ void Media::Seek(long long positionMs) {
 
 void Media::Next() {
     impl_->Control([](auto& session) { session.TrySkipNextAsync(); });
+}
+
+void Media::SetShuffle(bool on) {
+    impl_->Control([on](auto& session) { session.TryChangeShuffleActiveAsync(on); });
+}
+
+void Media::SetRepeat(int mode) {
+    impl_->Control([mode](auto& session) {
+        session.TryChangeAutoRepeatModeAsync(
+            static_cast<winrt::Windows::Media::MediaPlaybackAutoRepeatMode>(mode));
+    });
 }
 
 void Media::Previous() {

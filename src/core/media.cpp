@@ -6,6 +6,15 @@
 
 namespace bruma::core {
 
+int NextRepeatMode(int mode) {
+    switch (mode) {
+    case kRepeatNone: return kRepeatList;
+    case kRepeatList: return kRepeatTrack;
+    case kRepeatTrack: return kRepeatNone;
+    default: return mode;
+    }
+}
+
 std::wstring MediaCaption(const MediaState& state) {
     if (state.title.empty()) return state.artist;
     if (state.artist.empty()) return state.title;

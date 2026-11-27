@@ -52,6 +52,9 @@ public:
     void Seek(long long positionMs);
     void Next();
     void Previous();
+    void SetShuffle(bool on);
+    // One of core::kRepeat*.
+    void SetRepeat(int mode);
 
 private:
     struct Impl;

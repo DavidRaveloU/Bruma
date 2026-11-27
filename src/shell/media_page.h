@@ -54,6 +54,8 @@ private:
     // for a source chip.
     static constexpr int kSeekBar = 3;
     static constexpr int kLyricsToggle = 4;
+    static constexpr int kShuffle = 5;
+    static constexpr int kRepeat = 6;
     static constexpr int kChipBase = 10;
 
     ID2D1Bitmap* CoverBitmap(ID2D1DeviceContext* context);
@@ -70,6 +72,8 @@ private:
     bool lyricsOn_ = false;     // the lyrics take over the cover, title and artist
     float lyricsMix_ = 0.0f;    // 0 cover, 1 lyrics, moved a little on every paint
     float toggleHover_ = 0.0f;
+    float shuffleHover_ = 0.0f;
+    float repeatHover_ = 0.0f;
     unsigned paintedLyrics_ = 0;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> title_;

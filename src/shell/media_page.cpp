@@ -191,6 +191,8 @@ int MediaPage::HitAt(float x, float y) const {
         return kSeekBar;
     }
     if (Inside(layout.lyricsToggle, x, y)) return kLyricsToggle;
+    if (state.shuffleAvailable && Inside(layout.shuffle, x, y)) return kShuffle;
+    if (state.repeatMode != core::kRepeatUnavailable && Inside(layout.repeat, x, y)) return kRepeat;
     if (Inside(layout.playPause, x, y)) return 1;
     if (Inside(layout.previous, x, y)) return 0;
     if (Inside(layout.next, x, y)) return 2;
@@ -213,6 +215,10 @@ PageReaction MediaPage::Click(int control) {
         slideDir_ = 1;
         kick_[1].Start(NowMs(), th::motion::ControlKickMs);
         media_->Next();
+    } else if (control == kShuffle) {
+        media_->SetShuffle(!media_->State().shuffleOn);
+    } else if (control == kRepeat) {
+        media_->SetRepeat(core::NextRepeatMode(media_->State().repeatMode));
     } else if (control == kLyricsToggle) {
         lyricsOn_ = !lyricsOn_;
     } else if (control >= kChipBase) {
@@ -285,6 +291,8 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     }
     barHover_ = core::Approach(barHover_, barTarget, elapsed, fadeMs);
     toggleHover_ = core::Approach(toggleHover_, hover == kLyricsToggle ? 1.0f : 0.0f, elapsed, fadeMs);
+    shuffleHover_ = core::Approach(shuffleHover_, hover == kShuffle ? 1.0f : 0.0f, elapsed, fadeMs);
+    repeatHover_ = core::Approach(repeatHover_, hover == kRepeat ? 1.0f : 0.0f, elapsed, fadeMs);
     const float mixTarget = lyricsOn_ ? 1.0f : 0.0f;
     lyricsMix_ = settled_ ? core::Approach(lyricsMix_, mixTarget, elapsed, th::motion::PageSlideMs)
                           : mixTarget;
@@ -480,6 +488,25 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
                        palette.text.Get());
         context->SetTransform(base);
 
+        // Shuffle and repeat: shown only when the app offers them, lit while on.
+        const auto modeButton = [&](const D2D1_RECT_F& rect, const wchar_t* glyph, bool on, float amount) {
+            const D2D1_POINT_2F centre = Centre(rect);
+            if (on) ui::DrawDot(context, palette.accentSoft.Get(), centre, (rect.right - rect.left) * 0.5f);
+            palette.hoverBg->SetOpacity(amount);
+            ui::DrawDot(context, palette.hoverBg.Get(), centre, (rect.right - rect.left) * 0.5f);
+            palette.hoverBg->SetOpacity(1.0f);
+            ui::DrawGlyph(context, glyph, icons_.Get(),
+                          on ? palette.accent.Get() : (amount > 0.5f ? palette.text.Get() : palette.dim.Get()), rect);
+        };
+        if (state.shuffleAvailable) {
+            modeButton(layout.shuffle, th::glyph::Shuffle, state.shuffleOn, shuffleHover_);
+        }
+        if (state.repeatMode != core::kRepeatUnavailable) {
+            modeButton(layout.repeat,
+                       state.repeatMode == core::kRepeatTrack ? th::glyph::RepeatOne : th::glyph::RepeatAll,
+                       state.repeatMode != core::kRepeatNone, repeatHover_);
+        }
+
         // The lyrics button, lit while they are on.
         {
             const D2D1_POINT_2F centre = Centre(layout.lyricsToggle);
@@ -531,6 +558,8 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     bool moving = textMotion_.Running(now) || coverMotion_.Running(now) ||
                   kick_[0].Running(now) || kick_[1].Running(now) || morph_ != morphTarget ||
                   barHover_ != barTarget || toggleHover_ != (hover == kLyricsToggle ? 1.0f : 0.0f) ||
+                  shuffleHover_ != (hover == kShuffle ? 1.0f : 0.0f) ||
+                  repeatHover_ != (hover == kRepeat ? 1.0f : 0.0f) ||
                   lyricsMix_ != mixTarget || lyricsMoving || (state.active && state.playing);
     for (int i = 0; i < core::kSpectrumBands && !moving; ++i) moving = bars_[i] > 0.02f;
     for (int i = 0; i < 3 && !moving; ++i) {

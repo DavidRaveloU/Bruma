@@ -64,6 +64,9 @@ namespace glyph {
 inline constexpr wchar_t Clipboard[] = L"\uE8C8";
 inline constexpr wchar_t Volume[] = L"\uE767";
 inline constexpr wchar_t Microphone[] = L"\uE720";
+inline constexpr wchar_t Shuffle[] = L"\uE8B1";
+inline constexpr wchar_t RepeatAll[] = L"\uE8EE";
+inline constexpr wchar_t RepeatOne[] = L"\uE8ED";
 inline constexpr wchar_t Mute[] = L"\uE74F";
 inline constexpr wchar_t Settings[] = L"\uE713";
 inline constexpr wchar_t Bluetooth[] = L"\uE702";

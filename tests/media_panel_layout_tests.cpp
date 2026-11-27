@@ -49,6 +49,13 @@ void CheckOneSource() {
     CHECK(Disjoint(l.elapsed, l.total));
     CHECK(Disjoint(l.elapsed, l.track) && Disjoint(l.track, l.total));
 
+    // Shuffle and repeat flank the three buttons, apart from them and from the lyrics button.
+    CHECK(Inside(l.shuffle, l) && Inside(l.repeat, l));
+    CHECK(l.shuffle.right <= l.previous.left && l.next.right <= l.repeat.left);
+    CHECK(l.repeat.right <= l.lyricsToggle.left);
+    CHECK(Disjoint(l.shuffle, l.lyricsToggle) && Disjoint(l.repeat, l.lyricsToggle));
+    CHECK_NEAR((l.shuffle.left + l.repeat.right) * 0.5f, l.widthDip * 0.5f, 0.001);
+
     // The three buttons are separate, in order, with the main one the largest and the
     // group centred.
     CHECK(Disjoint(l.previous, l.playPause));

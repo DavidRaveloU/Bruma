@@ -15,12 +15,31 @@ struct MediaState {
     // describes (an index into Media::Sources()).
     int sources = 0;
     int selected = 0;
+    // Shuffle and repeat, as the app reports them. `shuffleAvailable` is false when the app
+    // does not offer the control, and then the button is not shown.
+    bool shuffleAvailable = false;
+    bool shuffleOn = false;
+    // kRepeatUnavailable when the app does not offer it, else one of the kRepeat* modes.
+    int repeatMode = -1;
 
     bool operator==(const MediaState& other) const {
         return active == other.active && playing == other.playing && title == other.title &&
-               artist == other.artist && sources == other.sources && selected == other.selected;
+               artist == other.artist && sources == other.sources && selected == other.selected &&
+               shuffleAvailable == other.shuffleAvailable && shuffleOn == other.shuffleOn &&
+               repeatMode == other.repeatMode;
     }
 };
+
+// The repeat modes, with the values Windows uses (GlobalSystemMediaTransportControlsSession-
+// PlaybackAutoRepeatMode), so they pass through unchanged.
+inline constexpr int kRepeatUnavailable = -1;
+inline constexpr int kRepeatNone = 0;
+inline constexpr int kRepeatTrack = 1;
+inline constexpr int kRepeatList = 2;
+
+// What a click on the repeat button asks for next: off, then the whole list, then the one
+// song, then off again, the order players use. An unavailable or unknown mode stays put.
+int NextRepeatMode(int mode);
 
 // One app with a media session.
 struct MediaSource {

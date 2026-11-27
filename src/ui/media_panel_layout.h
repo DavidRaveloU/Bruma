@@ -29,6 +29,9 @@ struct MediaPanelLayout {
     D2D1_RECT_F previous{};
     D2D1_RECT_F playPause{};
     D2D1_RECT_F next{};
+    // Shuffle and repeat, either side of the three transport buttons.
+    D2D1_RECT_F shuffle{};
+    D2D1_RECT_F repeat{};
 
     // The lyrics button at the right end of the controls row, and the area the lyrics take
     // over (the cover, title and artist) when it is on.

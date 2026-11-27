@@ -21,9 +21,11 @@ constexpr float kTimeWidth = 36.0f;
 constexpr float kTimeGap = 8.0f;
 constexpr float kControlsGap = 8.0f;
 constexpr float kSideButton = 34.0f;
-constexpr float kToggleButton = 32.0f;
+constexpr float kToggleButton = 28.0f;
+constexpr float kModeButton = 30.0f;
+constexpr float kModeGap = 12.0f;
 constexpr float kMainButton = 46.0f;
-constexpr float kButtonGap = 30.0f;
+constexpr float kButtonGap = 22.0f;
 constexpr float kChipsGap = 10.0f;
 constexpr float kChipSize = 32.0f;
 constexpr float kSpectrumWidth = 36.0f;
@@ -65,8 +67,13 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics) {
     // Previous, play/pause and next, centred as a group and aligned on one line.
     const float controlsTop = layout.elapsed.bottom + kControlsGap;
     const float controlsMid = controlsTop + kMainButton * 0.5f;
-    const float groupWidth = kSideButton * 2.0f + kMainButton + kButtonGap * 2.0f;
+    // Shuffle and repeat are part of the group, so it stays centred whichever are shown.
+    const float groupWidth = kModeButton * 2.0f + kModeGap * 2.0f + kSideButton * 2.0f + kMainButton +
+                             kButtonGap * 2.0f;
     float x = (layout.widthDip - groupWidth) * 0.5f;
+    layout.shuffle = D2D1::RectF(x, controlsMid - kModeButton * 0.5f, x + kModeButton,
+                                 controlsMid + kModeButton * 0.5f);
+    x += kModeButton + kModeGap;
     layout.previous = D2D1::RectF(x, controlsMid - kSideButton * 0.5f, x + kSideButton,
                                   controlsMid + kSideButton * 0.5f);
     x += kSideButton + kButtonGap;
@@ -74,6 +81,9 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics) {
     x += kMainButton + kButtonGap;
     layout.next = D2D1::RectF(x, controlsMid - kSideButton * 0.5f, x + kSideButton,
                               controlsMid + kSideButton * 0.5f);
+    x += kSideButton + kModeGap;
+    layout.repeat = D2D1::RectF(x, controlsMid - kModeButton * 0.5f, x + kModeButton,
+                                controlsMid + kModeButton * 0.5f);
 
     layout.lyricsToggle = D2D1::RectF(layout.widthDip - kInset - kToggleButton,
                                       controlsMid - kToggleButton * 0.5f, layout.widthDip - kInset,
