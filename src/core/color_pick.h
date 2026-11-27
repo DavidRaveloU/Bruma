@@ -34,9 +34,13 @@ inline constexpr int kLoupeCells = 11;
 // may reach past the screen edge (those cells are drawn empty).
 SnipRect LoupeSource(SnipPoint p);
 
-// Where the magnifier's box (`size` x `size` pixels) goes for a pointer at `p` inside `monitor`:
-// down and to the right of the pointer, flipped to the other side at an edge so it never leaves
-// the monitor. `gap` is the distance from the pointer.
-SnipRect LoupePlacement(SnipPoint p, int size, int gap, SnipRect monitor);
+// The magnifier's grid (kLoupeCells x kLoupeCells cells of `cell` pixels), placed so that its
+// middle cell sits exactly on the pointer's pixel: the picked pixel is the one drawn under the
+// pointer, with nothing between them. It may hang over a screen edge; those cells are empty.
+SnipRect LoupeGrid(SnipPoint p, int cell);
+
+// Top of the stack of labels (value and hints, `height` tall) that goes with the grid: just below
+// it, or just above when there is no room below in `monitor`. `gap` is the space left to the grid.
+int LabelStackTop(SnipRect grid, int height, int gap, SnipRect monitor);
 
 } // namespace bruma::core

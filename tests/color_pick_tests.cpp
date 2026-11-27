@@ -1,5 +1,7 @@
 #include "check.h"
 
+#include <cstdlib>
+
 #include "core/color_pick.h"
 
 using namespace bruma::core;
@@ -35,17 +37,30 @@ void RunColorPickTests() {
     CHECK(100 - source.left == source.right - 1 - 100);
     CHECK(50 - source.top == source.bottom - 1 - 50);
 
-    // The loupe sits below and right of the pointer, flips at the edges, and always fits.
+    // The grid is centred on the pointer: its middle cell's centre is the pointer pixel's centre,
+    // for odd and even cell sizes and at negative coordinates.
+    for (const int cell : {12, 13, 16, 19}) {
+        for (const SnipPoint p : {SnipPoint{100, 50}, SnipPoint{0, 0}, SnipPoint{-7, 300}}) {
+            const SnipRect grid = LoupeGrid(p, cell);
+            CHECK(grid.Width() == kLoupeCells * cell && grid.Height() == kLoupeCells * cell);
+            const int mid = kLoupeCells / 2;
+            const int cellLeft = grid.left + mid * cell;
+            const int cellTop = grid.top + mid * cell;
+            // The pointer pixel lies inside the middle cell, within half a pixel of its centre.
+            CHECK(p.x >= cellLeft && p.x < cellLeft + cell);
+            CHECK(p.y >= cellTop && p.y < cellTop + cell);
+            CHECK(std::abs(2 * cellLeft + cell - (2 * p.x + 1)) <= 1);
+            CHECK(std::abs(2 * cellTop + cell - (2 * p.y + 1)) <= 1);
+        }
+    }
+
+    // The labels go under the grid, or above it when the monitor has no room below.
     const SnipRect screen{0, 0, 1920, 1080};
-    CHECK(LoupePlacement({100, 100}, 150, 20, screen) == (SnipRect{120, 120, 270, 270}));
-    CHECK(LoupePlacement({1900, 100}, 150, 20, screen) == (SnipRect{1730, 120, 1880, 270}));
-    CHECK(LoupePlacement({100, 1070}, 150, 20, screen) == (SnipRect{120, 900, 270, 1050}));
-    CHECK(LoupePlacement({1919, 1079}, 150, 20, screen) == (SnipRect{1749, 909, 1899, 1059}));
-    // A monitor that starts at a negative coordinate, and one too small for the box.
-    const SnipRect left{-1280, 0, 0, 1024};
-    const SnipRect box = LoupePlacement({-5, 10}, 150, 20, left);
-    CHECK(box.left >= left.left && box.right <= left.right);
-    const SnipRect tiny{0, 0, 100, 100};
-    const SnipRect squeezed = LoupePlacement({50, 50}, 150, 20, tiny);
-    CHECK(squeezed.left == 0 && squeezed.top == 0);
+    const SnipRect grid = LoupeGrid({500, 500}, 13);
+    CHECK(LabelStackTop(grid, 70, 6, screen) == grid.bottom + 6);
+    const SnipRect low = LoupeGrid({500, 1060}, 13);
+    CHECK(LabelStackTop(low, 70, 6, screen) == low.top - 6 - 70);
+    // Exactly enough room below still goes below.
+    const SnipRect fit{0, 0, 1920, grid.bottom + 6 + 70};
+    CHECK(LabelStackTop(grid, 70, 6, fit) == grid.bottom + 6);
 }

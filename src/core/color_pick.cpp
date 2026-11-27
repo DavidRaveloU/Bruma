@@ -59,15 +59,19 @@ SnipRect LoupeSource(SnipPoint p) {
     return {p.x - half, p.y - half, p.x - half + kLoupeCells, p.y - half + kLoupeCells};
 }
 
-SnipRect LoupePlacement(SnipPoint p, int size, int gap, SnipRect monitor) {
-    int left = p.x + gap;
-    int top = p.y + gap;
-    if (left + size > monitor.right) left = p.x - gap - size;
-    if (top + size > monitor.bottom) top = p.y - gap - size;
-    // A monitor smaller than the box still gets it inside, as far as it can.
-    left = std::clamp(left, monitor.left, std::max(monitor.left, monitor.right - size));
-    top = std::clamp(top, monitor.top, std::max(monitor.top, monitor.bottom - size));
-    return {left, top, left + size, top + size};
+SnipRect LoupeGrid(SnipPoint p, int cell) {
+    const int half = kLoupeCells / 2;
+    // The middle cell is [half * cell, (half + 1) * cell) from the left; its centre is put on the
+    // pointer pixel's centre.
+    const int left = p.x - half * cell - cell / 2;
+    const int top = p.y - half * cell - cell / 2;
+    return {left, top, left + kLoupeCells * cell, top + kLoupeCells * cell};
+}
+
+int LabelStackTop(SnipRect grid, int height, int gap, SnipRect monitor) {
+    const int below = grid.bottom + gap;
+    if (below + height <= monitor.bottom) return below;
+    return grid.top - gap - height;
 }
 
 } // namespace bruma::core

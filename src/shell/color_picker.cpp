@@ -34,7 +34,6 @@ constexpr UINT kCopiedMs = 650; // how long "Copied" stays before the picker clo
 
 constexpr int kCellDip = 13;     // one screen pixel in the magnifier
 constexpr int kLabelDip = 34;    // the colour value under the magnifier
-constexpr int kGapDip = 22;      // pointer to magnifier
 
 D2D1_COLOR_F ToColor(Rgb c) { return D2D1::ColorF(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f); }
 
@@ -247,16 +246,15 @@ struct ColorPicker::Impl {
 
     void DrawLoupe() {
         const int cell = std::max(2, static_cast<int>(kCellDip * s.scale));
-        const int grid = cell * core::kLoupeCells;
         const int labelH = static_cast<int>(kLabelDip * s.scale);
-        const int gap = static_cast<int>(kGapDip * s.scale);
         const int monitor = core::MonitorAt(s.monitors, s.cursor);
         const SnipRect bounds = monitor >= 0 ? s.monitors[static_cast<size_t>(monitor)] : SnipRect{};
-        // The whole card (grid and label) is placed as one box.
-        const SnipRect card = core::LoupePlacement(s.cursor, grid, gap, {bounds.left, bounds.top, bounds.right,
-                                                                         bounds.bottom - labelH - 6 - static_cast<int>(HintHeight()) - 4});
-        const SnipRect gridRect = card;
-        const SnipRect labelRect{card.left, card.bottom + 6, card.right, card.bottom + 6 + labelH};
+        // The grid sits right on the pointer, so the picked pixel is the one under it; the value
+        // and the hints go below, or above at the bottom edge.
+        const SnipRect gridRect = core::LoupeGrid(s.cursor, cell);
+        const SnipRect card = gridRect;
+        const int stackTop = core::LabelStackTop(gridRect, labelH + 4 + static_cast<int>(HintHeight()), 6, bounds);
+        const SnipRect labelRect{card.left, stackTop, card.right, stackTop + labelH};
         const float radius = 10.0f * s.scale;
 
         // Shadow and frame.
