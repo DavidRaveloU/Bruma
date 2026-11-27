@@ -152,13 +152,20 @@ bool Bar::Init(gfx::Device& device, platform::Audio& audio, platform::Network& n
     return true;
 }
 
+// The text width asked of the collapsed island: the lyric's, and room for the timer's chip
+// where it sits beside the text.
+float Bar::MediaTextAsk() const {
+    if (HasTimerChip()) {
+        return (lyricWidth_ > 0.0f ? lyricWidth_ : ui::kMediaTextWidthDip) + kTimerChipDip;
+    }
+    if (lyricWidth_ > 0.0f && ShowsTimer() && !timer_.ringing) return lyricWidth_ + kTimerChipDip;
+    return lyricWidth_;
+}
+
 ui::BarLayout Bar::Layout() const {
     return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
                                 trayMore_, ui::LeftSpec{appNameWidth_, desktops_},
-                                idleWidth_,
-                                lyricWidth_ > 0.0f && ShowsTimer() && !timer_.ringing
-                                    ? lyricWidth_ + kTimerChipDip
-                                    : lyricWidth_);
+                                idleWidth_, MediaTextAsk());
 }
 
 bool Bar::SetAppName(const std::wstring& name) {
@@ -769,19 +776,34 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
                 context->FillRoundedRectangle(artShape, accentSoft.Get());
             }
 
+            // A timer that is not the one with the island still shows: a small ring with its
+            // progress and the time left, before the text.
+            D2D1_RECT_F textBox = layout.mediaText;
+            if (HasTimerChip()) {
+                const D2D1_POINT_2F ring = D2D1::Point2F(textBox.left + 6.0f, layout.midY);
+                ID2D1Brush* tone = timer_.paused ? dim.Get() : accent.Get();
+                context->DrawEllipse(D2D1::Ellipse(ring, 5.5f, 5.5f), hover.Get(), 1.5f);
+                ui::DrawRing(context, nullptr, ring, 5.5f, timer_.fraction, tone, 1.5f);
+                D2D1_RECT_F timeBox = textBox;
+                timeBox.left += 16.0f;
+                timeBox.right = textBox.left + kTimerChipDip - 6.0f;
+                context->DrawText(timer_.time.c_str(), static_cast<UINT32>(timer_.time.size()),
+                                  mediaText_.Get(), timeBox, timer_.paused ? dim.Get() : text.Get(),
+                                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                textBox.left += kTimerChipDip;
+            }
             if (!lyric_.empty()) {
-                drawLyric(layout.mediaText);
+                drawLyric(textBox);
             } else {
                 const std::wstring caption = core::MediaCaption(media_);
                 context->DrawText(caption.c_str(), static_cast<UINT32>(caption.size()), mediaText_.Get(),
-                                  layout.mediaText, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                  textBox, text.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
 
             // One dot per app with a session, the followed one in the accent colour.
             const int sourceDots = media_.sources >= 2 ? (std::min)(media_.sources, ui::kMaxMediaChips) : 0;
-            if (sourceDots > 0 || timer_.active) {
-                // A timer running behind the music adds one more, dim, dot.
-                const int shown = sourceDots + (timer_.active ? 1 : 0);
+            if (sourceDots > 0) {
+                const int shown = sourceDots;
                 const float cx = (layout.sourceDots.left + layout.sourceDots.right) * 0.5f;
                 const float top = layout.midY - kSourceDotStep * static_cast<float>(shown - 1) * 0.5f;
                 for (int i = 0; i < shown; ++i) {

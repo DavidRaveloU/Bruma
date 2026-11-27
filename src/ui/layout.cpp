@@ -17,7 +17,7 @@ constexpr float kAppNameMin = 48.0f;
 constexpr float kArtSize = 20.0f;
 // The text takes what the old placeholder (dots and two buttons) took, so the
 // breakpoints below still hold.
-constexpr float kMediaTextWidth = 108.0f;
+constexpr float kMediaTextWidth = kMediaTextWidthDip;
 constexpr float kSourceDotsWidth = 6.0f;
 constexpr float kPlayPauseSize = 22.0f;
 

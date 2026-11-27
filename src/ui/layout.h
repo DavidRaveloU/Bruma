@@ -79,6 +79,8 @@ inline constexpr float kDesktopDotRadiusHover = 8.0f;
 // The idle island (nothing playing) is a pill as wide as its text; `kIdleIslandMin` is the
 // least it can be, and it never grows past the media block it stands in for.
 inline constexpr float kIdleIslandMin = 22.0f;
+// The text of the collapsed island at its usual width; `mediaTextWidth` asks for more.
+inline constexpr float kMediaTextWidthDip = 108.0f;
 
 struct LeftSpec {
     float appNameWidth = 0.0f;

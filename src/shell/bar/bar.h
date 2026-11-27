@@ -155,6 +155,9 @@ private:
     float lyricWidth_ = 0.0f;  // what it has grown to so far; 0 when back to the title
     long long lyricAtMs_ = 0;
     TimerGlance timer_;
+    // Whether the music has the island with a timer behind it, which then shows as a chip.
+    bool HasTimerChip() const { return media_.active && timer_.active && !ShowsTimer(); }
+    float MediaTextAsk() const;
     std::vector<std::uint8_t> artPixels_;
     int artPx_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> artBitmap_;
