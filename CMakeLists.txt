@@ -31,8 +31,10 @@ add_library(bruma_core STATIC
     src/core/hotkey.cpp
     src/core/color_pick.cpp
     src/core/guard_policy.cpp
+    src/core/calc.cpp
     src/core/snip_geometry.cpp
     src/core/snip_naming.cpp
+    src/core/spotlight_match.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -207,6 +209,7 @@ add_executable(bruma_tests
     tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
     tests/snip_tests.cpp
+    tests/spotlight_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

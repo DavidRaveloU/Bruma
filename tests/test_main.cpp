@@ -51,6 +51,7 @@ void RunSpectrumTests();
 void RunSpotifyTests();
 void RunHotkeyTests();
 void RunSnipTests();
+void RunSpotlightTests();
 void RunColorPickTests();
 void RunGuardPolicyTests();
 void RunMarqueeTests();
@@ -104,6 +105,7 @@ int main() {
     RunSpotifyTests();
     RunHotkeyTests();
     RunSnipTests();
+    RunSpotlightTests();
     RunColorPickTests();
     RunGuardPolicyTests();
     RunMarqueeTests();
