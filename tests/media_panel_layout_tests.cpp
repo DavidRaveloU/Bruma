@@ -32,6 +32,10 @@ void CheckOneSource() {
     CHECK(l.title.left >= l.cover.right && l.artist.left >= l.cover.right);
     CHECK(l.artist.top >= l.title.bottom);
     CHECK(l.title.top >= l.cover.top && l.artist.bottom <= l.cover.bottom);
+    // The spectrum sits at the right of the header, clear of the text and the cover.
+    CHECK(Inside(l.spectrum, l));
+    CHECK(Disjoint(l.spectrum, l.title) && Disjoint(l.spectrum, l.artist) && Disjoint(l.spectrum, l.cover));
+    CHECK(l.title.right <= l.spectrum.left && l.artist.right <= l.spectrum.left);
 
     // Rows stack top to bottom: header, one line of progress, controls.
     CHECK(l.elapsed.top >= l.cover.bottom);
@@ -70,6 +74,10 @@ void CheckSeveralSources() {
         for (int i = 0; i < l.chipCount; ++i) {
             CHECK(Inside(l.chip[i], l));
             CHECK(l.chip[i].top >= l.playPause.bottom);
+            // Round buttons: square, from the left, not stretched across the panel.
+            CHECK_NEAR(l.chip[i].right - l.chip[i].left, l.chip[i].bottom - l.chip[i].top, 0.001);
+            CHECK(l.chip[i].right - l.chip[i].left < 48.0f);
+            CHECK(l.chip[0].left < l.widthDip * 0.25f);
             CHECK_NEAR(l.chip[i].right - l.chip[i].left, l.chip[0].right - l.chip[0].left, 0.001);
             if (i > 0) CHECK(l.chip[i - 1].right <= l.chip[i].left);
         }

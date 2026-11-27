@@ -53,6 +53,8 @@ private:
     float Dpi() const;
     Hit HitTest(float xDip, float yDip) const;
     unsigned LiveMask() const;
+    unsigned TabMask() const;
+    int FirstTab() const;
     void SwitchTo(int index);
     // Lays the frame out for the current page, and resizes the window if it is up.
     void Relayout();
@@ -86,6 +88,7 @@ private:
     int current_ = 0;
     ui::IslandLayout layout_;
     float pageHeight_ = 0.0f;
+    unsigned tabMask_ = ~0u; // which pages had a tab at the last layout
     unsigned liveMask_ = 0; // which tabs carried a live dot at the last paint
 
     int hoverTab_ = -1;

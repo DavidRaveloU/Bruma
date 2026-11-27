@@ -16,6 +16,8 @@ struct MediaPanelLayout {
     D2D1_RECT_F cover{};
     D2D1_RECT_F title{};
     D2D1_RECT_F artist{};
+    // The spectrum bars at the right of the header, centred on the cover.
+    D2D1_RECT_F spectrum{};
 
     // The progress bar: the track, and the two times under its ends.
     D2D1_RECT_F track{};
@@ -33,8 +35,8 @@ struct MediaPanelLayout {
     D2D1_RECT_F lyricsToggle{};
     D2D1_RECT_F lyricsArea{};
 
-    // The footer that picks the source, one chip per app. Empty with fewer than two:
-    // a single source needs no choosing.
+    // The row that picks the source: one round button per app, from the left. Empty with
+    // fewer than two: a single source needs no choosing.
     D2D1_RECT_F chip[kMaxMediaChips]{};
     int chipCount = 0;
 };

@@ -41,6 +41,15 @@ void RunIslandLayoutTests() {
     CHECK(a.pageTop == b.pageTop);
     CHECK(a.tab[0].left == b.tab[0].left);
 
+    // A page left out of the row has no tab, the rest stay centred and in order; with one
+    // left there is no row at all.
+    const IslandLayout noMusic = ComputeIslandLayout(4, 250.0f, 0b1110u);
+    CHECK(noMusic.tab[0].right == noMusic.tab[0].left);
+    CHECK(noMusic.tab[1].left < noMusic.tab[2].left && noMusic.tab[2].left < noMusic.tab[3].left);
+    CHECK((noMusic.tab[1].left + noMusic.tab[3].right) * 0.5f == noMusic.widthDip * 0.5f);
+    CHECK(ComputeIslandLayout(4, 250.0f, 0b0100u).tabCount == 0);
+    CHECK(ComputeIslandLayout(4, 250.0f, 0b0100u).pageTop == 0.0f);
+
     // Nonsense counts fall back to no tabs.
     CHECK(ComputeIslandLayout(0, 100.0f).tabCount == 0);
     CHECK(ComputeIslandLayout(-1, 100.0f).tabCount == 0);

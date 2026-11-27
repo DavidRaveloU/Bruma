@@ -12,7 +12,8 @@ struct IslandLayout {
     float widthDip = 0.0f;
     float heightDip = 0.0f;
 
-    // The tab row. Empty with a single widget: there is nothing to switch between.
+    // The tab row, one rect per page (empty for a page left out of it). No row with fewer
+    // than two tabs: there is nothing to switch between.
     D2D1_RECT_F tab[kMaxIslandTabs]{};
     int tabCount = 0;
 
@@ -21,7 +22,8 @@ struct IslandLayout {
 };
 
 // Pure geometry, no GPU. `pageCount` is how many widgets the island hosts and
-// `pageHeightDip` the height of the page being shown.
-IslandLayout ComputeIslandLayout(int pageCount, float pageHeightDip);
+// `pageHeightDip` the height of the page being shown. Bit i of `tabMask` says whether page i
+// has a tab: a page with nothing to offer (no music) is left out.
+IslandLayout ComputeIslandLayout(int pageCount, float pageHeightDip, unsigned tabMask = ~0u);
 
 } // namespace bruma::ui

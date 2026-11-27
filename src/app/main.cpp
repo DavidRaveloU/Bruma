@@ -34,6 +34,7 @@
 #include "platform/timers.h"
 #include "platform/weather.h"
 #include "platform/wallpaper.h"
+#include "platform/audio_spectrum.h"
 #include "shell/island_panel.h"
 #include "shell/media_page.h"
 #include "shell/app_menu_panel.h"
@@ -92,6 +93,7 @@ bruma::shell::WallpaperPage gWallpaperPage;
 bruma::platform::TimerService gTimers;
 bruma::platform::WeatherService gWeather;
 bruma::platform::LyricsService gLyrics;
+bruma::platform::AudioSpectrum gSpectrum;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -569,6 +571,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gBar.SetBattery(&gBattery);
     gAccount.Start(128);
     gMedia.Start();
+    gSpectrum.Start();
     gTimers.Start();
     // A yellow dot beside the collapsed island while an app uses the microphone;
     // `mic.dot=0` in settings.ini turns it off.
@@ -708,7 +711,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gPanels.Register(Slot::Avatar, gAccountPanel);
 
     if (!gIslandPanel.Create(gDevice, instance) ||
-        !gMediaPage.Create(gIslandPanel.Factory(), gMedia, gLyrics) ||
+        !gMediaPage.Create(gIslandPanel.Factory(), gMedia, gLyrics, gSpectrum) ||
         !gTimerPage.Create(gIslandPanel.Factory(), gTimers) ||
         !gWeatherPage.Create(gIslandPanel.Factory(), gWeather) ||
         !gClipboardPage.Create(gIslandPanel.Factory(), gClipboardHistory) ||
@@ -716,10 +719,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         core::Log(L"app: island panel create failed");
     }
     gIslandPanel.AddPage(gMediaPage);
-    gIslandPanel.AddPage(gTimerPage);
-    // After the timers, so a running timer is what opens first; before the clipboard, so
-    // with nothing playing the island opens on the weather (the clipboard when there is none).
+    // The weather before the timers; a running timer still opens first, being live.
     gIslandPanel.AddPage(gWeatherPage);
+    gIslandPanel.AddPage(gTimerPage);
     gIslandPanel.AddPage(gClipboardPage);
     gIslandPanel.AddPage(gWallpaperPage);
     gPanels.Register(Slot::Island, gIslandPanel);
@@ -775,6 +777,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     // Hands every icon back to the Windows taskbar.
     gWallpapers.Stop();
+    gSpectrum.Stop();
     gTray.Stop();
     gNetwork.Shutdown();
     // Release the watcher before the apartment goes away.

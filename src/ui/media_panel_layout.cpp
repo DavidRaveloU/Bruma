@@ -25,7 +25,10 @@ constexpr float kToggleButton = 32.0f;
 constexpr float kMainButton = 46.0f;
 constexpr float kButtonGap = 30.0f;
 constexpr float kChipsGap = 10.0f;
-constexpr float kChipHeight = 26.0f;
+constexpr float kChipSize = 32.0f;
+constexpr float kSpectrumWidth = 36.0f;
+constexpr float kSpectrumHeight = 22.0f;
+constexpr float kSpectrumGap = 14.0f;
 constexpr float kChipSpacing = 8.0f;
 constexpr float kBottomInset = 18.0f;
 } // namespace
@@ -38,9 +41,12 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics) {
     layout.cover = D2D1::RectF(kInset, kInset, kInset + kCoverSize, kInset + kCoverSize);
     const float textLeft = layout.cover.right + kCoverGap;
     const float textTop = kInset + (kCoverSize - kTitleHeight - kArtistHeight) * 0.5f;
-    layout.title = D2D1::RectF(textLeft, textTop, layout.widthDip - kInset, textTop + kTitleHeight);
-    layout.artist = D2D1::RectF(textLeft, layout.title.bottom, layout.widthDip - kInset,
-                                layout.title.bottom + kArtistHeight);
+    const float coverMid = kInset + kCoverSize * 0.5f;
+    layout.spectrum = D2D1::RectF(layout.widthDip - kInset - kSpectrumWidth, coverMid - kSpectrumHeight * 0.5f,
+                                  layout.widthDip - kInset, coverMid + kSpectrumHeight * 0.5f);
+    const float textRight = layout.spectrum.left - kSpectrumGap;
+    layout.title = D2D1::RectF(textLeft, textTop, textRight, textTop + kTitleHeight);
+    layout.artist = D2D1::RectF(textLeft, layout.title.bottom, textRight, layout.title.bottom + kArtistHeight);
     float headerBottom = layout.cover.bottom;
     if (lyrics) headerBottom = kInset + kLyricsBlock;
     layout.lyricsArea = D2D1::RectF(kInset * 0.5f, kInset, layout.widthDip - kInset * 0.5f, headerBottom);
@@ -77,14 +83,11 @@ MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics) {
     if (sources >= 2) {
         layout.chipCount = std::min(sources, kMaxMediaChips);
         const float top = bottom + kChipsGap;
-        const float room = layout.widthDip - kInset * 2.0f;
-        const float width = (room - kChipSpacing * static_cast<float>(layout.chipCount - 1)) /
-                            static_cast<float>(layout.chipCount);
         for (int i = 0; i < layout.chipCount; ++i) {
-            const float left = kInset + (width + kChipSpacing) * static_cast<float>(i);
-            layout.chip[i] = D2D1::RectF(left, top, left + width, top + kChipHeight);
+            const float left = kInset + (kChipSize + kChipSpacing) * static_cast<float>(i);
+            layout.chip[i] = D2D1::RectF(left, top, left + kChipSize, top + kChipSize);
         }
-        bottom = top + kChipHeight;
+        bottom = top + kChipSize;
     }
 
     layout.heightDip = bottom + kBottomInset;

@@ -203,3 +203,9 @@ none; the sweep is paced by the length of each line), and a choice of lyric sour
 The island is 380 DIP wide, like the Windhawk mod it was compared against, and the music page is a header (a 64 DIP cover with the title and artist beside it), one progress line (time played, track, time left with a minus) and the transport, with soft round buttons (the play/pause the largest) instead of an accent disc. With the lyrics on, the header grows to hold them (`ComputeMediaPanelLayout(sources, lyrics)`) and the panel resizes with it.
 
 The cover is read again for the first few seconds after a track change and replaced only when it differs: browsers often set the thumbnail after the title, so the first read could be the previous track's.
+
+## Sources as icons, spectrum, tab order
+
+The source picker is a row of round buttons from the left, each with the app's icon (`platform::AppIconFor`: the Start menu's apps folder by AppUserModelID, then the running process of that name; the app's initial when neither gives one), the followed one ringed and a dot on those playing. The music tab leaves the row when no app has a media session (`IslandPage::InTabs`), and the island never opens on it; the weather tab now comes before the timers, and the island opens on a page that is live (music playing, a timer running) before one that merely has something to show.
+
+The header ends in a seven-band spectrum of what the system plays: `platform::AudioSpectrum` captures the default output through WASAPI loopback on a worker and `core::ComputeSpectrum` (a 1024-point FFT, log-spaced bands, decibel scale) turns it into bars. It is the whole system's output, not the one app's, and it only captures while the music page is painting (it lets go of the device two seconds after the last request). Paused, the bars fall to a row of dots.

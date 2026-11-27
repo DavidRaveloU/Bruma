@@ -47,6 +47,9 @@ public:
     // Whether the page has something of its own to show right now, which is what the
     // island opens on.
     virtual bool Present() const = 0;
+    // Whether the page has a tab at all. A page with nothing to offer (no music session)
+    // leaves the row, and the island never opens on it.
+    virtual bool InTabs() const { return true; }
     // Whether something is going on in it (music playing): marked on its tab.
     virtual bool Live() const = 0;
     // Whether it needs the user now (a timer is ringing): the island opens on it

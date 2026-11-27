@@ -26,6 +26,7 @@ add_library(bruma_core STATIC
     src/core/marquee.cpp
     src/core/privacy.cpp
     src/core/wallpaper.cpp
+    src/core/spectrum.cpp
     src/core/names.cpp
     src/core/desktops.cpp
     src/core/window_menu.cpp
@@ -63,6 +64,8 @@ add_library(bruma_platform STATIC
     src/platform/lyrics.cpp
     src/platform/mic_privacy.cpp
     src/platform/wallpaper.cpp
+    src/platform/audio_spectrum.cpp
+    src/platform/app_icon.cpp
     src/platform/media.cpp
     src/platform/network.cpp
     src/platform/app_launch.cpp
@@ -183,6 +186,7 @@ add_executable(bruma_tests
     tests/marquee_tests.cpp
     tests/privacy_tests.cpp
     tests/wallpaper_tests.cpp
+    tests/spectrum_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
     tests/battery_panel_layout_tests.cpp

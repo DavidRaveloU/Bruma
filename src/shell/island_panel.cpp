@@ -98,10 +98,26 @@ unsigned IslandPanel::LiveMask() const {
     return mask;
 }
 
+unsigned IslandPanel::TabMask() const {
+    unsigned mask = 0;
+    for (size_t i = 0; i < pages_.size() && i < ui::kMaxIslandTabs; ++i) {
+        if (pages_[i]->InTabs()) mask |= 1u << i;
+    }
+    return mask;
+}
+
+int IslandPanel::FirstTab() const {
+    for (size_t i = 0; i < pages_.size(); ++i) {
+        if (pages_[i]->InTabs()) return static_cast<int>(i);
+    }
+    return 0;
+}
+
 void IslandPanel::Relayout() {
     if (pages_.empty()) return;
     pageHeight_ = pages_[static_cast<size_t>(current_)]->HeightDip();
-    layout_ = ui::ComputeIslandLayout(static_cast<int>(pages_.size()), pageHeight_);
+    tabMask_ = TabMask();
+    layout_ = ui::ComputeIslandLayout(static_cast<int>(pages_.size()), pageHeight_, tabMask_);
     if (!visible_) return;
     // Same left edge and top, new height.
     RECT now{};
@@ -234,9 +250,9 @@ bool IslandPanel::SlidePages(int from, int to, int fromHeightPx) {
 bool IslandPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     if (!hwnd_ || !device_ || pages_.empty()) return false;
 
-    // Open on the widget that needs the user (a timer ringing), else on the first
-    // that has something to show.
-    current_ = 0;
+    // Open on the widget that needs the user (a timer ringing), else on the first that is
+    // going on (music playing, a timer running), else the first that has something to show.
+    current_ = FirstTab();
     for (size_t i = 0; i < pages_.size(); ++i) {
         if (pages_[i]->Urgent()) {
             current_ = static_cast<int>(i);
@@ -245,7 +261,15 @@ bool IslandPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
     }
     if (!pages_[static_cast<size_t>(current_)]->Urgent()) {
         for (size_t i = 0; i < pages_.size(); ++i) {
-            if (pages_[i]->Present()) {
+            if (pages_[i]->InTabs() && pages_[i]->Live()) {
+                current_ = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    if (!pages_[static_cast<size_t>(current_)]->Urgent() && !pages_[static_cast<size_t>(current_)]->Live()) {
+        for (size_t i = 0; i < pages_.size(); ++i) {
+            if (pages_[i]->InTabs() && pages_[i]->Present()) {
                 current_ = static_cast<int>(i);
                 break;
             }
@@ -342,7 +366,17 @@ void IslandPanel::EndMotion() {
 
 void IslandPanel::Tick() {
     if (!visible_ || pages_.empty() || sliding_) return;
+    // The page on show lost its tab (the music stopped): move to the first one left.
+    if (!pages_[static_cast<size_t>(current_)]->InTabs()) {
+        SwitchTo(FirstTab());
+        return;
+    }
     IslandPage& page = *pages_[static_cast<size_t>(current_)];
+    if (TabMask() != tabMask_) {
+        Relayout();
+        Paint();
+        return;
+    }
     // The page grew or shrank (a source came, an item was copied): resize, repaint.
     if (page.HeightDip() != pageHeight_) {
         Relayout();

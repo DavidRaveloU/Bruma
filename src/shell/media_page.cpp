@@ -17,8 +17,7 @@ namespace {
 
 constexpr float kCoverRadius = 14.0f;
 constexpr float kTrackRadius = 2.0f;
-constexpr float kChipRadius = 14.0f;
-constexpr float kChipTextInset = 12.0f;
+constexpr float kSourceIconPx = 20.0f;
 constexpr float kPlayingDotRadius = 3.0f;
 // With nothing playing the page is only a message.
 constexpr float kIdleHeightDip = 132.0f;
@@ -100,9 +99,10 @@ D2D1_POINT_2F Centre(const D2D1_RECT_F& rect) {
 } // namespace
 
 bool MediaPage::Create(IDWriteFactory* factory, platform::Media& media,
-                       platform::LyricsService& lyrics) {
+                       platform::LyricsService& lyrics, platform::AudioSpectrum& spectrum) {
     media_ = &media;
     lyrics_ = &lyrics;
+    spectrum_ = &spectrum;
     return lyricsView_.Create(factory) &&
            MakeIslandFormat(factory, th::UiFont, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                             DWRITE_TEXT_ALIGNMENT_LEADING, title_) &&
@@ -133,12 +133,29 @@ bool MediaPage::Dirty() const {
 
 void MediaPage::Opened() {
     cover_.Reset();
+    sourceIcons_.clear();
     coverPrev_.Reset();
     coverVersion_ = 0;
     // What is showing now is the starting point: nothing animates into the page opening.
     settled_ = false;
     pressed_ = -1;
     seeking_ = false;
+}
+
+ID2D1Bitmap* MediaPage::SourceIcon(ID2D1DeviceContext* context, const std::wstring& id) {
+    const auto found = sourceIcons_.find(id);
+    if (found != sourceIcons_.end()) return found->second.Get();
+    ComPtr<ID2D1Bitmap> bitmap;
+    const auto pixels = platform::AppIconFor(id);
+    if (pixels && pixels->size > 0) {
+        context->CreateBitmap(
+            D2D1::SizeU(static_cast<UINT32>(pixels->size), static_cast<UINT32>(pixels->size)),
+            pixels->bgra.data(), static_cast<UINT32>(pixels->size) * 4,
+            D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+            bitmap.GetAddressOf());
+    }
+    sourceIcons_[id] = bitmap;
+    return bitmap.Get();
 }
 
 ID2D1Bitmap* MediaPage::CoverBitmap(ID2D1DeviceContext* context) {
@@ -350,6 +367,33 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
 
         drawSliding(state.title, titlePrev_, title_.Get(), layout.title, palette.text.Get());
         drawSliding(state.artist, artistPrev_, artist_.Get(), layout.artist, palette.dim.Get());
+
+        // The spectrum of what the system is playing: bars while the song plays, a row of
+        // dots when it is paused.
+        {
+            float heard[core::kSpectrumBands]{};
+            if (state.playing) spectrum_->Bands(heard);
+            const float width = layout.spectrum.right - layout.spectrum.left;
+            const float height = layout.spectrum.bottom - layout.spectrum.top;
+            const float bar = 3.0f;
+            const float gap = (width - bar * core::kSpectrumBands) / (core::kSpectrumBands - 1);
+            const float mid = (layout.spectrum.top + layout.spectrum.bottom) * 0.5f;
+            for (int i = 0; i < core::kSpectrumBands; ++i) {
+                if (heard[i] > bars_[i]) {
+                    bars_[i] += (heard[i] - bars_[i]) * (std::min)(1.0f, static_cast<float>(elapsed) / 45.0f);
+                } else {
+                    bars_[i] = (std::max)(heard[i], bars_[i] - static_cast<float>(elapsed) * 0.0022f);
+                }
+                const float x = layout.spectrum.left + static_cast<float>(i) * (bar + gap);
+                if (!state.playing && bars_[i] < 0.02f) {
+                    ui::DrawDot(context, palette.dim.Get(), D2D1::Point2F(x + bar * 0.5f, mid), 1.4f);
+                    continue;
+                }
+                const float h = (std::max)(bar, bars_[i] * height);
+                ui::FillPill(context, palette.accent.Get(),
+                             ui::RoundedRect(D2D1::RectF(x, mid - h * 0.5f, x + bar, mid + h * 0.5f), bar * 0.5f));
+            }
+        }
         }
         if (fading) context->PopLayer();
 
@@ -449,30 +493,37 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
                           layout.lyricsToggle);
         }
 
-        // The source picker: one chip per app, the followed one lit, a dot on those
-        // that are playing.
+        // The source picker: one round button per app with its icon, the followed one lit,
+        // a dot on those that are playing.
         for (int i = 0; i < layout.chipCount && i < static_cast<int>(sources.size()); ++i) {
             const D2D1_RECT_F rect = layout.chip[i];
             const core::MediaSource& source = sources[static_cast<size_t>(i)];
             const bool selected = i == state.selected;
-            ui::FillPill(context, selected ? palette.accentSoft.Get() : palette.track.Get(),
-                         ui::RoundedRect(rect, kChipRadius));
-            if (!selected && chipHover_[i] > 0.0f) {
+            const D2D1_POINT_2F centre = Centre(rect);
+            const float radius = (rect.right - rect.left) * 0.5f;
+            ui::DrawDot(context, selected ? palette.accentSoft.Get() : palette.track.Get(), centre, radius);
+            if (chipHover_[i] > 0.0f) {
                 palette.hoverBg->SetOpacity(chipHover_[i]);
-                ui::FillPill(context, palette.hoverBg.Get(), ui::RoundedRect(rect, kChipRadius));
+                ui::DrawDot(context, palette.hoverBg.Get(), centre, radius);
                 palette.hoverBg->SetOpacity(1.0f);
             }
-            D2D1_RECT_F label = rect;
-            label.left += kChipTextInset;
-            label.right -= kChipTextInset;
-            if (source.playing) {
-                ui::DrawDot(context, palette.accent.Get(),
-                            D2D1::Point2F(rect.left + kChipTextInset, (rect.top + rect.bottom) * 0.5f),
-                            kPlayingDotRadius);
-                label.left += kPlayingDotRadius * 2.0f + 4.0f;
+            if (selected) {
+                context->DrawEllipse(D2D1::Ellipse(centre, radius - 0.75f, radius - 0.75f), palette.accent.Get(), 1.5f);
             }
-            drawText(source.name, chip_.Get(), label,
-                     selected ? palette.text.Get() : palette.dim.Get());
+
+            ID2D1Bitmap* icon = SourceIcon(context, source.id);
+            if (icon) {
+                const D2D1_RECT_F box = CentredBox(rect, kSourceIconPx, kSourceIconPx, 0.0f);
+                context->DrawBitmap(icon, box, selected ? 1.0f : 0.8f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            } else {
+                const std::wstring initial = source.name.empty() ? L"?" : source.name.substr(0, 1);
+                drawText(initial, chip_.Get(), rect, selected ? palette.text.Get() : palette.dim.Get());
+            }
+            if (source.playing) {
+                const D2D1_POINT_2F dot = D2D1::Point2F(rect.right - 4.0f, rect.bottom - 4.0f);
+                ui::DrawDot(context, palette.background.Get(), dot, kPlayingDotRadius + 1.5f);
+                ui::DrawDot(context, palette.accent.Get(), dot, kPlayingDotRadius);
+            }
         }
     }
 
@@ -480,7 +531,8 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
     bool moving = textMotion_.Running(now) || coverMotion_.Running(now) ||
                   kick_[0].Running(now) || kick_[1].Running(now) || morph_ != morphTarget ||
                   barHover_ != barTarget || toggleHover_ != (hover == kLyricsToggle ? 1.0f : 0.0f) ||
-                  lyricsMix_ != mixTarget || lyricsMoving;
+                  lyricsMix_ != mixTarget || lyricsMoving || (state.active && state.playing);
+    for (int i = 0; i < core::kSpectrumBands && !moving; ++i) moving = bars_[i] > 0.02f;
     for (int i = 0; i < 3 && !moving; ++i) {
         moving = hover_[i] != (hover == i ? 1.0f : 0.0f) ||
                  press_[i] != (pressed_ == i ? 1.0f : 0.0f);

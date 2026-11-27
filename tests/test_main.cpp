@@ -47,6 +47,7 @@ void RunMediaPanelLayoutTests();
 void RunLyricsTests();
 void RunPrivacyTests();
 void RunWallpaperTests();
+void RunSpectrumTests();
 void RunMarqueeTests();
 void RunCoverTests();
 void RunTransportIconTests();
@@ -94,6 +95,7 @@ int main() {
     RunLyricsTests();
     RunPrivacyTests();
     RunWallpaperTests();
+    RunSpectrumTests();
     RunMarqueeTests();
     RunCoverTests();
     RunTransportIconTests();

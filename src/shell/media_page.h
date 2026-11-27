@@ -6,6 +6,10 @@
 #include "platform/media.h"
 #include "platform/lyrics.h"
 #include "shell/island_page.h"
+#include <map>
+
+#include "platform/app_icon.h"
+#include "platform/audio_spectrum.h"
 #include "shell/lyrics_view.h"
 #include "ui/media_panel_layout.h"
 
@@ -23,7 +27,8 @@ namespace bruma::shell {
 // Animating() and the panel repaints it every frame until it settles.
 class MediaPage : public IslandPage {
 public:
-    bool Create(IDWriteFactory* factory, platform::Media& media, platform::LyricsService& lyrics);
+    bool Create(IDWriteFactory* factory, platform::Media& media, platform::LyricsService& lyrics,
+                platform::AudioSpectrum& spectrum);
 
     // Moves the lyrics earlier (positive) or later (negative), for a song whose timing
     // runs off or an output with latency.
@@ -31,6 +36,7 @@ public:
 
     const wchar_t* Glyph() const override { return ui::theme::glyph::Music; }
     bool Present() const override { return media_->State().active; }
+    bool InTabs() const override { return media_->State().active; }
     bool Live() const override { return media_->State().playing; }
     float HeightDip() const override;
     bool Dirty() const override;
@@ -51,9 +57,14 @@ private:
     static constexpr int kChipBase = 10;
 
     ID2D1Bitmap* CoverBitmap(ID2D1DeviceContext* context);
+    ID2D1Bitmap* SourceIcon(ID2D1DeviceContext* context, const std::wstring& id);
 
     platform::Media* media_ = nullptr;
     platform::LyricsService* lyrics_ = nullptr;
+    platform::AudioSpectrum* spectrum_ = nullptr;
+    float bars_[core::kSpectrumBands]{}; // the bars as drawn: quick to rise, slow to fall
+    // The icons of the apps as bitmaps of the device that paints them, by session id.
+    std::map<std::wstring, Microsoft::WRL::ComPtr<ID2D1Bitmap>> sourceIcons_;
     LyricsView lyricsView_;
     int lyricsOffsetMs_ = 0;
     bool lyricsOn_ = false;     // the lyrics take over the cover, title and artist
