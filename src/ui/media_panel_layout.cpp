@@ -5,29 +5,29 @@
 namespace bruma::ui {
 
 namespace {
-constexpr float kInset = 20.0f;
-constexpr float kCoverSize = 76.0f;
-constexpr float kCoverGap = 14.0f;
+constexpr float kInset = 24.0f;
+constexpr float kCoverSize = 64.0f;
+constexpr float kCoverGap = 16.0f;
 constexpr float kTitleHeight = 24.0f;
 constexpr float kArtistHeight = 20.0f;
 // With the lyrics on, the header grows to hold five lines.
-constexpr float kLyricsBlock = 164.0f;
-constexpr float kProgressGap = 18.0f;
+constexpr float kLyricsBlock = 150.0f;
+constexpr float kProgressGap = 14.0f;
 constexpr float kProgressRow = 16.0f;
 constexpr float kTrackHeight = 4.0f;
 constexpr float kTrackGrabY = 8.0f;
 constexpr float kTrackGrabX = 6.0f;
-constexpr float kTimeWidth = 40.0f;
+constexpr float kTimeWidth = 36.0f;
 constexpr float kTimeGap = 8.0f;
-constexpr float kControlsGap = 12.0f;
-constexpr float kSideButton = 40.0f;
+constexpr float kControlsGap = 8.0f;
+constexpr float kSideButton = 34.0f;
 constexpr float kToggleButton = 32.0f;
-constexpr float kMainButton = 52.0f;
-constexpr float kButtonGap = 24.0f;
-constexpr float kChipsGap = 14.0f;
-constexpr float kChipHeight = 28.0f;
+constexpr float kMainButton = 46.0f;
+constexpr float kButtonGap = 30.0f;
+constexpr float kChipsGap = 10.0f;
+constexpr float kChipHeight = 26.0f;
 constexpr float kChipSpacing = 8.0f;
-constexpr float kBottomInset = 16.0f;
+constexpr float kBottomInset = 18.0f;
 } // namespace
 
 MediaPanelLayout ComputeMediaPanelLayout(int sources, bool lyrics) {

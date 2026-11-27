@@ -26,10 +26,10 @@ constexpr float kIdleHeightDip = 132.0f;
 // The widths of the strokes that round the transport icons, and how far a new title
 // travels while it slides in.
 constexpr float kIconStroke = 2.0f;
-constexpr float kPlayIconW = 22.0f;
-constexpr float kPlayIconH = 24.0f;
-constexpr float kSkipIconW = 22.0f;
-constexpr float kSkipIconH = 18.0f;
+constexpr float kPlayIconW = 18.0f;
+constexpr float kPlayIconH = 20.0f;
+constexpr float kSkipIconW = 16.0f;
+constexpr float kSkipIconH = 13.0f;
 constexpr float kTextTravel = 16.0f;
 constexpr float kCoverSettleScale = 0.9f;
 constexpr float kPressScale = 0.9f;
@@ -399,7 +399,7 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
             const float amount = hover_[index];
             const D2D1_POINT_2F centre = Centre(rect);
             context->SetTransform(ScaleAbout(centre, 1.0f - (1.0f - kPressScale) * press_[index]) * base);
-            palette.hoverBg->SetOpacity(amount);
+            palette.hoverBg->SetOpacity(0.45f + 0.55f * amount);
             ui::DrawDot(context, palette.hoverBg.Get(), centre, (rect.right - rect.left) * 0.5f);
             palette.hoverBg->SetOpacity(1.0f);
 
@@ -426,8 +426,8 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         const float mainRadius = (layout.playPause.right - layout.playPause.left) * 0.5f;
         const D2D1_POINT_2F mainCentre = Centre(layout.playPause);
         context->SetTransform(ScaleAbout(mainCentre, 1.0f - (1.0f - kPressScale) * press_[1]) * base);
-        // No disc: the icon alone, with a soft one fading in under the pointer.
-        palette.hoverBg->SetOpacity(hover_[1]);
+        // A soft disc under the icon, a little brighter under the pointer.
+        palette.hoverBg->SetOpacity(0.75f + 0.25f * hover_[1]);
         ui::DrawDot(context, palette.hoverBg.Get(), mainCentre, mainRadius);
         palette.hoverBg->SetOpacity(1.0f);
         ui::IconShape playPause[2];

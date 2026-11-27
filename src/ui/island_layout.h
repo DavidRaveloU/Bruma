@@ -3,7 +3,7 @@
 
 namespace bruma::ui {
 
-inline constexpr float kIslandWidthDip = 320.0f;
+inline constexpr float kIslandWidthDip = 380.0f;
 inline constexpr int kMaxIslandTabs = 6;
 
 // The expanded island's frame: a row of tabs on top, one per widget, and under it the

@@ -3,7 +3,7 @@
 
 namespace bruma::ui {
 
-inline constexpr float kMediaPanelWidthDip = 320.0f;
+inline constexpr float kMediaPanelWidthDip = 380.0f;
 // The most sources the footer lists; with more, the rest can only be the one that
 // played last.
 inline constexpr int kMaxMediaChips = 4;

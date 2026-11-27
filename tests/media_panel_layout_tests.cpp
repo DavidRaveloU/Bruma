@@ -70,7 +70,7 @@ void CheckSeveralSources() {
         for (int i = 0; i < l.chipCount; ++i) {
             CHECK(Inside(l.chip[i], l));
             CHECK(l.chip[i].top >= l.playPause.bottom);
-            CHECK((l.chip[i].right - l.chip[i].left) == (l.chip[0].right - l.chip[0].left));
+            CHECK_NEAR(l.chip[i].right - l.chip[i].left, l.chip[0].right - l.chip[0].left, 0.001);
             if (i > 0) CHECK(l.chip[i - 1].right <= l.chip[i].left);
         }
     }
