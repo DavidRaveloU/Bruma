@@ -36,6 +36,7 @@ add_library(bruma_core STATIC
     src/core/snip_naming.cpp
     src/core/app_meta.cpp
     src/core/spotlight_match.cpp
+    src/core/wox_match.cpp
     src/core/usage_log.cpp
     src/core/names.cpp
     src/core/desktops.cpp

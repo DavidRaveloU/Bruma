@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <ctime>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -21,6 +22,7 @@
 #include "core/spotlight_match.h"
 #include "core/spotify.h"
 #include "core/usage_log.h"
+#include "core/wox_match.h"
 #include "gfx/device.h"
 #include "gfx/surface.h"
 #include "platform/app_index.h"
@@ -75,6 +77,8 @@ struct Result {
     std::wstring description;
     platform::AppEntry app; // for an app: what the icon loader needs
 };
+
+long long UnixNow() { return static_cast<long long>(std::time(nullptr)); }
 
 std::wstring UsagePath() {
     return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"spotlight-usage.txt");
@@ -301,9 +305,10 @@ struct Spotlight::Impl {
             // Nothing typed: what is opened most.
             std::vector<std::pair<int, const IndexedApp*>> favourites;
             std::lock_guard<std::mutex> lock(indexLock);
+            const long long now = UnixNow();
             for (const IndexedApp& app : index) {
                 const auto it = usage.find(app.app.parsing);
-                if (it != usage.end()) favourites.push_back({it->second, &app});
+                if (it != usage.end()) favourites.push_back({core::FrecencyScore(it->second, now), &app});
             }
             std::stable_sort(favourites.begin(), favourites.end(),
                              [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -323,18 +328,23 @@ struct Spotlight::Impl {
         std::vector<std::pair<int, const IndexedApp*>> scored;
         {
             std::lock_guard<std::mutex> lock(indexLock);
+            const long long now = UnixNow();
             for (const IndexedApp& app : index) {
-                int match = core::MatchScore(app.folded, trimmed);
-                // What the program says it is also finds it, at half the weight of its name, and only
-                // for a query long enough not to match everything.
-                if (trimmed.size() >= 3 && !app.foldedDesc.empty()) {
-                    match = std::max(match, core::MatchScore(app.foldedDesc, trimmed) / 2);
-                }
-                if (match == 0) continue;
+                // The best of the name and, at half weight, the description: it only finds what the
+                // name did not, and never outranks an app whose own name matched.
+                int total = core::WoxFuzzyMatch(trimmed, app.folded).score;
+                if (!app.foldedDesc.empty()) total = std::max(total, core::WoxFuzzyMatch(trimmed, app.foldedDesc).score / 2);
+                if (total <= 0) continue;
+                // Wox scores sit around 50-160; times ten, the usage bonus (capped at 99) only
+                // reorders apps whose match is already close.
+                total *= 10;
                 const auto it = usage.find(app.app.parsing);
-                scored.push_back({core::RankScore(match, it == usage.end() ? 0 : it->second), &app});
+                if (it != usage.end()) total += std::min(core::FrecencyScore(it->second, now), 99);
+                scored.push_back({total, &app});
             }
-            std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) {
+                return a.first != b.first ? a.first > b.first : a.second->folded < b.second->folded;
+            });
             for (size_t i = 0; i < scored.size() && i < static_cast<size_t>(kMaxApps); ++i) {
                 s.results.push_back(AppResult(scored[i].second->app));
             }
@@ -776,7 +786,7 @@ struct Spotlight::Impl {
         Close();
         switch (result.kind) {
         case Kind::App:
-            core::CountUse(usage, result.id);
+            core::CountUse(usage, result.id, UnixNow());
             WriteUtf8(UsagePath(), core::FormatUsage(usage));
             std::thread([id = result.id] { platform::LaunchApp(id); }).detach();
             break;

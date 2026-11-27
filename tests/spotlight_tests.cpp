@@ -1,17 +1,19 @@
 #include "check.h"
 
 #include <cmath>
+#include <vector>
 
 #include "core/app_meta.h"
 #include "core/calc.h"
 #include "core/spotlight_match.h"
 #include "core/usage_log.h"
+#include "core/wox_match.h"
 
 using namespace bruma::core;
 
 namespace {
 
-int Score(const wchar_t* name, const wchar_t* query) { return MatchScore(Fold(name), Fold(query)); }
+int Score(const wchar_t* name, const wchar_t* query) { return WoxFuzzyMatch(Fold(query), Fold(name)).score; }
 
 bool Calc(const wchar_t* text, double expected) {
     double value = 0.0;
@@ -32,34 +34,40 @@ void RunSpotlightTests() {
     CHECK(Fold(L"Año") == L"ano");
     CHECK(Fold(L"Chrome") == L"chrome");
 
-    // Kinds of match, best to worst.
-    CHECK(Score(L"Chrome", L"chrome") == 1000);
-    CHECK(Score(L"Google Chrome", L"google") > Score(L"Google Chrome", L"chrome"));
+    // The Wox matcher (PowerToys Run): the whole name, then the start, then the middle; every word
+    // typed must appear, in order; a short name beats a long one with the query inside.
+    CHECK(Score(L"Chrome", L"chrome") > Score(L"Google Chrome", L"chrome"));
     CHECK(Score(L"Google Chrome", L"chrome") > Score(L"Google Chrome", L"oogle"));
-    CHECK(Score(L"Visual Studio Code", L"code visual") > Score(L"Visual Studio Code", L"isual"));
-    CHECK(Score(L"Visual Studio Code", L"vsc") > Score(L"Visual Studio Code", L"isual"));
-    CHECK(Score(L"Visual Studio Code", L"vsc") > 0);
-    CHECK(Score(L"Visual Studio Code", L"isual") > 0);
+    CHECK(Score(L"Visual Studio Code", L"visual code") > 0);
+    CHECK(Score(L"Visual Studio Code", L"code visual") == 0);
+    CHECK(Score(L"Code", L"co") > Score(L"Code Helper", L"co"));
     // Accents and case do not matter on either side.
-    CHECK(Score(L"Configuración", L"CONFIGURACION") == 1000);
+    CHECK(Score(L"Configuración", L"CONFIGURACION") == Score(L"configuracion", L"configuracion"));
     CHECK(Score(L"Café Bar", L"cafe") > 0);
-    // No match, and degenerate input.
+    // Letters in order, not necessarily together ("vsc"); out of order is no match.
+    CHECK(Score(L"Visual Studio Code", L"vsc") > 0);
     CHECK(Score(L"Chrome", L"firefox") == 0);
+    CHECK(Score(L"Chrome", L"emorhc") == 0);
     CHECK(Score(L"Chrome", L"") == 0);
     CHECK(Score(L"", L"a") == 0);
-    // "studio" starts a later word; one letter still matches.
-    CHECK(Score(L"Visual Studio Code", L"studio") > Score(L"Visual Studio Code", L"udio"));
-    CHECK(Score(L"Notepad", L"n") > 0);
-    CHECK(Score(L"Visual Studio Code", L"v") > 0);
-    // A shorter name wins among equals.
-    CHECK(Score(L"Code", L"co") > Score(L"Code Helper", L"co"));
+    // Matched positions, for highlighting: "chr" is the first three letters.
+    {
+        const WoxMatch m = WoxFuzzyMatch(L"chr", L"chrome");
+        CHECK(m.indices == std::vector<unsigned>({0, 1, 2}));
+    }
 
-    // Usage lifts a result but never past a much better match.
-    CHECK(RankScore(0, 50) == 0);
-    CHECK(RankScore(500, 3) > RankScore(500, 0));
-    CHECK(RankScore(500, 1000) == RankScore(500, 20));
-    CHECK(RankScore(800, 0) > RankScore(300, 1000));
-    CHECK(RankScore(500, -4) == 500);
+    // Usage: frequent and recent rise, with a 30-day half-life, never past 60.
+    {
+        const long long day = 86400;
+        const long long now = 100 * day;
+        CHECK(FrecencyScore({0, now}, now) == 0);
+        CHECK(FrecencyScore({3, now}, now) == 12);
+        CHECK(FrecencyScore({1000, now}, now) == 60);
+        CHECK(FrecencyScore({4, now - 30 * day}, now) == FrecencyScore({2, now}, now));
+        CHECK(FrecencyScore({5, now - 10 * day}, now) > FrecencyScore({5, now - 60 * day}, now));
+        // An old log line with no time fades like one used 90 days ago.
+        CHECK(FrecencyScore({8, 0}, now) == FrecencyScore({8, now - 90 * day}, now));
+    }
 
     // The calculator.
     CHECK(Calc(L"1+2", 3));
@@ -101,29 +109,30 @@ void RunSpotlightTests() {
     // The usage log: round trip, tolerant parsing, and a hard limit on its size.
     {
         UsageCounts counts;
-        CountUse(counts, L"chrome");
-        CountUse(counts, L"chrome");
-        CountUse(counts, L"code");
-        CHECK(counts[L"chrome"] == 2 && counts[L"code"] == 1);
+        CountUse(counts, L"chrome", 1000);
+        CountUse(counts, L"chrome", 2000);
+        CountUse(counts, L"code", 1500);
+        CHECK(counts[L"chrome"].uses == 2 && counts[L"chrome"].last == 2000 && counts[L"code"].uses == 1);
         const std::wstring text = FormatUsage(counts);
-        CHECK(text == L"2\tchrome\n1\tcode\n");
+        CHECK(text == L"2\t2000\tchrome\n1\t1500\tcode\n");
         CHECK(ParseUsage(text) == counts);
-        // Repeated ids add up; bad lines are skipped; CRLF is accepted.
-        const UsageCounts parsed = ParseUsage(L"3\ta\r\n2\ta\nnotab\n\tnoid\nx\tb\n0\tz\n-1\ty\n");
-        CHECK(parsed.size() == 1 && parsed.at(L"a") == 5);
+        // The older "<count><tab><id>" line still reads, with no time. Repeated ids add up; bad
+        // lines are skipped; CRLF is accepted.
+        const UsageCounts parsed = ParseUsage(L"3\ta\r\n2\t77\ta\nnotab\n\tnoid\nx\tb\n0\tz\n-1\ty\n");
+        CHECK(parsed.size() == 1 && parsed.at(L"a").uses == 5 && parsed.at(L"a").last == 77);
         // A line that is not one of ours (far too long) is ignored, not parsed.
         CHECK(ParseUsage(L"1\t" + std::wstring(kMaxUsageLine + 10, L'x') + L"\n").empty());
         // Ids that would break the format are not counted.
         UsageCounts odd;
-        CountUse(odd, L"");
-        CountUse(odd, L"a\tb");
-        CountUse(odd, L"a\nb");
+        CountUse(odd, L"", 1);
+        CountUse(odd, L"a\tb", 1);
+        CountUse(odd, L"a\nb", 1);
         CHECK(odd.empty());
         // Growth is bounded: the least used go, the newest stays.
         UsageCounts big;
         for (size_t i = 0; i < kMaxUsageEntries + 50; ++i) {
-            CountUse(big, L"app" + std::to_wstring(i));
-            if (i < 10) CountUse(big, L"app" + std::to_wstring(i)); // the first ten are used twice
+            CountUse(big, L"app" + std::to_wstring(i), 1);
+            if (i < 10) CountUse(big, L"app" + std::to_wstring(i), 1); // the first ten are used twice
         }
         CHECK(big.size() == kMaxUsageEntries);
         CHECK(big.count(L"app0") == 1 && big.count(L"app" + std::to_wstring(kMaxUsageEntries + 49)) == 1);
