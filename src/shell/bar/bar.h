@@ -42,6 +42,10 @@ public:
     // Which panel slot, if any, the point falls on. In DIPs.
     Slot SlotAt(float xDip, float yDip) const;
 
+    // The name of the control under the point and its rectangle (DIPs), for a tooltip. False over
+    // anything with no name worth showing (the island, an app's tray icon, empty bar).
+    bool TipAt(float xDip, float yDip, std::wstring& text, D2D1_RECT_F& rect) const;
+
     // Re-reads the system state (volume and capture mute). Returns true when the
     // visible state changed.
     bool RefreshSystemState();

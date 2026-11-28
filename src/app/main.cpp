@@ -27,6 +27,7 @@
 #include "platform/notifications.h"
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
+#include "shell/tooltip.h"
 #include "shell/battery_panel.h"
 #include "shell/account_panel.h"
 #include "shell/clipboard_page.h"
@@ -79,6 +80,7 @@ bruma::shell::NetworkPanel gNetworkPanel;
 bruma::shell::BluetoothPanel gBluetoothPanel;
 bruma::shell::ControlCenter gControlCenter;
 bruma::shell::ToastBanner gToast;
+bruma::shell::Tooltip gBarTip;
 bruma::platform::ToastSuppressor gToastSuppressor;
 bruma::platform::WindowsTaskbar gWindowsTaskbar;
 bruma::shell::Dock gDock;
@@ -536,13 +538,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
         if (gBar.OnMouseMove(point.x, point.y)) Paint(hwnd);
+        {
+            std::wstring text;
+            D2D1_RECT_F rect{};
+            RECT screen{};
+            if (gBar.TipAt(point.x, point.y, text, rect)) {
+                UINT dpi = GetDpiForWindow(hwnd);
+                if (dpi == 0) dpi = 96;
+                const float scale = static_cast<float>(dpi) / 96.0f;
+                POINT origin{0, 0};
+                ClientToScreen(hwnd, &origin);
+                screen = {origin.x + static_cast<LONG>(rect.left * scale), origin.y + static_cast<LONG>(rect.top * scale),
+                          origin.x + static_cast<LONG>(rect.right * scale), origin.y + static_cast<LONG>(rect.bottom * scale)};
+            }
+            gBarTip.Hover(text, L"", screen);
+        }
         return 0;
     }
     case WM_MOUSELEAVE:
+        gBarTip.Hide();
         gTrackingMouse = false;
         if (gBar.OnMouseLeave()) Paint(hwnd);
         return 0;
     case WM_LBUTTONDOWN: {
+        gBarTip.Hide();
         const D2D1_POINT_2F point = ToDip(hwnd, lParam);
         gPanels.OnPress(gBar.SlotAt(point.x, point.y));
         return 0;
@@ -782,6 +801,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         core::Log(L"app: control center create failed");
     }
     if (!gToast.Create(gDevice, instance)) core::Log(L"app: toast banner create failed");
+    if (!gBarTip.Create(gDevice, instance)) core::Log(L"app: tooltip create failed");
     gToast.SetQuietHandler([](bool quiet) {
         gToastSuppressor.MuteSound(quiet);
         gSettings.SetBool("quiet", quiet);

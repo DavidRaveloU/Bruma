@@ -486,6 +486,30 @@ int Bar::TraySlotAt(const ui::BarLayout& layout, float xDip, float yDip) const {
     return layout.trayIcons.IndexAt(D2D1::Point2F(xDip, yDip), kHitSize);
 }
 
+bool Bar::TipAt(float xDip, float yDip, std::wstring& text, D2D1_RECT_F& rect) const {
+    const Slot slot = SlotAt(xDip, yDip);
+    const ui::BarLayout layout = Layout();
+    switch (slot) {
+    case Slot::Power: text = L"Power"; rect = PowerHitRect(layout); return true;
+    case Slot::Clock: text = L"Calendar"; rect = layout.clock; return true;
+    case Slot::App: text = L"App menu"; rect = layout.appName; return true;
+    case Slot::Avatar: text = L"Account"; rect = layout.avatar; return true;
+    case Slot::Volume: text = L"Volume"; break;
+    case Slot::Network: text = L"Network"; break;
+    case Slot::Mic: text = L"Microphone"; break;
+    case Slot::Bluetooth: text = L"Bluetooth"; break;
+    case Slot::Settings: text = L"Control Center"; break;
+    case Slot::Battery: text = L"Battery"; break;
+    case Slot::Input: text = L"Keyboard layout"; break;
+    case Slot::Picker: text = L"Color picker"; break;
+    default: return false;
+    }
+    const int index = IndexAt(xDip, yDip);
+    if (index < 0) return false;
+    rect = layout.systemIcons.HitAt(index, kHitSize);
+    return true;
+}
+
 bool Bar::OnMouseMove(float xDip, float yDip) {
     const ui::BarLayout layout = Layout();
     const int next = IndexAt(xDip, yDip);
