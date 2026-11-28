@@ -1083,7 +1083,27 @@ struct Explorer::Impl {
 
     void DrawHeader(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l, const ui::DetailColumns& cols) {
         const core::SortSpec& sort = Tab(w).sort;
-        float x = l.header.left + 14.0f;
+        {   // a box over the icon column: click to select everything, or to clear the selection
+            const std::size_t chosen = w.sel.SelectedCount();
+            const float cy = (l.header.top + l.header.bottom) * 0.5f;
+            const D2D1_RECT_F box = D2D1::RectF(l.header.left + 17.0f, cy - 6.5f, l.header.left + 30.0f, cy + 6.5f);
+            const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(box, 3.0f, 3.0f);
+            if (!w.view.empty() && chosen >= w.view.size()) { // all: filled, with a tick
+                b->SetColor(th::Accent);
+                c->FillRoundedRectangle(shape, b);
+                b->SetColor(th::BarBg);
+                c->DrawLine(D2D1::Point2F(box.left + 3.0f, cy), D2D1::Point2F(box.left + 5.5f, cy + 2.8f), b, 1.6f);
+                c->DrawLine(D2D1::Point2F(box.left + 5.5f, cy + 2.8f), D2D1::Point2F(box.right - 3.0f, cy - 3.0f), b, 1.6f);
+            } else if (chosen > 0) { // some: outlined, with a dash
+                b->SetColor(th::Accent);
+                c->DrawRoundedRectangle(shape, b, 1.3f);
+                c->DrawLine(D2D1::Point2F(box.left + 3.5f, cy), D2D1::Point2F(box.right - 3.5f, cy), b, 1.6f);
+            } else {
+                b->SetColor(Alpha(th::TextDim, 0.8f));
+                c->DrawRoundedRectangle(shape, b, 1.2f);
+            }
+        }
+        float x = l.header.left + 14.0f + 32.0f; // where the names start in the rows
         const auto column = [&](const wchar_t* title, float width, core::SortKey key, bool rightAlign) {
             if (width <= 0) return;
             const bool sorted = sort.key == key;
@@ -1095,7 +1115,7 @@ struct Explorer::Impl {
                         D2D1::RectF(x, l.header.top, x + width - 12.0f, l.header.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             x += width;
         };
-        column(L"Name", cols.name - 14.0f, core::SortKey::Name, false);
+        column(L"Name", cols.name - 14.0f - 32.0f, core::SortKey::Name, false);
         column(L"Modified", cols.modified, core::SortKey::Modified, false);
         column(L"Type", cols.type, core::SortKey::Type, false);
         column(L"Size", cols.size, core::SortKey::Size, true);
@@ -1279,7 +1299,11 @@ struct Explorer::Impl {
         } else if (w.loading) {
             s = L"Loading...";
         } else {
-            s = std::to_wstring(w.view.size()) + (w.view.size() == 1 ? L" item" : L" items");
+            std::size_t folders = 0;
+            for (const core::FsEntry& e : w.view) folders += e.dir ? 1 : 0;
+            const std::size_t files = w.view.size() - folders;
+            s = std::to_wstring(folders) + (folders == 1 ? L" folder" : L" folders") + L"   ·   " + std::to_wstring(files) +
+                (files == 1 ? L" file" : L" files");
             if (w.sel.SelectedCount() > 0) {
                 unsigned long long bytes = 0;
                 for (std::size_t row : w.sel.Rows()) {
@@ -2007,6 +2031,11 @@ struct Explorer::Impl {
         }
         if (Inside(l.header, x, y)) {
             if (Tab(w).view == core::ViewMode::Grid) return;
+            if (x < l.header.left + 38.0f) { // the select-all box
+                w.focus = Focus::List;
+                if (!w.view.empty() && w.sel.SelectedCount() >= w.view.size()) w.sel.Clear(); else w.sel.SelectAll();
+                return Paint(w);
+            }
             const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
             float edge = l.header.left + cols.name;
             if (x < edge) return SetSort(w, core::SortKey::Name);
