@@ -57,6 +57,8 @@ struct PopupMenu::Impl {
     int hover = -1; // by mouse or by keys
     bool visible = false;
     bool tracking = false;
+    float scroll = 0.0f;  // DIPs the rows are moved up by when the list is taller than the screen
+    float viewDip = 0.0f; // the height of the panel on screen, at most the full layout height
 
     float Dpi() const {
         const UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 0;
@@ -65,7 +67,10 @@ struct PopupMenu::Impl {
     int Px(float dip) const { return static_cast<int>(std::lround(dip * Dpi() / 96.0f)); }
 
     bool Create(HINSTANCE instance);
-    bool Prepare(std::vector<MenuItem> newItems, std::function<void(int)> callback);
+    bool Prepare(std::vector<MenuItem> newItems, std::function<void(int)> callback, const RECT& monitor);
+    float RowH() const { return compact ? ui::kMenuCompactRowHDip : ui::kMenuRowHDip; }
+    void ScrollTo(float dip) { scroll = std::clamp(dip, 0.0f, std::max(0.0f, layout.heightDip - viewDip)); }
+    void KeepVisible(int row);
     void Paint();
     void Hide();
     void Choose(int row);
@@ -140,9 +145,11 @@ void PopupMenu::Impl::Paint() {
         context->CreateSolidColorBrush(kDanger, danger.GetAddressOf());
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 0.46f, 0.46f, 0.14f), dangerWash.GetAddressOf());
 
+        context->PushAxisAlignedClip(panel, D2D1_ANTIALIAS_MODE_ALIASED);
         for (size_t i = 0; i < items.size() && i < layout.rows.size(); ++i) {
-            const D2D1_RECT_F row = D2D1::RectF(layout.rows[i].left + o, layout.rows[i].top + o, layout.rows[i].right + o,
-                                                layout.rows[i].bottom + o);
+            const D2D1_RECT_F row = D2D1::RectF(layout.rows[i].left + o, layout.rows[i].top + o - scroll, layout.rows[i].right + o,
+                                                layout.rows[i].bottom + o - scroll);
+            if (row.bottom < panel.top || row.top > panel.bottom) continue;
             if (items[i].separator) {
                 const float y = (row.top + row.bottom) / 2.0f;
                 context->DrawLine(D2D1::Point2F(row.left + Inset(), y), D2D1::Point2F(row.right - Inset(), y),
@@ -173,6 +180,7 @@ void PopupMenu::Impl::Paint() {
                                   accent.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }
+        context->PopAxisAlignedClip();
     });
 }
 
@@ -212,6 +220,7 @@ LRESULT CALLBACK PopupMenu::Impl::WndProc(HWND window, UINT message, WPARAM wPar
         }
         if (wParam == VK_UP || wParam == VK_DOWN) {
             self->hover = ui::NextSelectable(self->specs, self->hover, wParam == VK_DOWN ? 1 : -1);
+            self->KeepVisible(self->hover);
             self->Paint();
             return 0;
         }
@@ -225,7 +234,7 @@ LRESULT CALLBACK PopupMenu::Impl::WndProc(HWND window, UINT message, WPARAM wPar
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
             self->tracking = TrackMouseEvent(&track) != FALSE;
         }
-        const int row = self->layout.RowAt(xDip, yDip);
+        const int row = self->layout.RowAt(xDip, yDip + self->scroll);
         if (row != self->hover) {
             self->hover = row;
             self->Paint();
@@ -239,8 +248,16 @@ LRESULT CALLBACK PopupMenu::Impl::WndProc(HWND window, UINT message, WPARAM wPar
             self->Paint();
         }
         return 0;
+    case WM_MOUSEWHEEL: {
+        POINT at{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}; // screen coordinates, unlike the other mouse messages
+        ScreenToClient(window, &at);
+        self->ScrollTo(self->scroll - static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA * self->RowH() * 2.0f);
+        self->hover = self->layout.RowAt(at.x * scale - kShadowDip, at.y * scale - kShadowDip + self->scroll);
+        self->Paint();
+        return 0;
+    }
     case WM_LBUTTONUP:
-        self->Choose(self->layout.RowAt(xDip, yDip));
+        self->Choose(self->layout.RowAt(xDip, yDip + self->scroll));
         return 0;
     case WM_DPICHANGED:
         self->Hide();
@@ -272,7 +289,15 @@ void PopupMenu::Destroy() {
 }
 
 // Lays the rows out and sizes the window to them; false when there is nothing to show.
-bool PopupMenu::Impl::Prepare(std::vector<MenuItem> newItems, std::function<void(int)> callback) {
+// Scrolls just enough to bring a row into the panel.
+void PopupMenu::Impl::KeepVisible(int row) {
+    if (row < 0 || row >= static_cast<int>(layout.rows.size())) return;
+    const ui::MenuLayout& l = layout;
+    if (l.rows[static_cast<size_t>(row)].top < scroll) ScrollTo(l.rows[static_cast<size_t>(row)].top - RowH() / 2.0f);
+    else if (l.rows[static_cast<size_t>(row)].bottom > scroll + viewDip) ScrollTo(l.rows[static_cast<size_t>(row)].bottom - viewDip + RowH() / 2.0f);
+}
+
+bool PopupMenu::Impl::Prepare(std::vector<MenuItem> newItems, std::function<void(int)> callback, const RECT& monitor) {
     Impl& m = *this;
     if (!m.hwnd || !m.device || newItems.empty()) return false;
     m.items = std::move(newItems);
@@ -306,18 +331,30 @@ bool PopupMenu::Impl::Prepare(std::vector<MenuItem> newItems, std::function<void
                             (m.hasIcons ? m.IconCol() : 0.0f) + (m.hasTicks ? (m.compact ? 16.0f : kTickColDip) : 0.0f);
     m.layout = ui::ComputeMenuLayout(m.specs, textWidth, m.compact);
     m.hover = -1;
+    // A list taller than the screen scrolls inside a panel that fits it.
+    const float roomDip = static_cast<float>(monitor.bottom - monitor.top - 2 * m.Px(8.0f)) * 96.0f / m.Dpi() - 2.0f * kShadowDip;
+    m.viewDip = std::min(m.layout.heightDip, std::max(roomDip, 3.0f * m.RowH()));
+    m.scroll = 0.0f;
     return true;
 }
 
 void PopupMenu::ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RECT& monitor, std::function<void(int)> onChoose,
                        bool preferAbove, bool alignRight) {
     Impl& m = *impl_;
-    if (!m.Prepare(std::move(items), std::move(onChoose))) return;
+    if (!m.Prepare(std::move(items), std::move(onChoose), monitor)) return;
     const int width = m.Px(m.layout.widthDip + 2.0f * kShadowDip);
-    const int height = m.Px(m.layout.heightDip + 2.0f * kShadowDip);
     const int shadow = m.Px(kShadowDip);
     const int margin = m.Px(8.0f);
     const int gap = m.Px(4.0f);
+    int height = m.Px(m.viewDip + 2.0f * kShadowDip);
+    // Too tall for either side of the anchor: shrink the panel to the roomier side and let the rows scroll.
+    const int roomBelow = static_cast<int>(monitor.bottom) - margin - (static_cast<int>(anchor.bottom) + gap);
+    const int roomAbove = static_cast<int>(anchor.top) - gap - (static_cast<int>(monitor.top) + margin);
+    if (height - 2 * shadow > roomBelow && height - 2 * shadow > roomAbove) {
+        const int room = std::max(roomBelow, roomAbove);
+        m.viewDip = std::clamp(static_cast<float>(room) * 96.0f / m.Dpi(), 3.0f * m.RowH(), m.viewDip);
+        height = m.Px(m.viewDip + 2.0f * kShadowDip);
+    }
     const int wanted = alignRight ? static_cast<int>(anchor.right) - width + shadow : static_cast<int>(anchor.left) - shadow;
     const int left = std::clamp(wanted, static_cast<int>(monitor.left) + margin - shadow,
                                 std::max(static_cast<int>(monitor.left) + margin - shadow,
@@ -342,10 +379,10 @@ void PopupMenu::ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RE
 void PopupMenu::ShowAbove(std::vector<MenuItem> items, int anchorX, int bottomY, const RECT& monitor,
                           std::function<void(int)> onChoose) {
     Impl& m = *impl_;
-    if (!m.Prepare(std::move(items), std::move(onChoose))) return;
+    if (!m.Prepare(std::move(items), std::move(onChoose), monitor)) return;
 
     const int width = m.Px(m.layout.widthDip + 2.0f * kShadowDip);
-    const int height = m.Px(m.layout.heightDip + 2.0f * kShadowDip);
+    const int height = m.Px(m.viewDip + 2.0f * kShadowDip);
     const int margin = m.Px(8.0f);
     const int left = std::clamp(anchorX - width / 2, static_cast<int>(monitor.left) + margin,
                                 std::max(static_cast<int>(monitor.left) + margin, static_cast<int>(monitor.right) - margin - width));
