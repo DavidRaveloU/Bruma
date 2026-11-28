@@ -1055,6 +1055,11 @@ void FileOpsTests() {
         // An item never replaces itself, however its folder is spelled.
         r = platform::TransferItems(core::TransferKind::Move, {item(src / L"a.txt", L"a.txt", true)}, (src / L".").wstring(), quiet);
         CHECK(!r.ok && Slurp(src / L"a.txt") == "AAA");
+        // Nor a folder that contains it: moving anc\mid over anc would delete mid with it.
+        fs::create_directories(s.dir / L"anc" / L"mid");
+        Touch(s.dir / L"anc" / L"mid" / L"keep.txt", "KEEP");
+        r = platform::TransferItems(core::TransferKind::Move, {item(s.dir / L"anc" / L"mid", L"anc", true)}, s.dir.wstring(), quiet);
+        CHECK(!r.ok && Slurp(s.dir / L"anc" / L"mid" / L"keep.txt") == "KEEP");
         // A folder never goes into itself, even through a ".." in the destination.
         r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"tree", L"tree2")}, (src / L"tree" / L"inner").wstring() + L"\\..\\inner", quiet);
         CHECK(!r.ok && !fs::exists(src / L"tree" / L"inner" / L"tree2"));

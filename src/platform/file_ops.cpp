@@ -189,8 +189,9 @@ OpResult TransferItems(core::TransferKind kind, const std::vector<core::PlannedI
             return Failed(E_INVALIDARG, L"A folder cannot be put inside itself");
         }
         if (item.replace) {
-            // Replacing an item with itself would lose it, however the two paths are spelled.
-            if (_wcsicmp(from.c_str(), CanonicalPath(to).c_str()) == 0) return Failed(E_INVALIDARG, L"An item cannot replace itself");
+            // Replacing an item with itself, or with a folder that contains it, would lose it, however
+            // the paths are spelled.
+            if (core::IsInsideFolder(from, CanonicalPath(to))) return Failed(E_INVALIDARG, L"An item cannot replace itself or a folder that contains it");
             overwritten.push_back(to);
         }
     }
