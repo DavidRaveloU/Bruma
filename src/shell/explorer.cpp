@@ -15,21 +15,26 @@
 #include <cwctype>
 #include <map>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
 #include "core/explorer_commands.h"
 #include "core/explorer_session.h"
 #include "core/explorer_tabs.h"
+#include "core/file_plan.h"
 #include "core/fs_list.h"
 #include "core/log.h"
 #include "core/nav_history.h"
 #include "core/paths.h"
 #include "core/selection.h"
 #include "core/text_edit.h"
+#include "core/undo_stack.h"
 #include "gfx/device.h"
 #include "gfx/surface.h"
+#include "platform/file_clipboard.h"
 #include "platform/file_icons.h"
+#include "platform/file_ops.h"
 #include "platform/focus.h"
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
@@ -212,6 +217,9 @@ struct Explorer::Impl {
         std::vector<SideItem> side;
         std::vector<core::FsEntry> raw, view;
         bool loading = false;
+        bool busy = false;             // a file operation is running: input and closing wait
+        std::wstring note;             // the last thing an operation said, shown in the status bar until a key or click
+        core::UndoStack undo;
         unsigned long error = 0;
         unsigned generation = 0;
         std::shared_ptr<std::atomic<bool>> cancel;
@@ -647,6 +655,15 @@ struct Explorer::Impl {
         case ExplorerCommand::Up: GoUp(w); break;
         case ExplorerCommand::Refresh: Reload(w, true); break;
         case ExplorerCommand::GoHome: GoTo(w, platform::HomeFolder()); break;
+        case ExplorerCommand::Copy: if (w.focus == Focus::List) CopyOrCut(w, false); break;
+        case ExplorerCommand::Cut: if (w.focus == Focus::List) CopyOrCut(w, true); break;
+        case ExplorerCommand::Paste: if (w.focus == Focus::List) Paste(w); break;
+        case ExplorerCommand::Delete: if (w.focus == Focus::List) DeleteSelection(w, false); break;
+        case ExplorerCommand::DeletePermanently: if (w.focus == Focus::List) DeleteSelection(w, true); break;
+        case ExplorerCommand::NewFolder: NewItem(w, true); break;
+        case ExplorerCommand::NewFile: NewItem(w, false); break;
+        case ExplorerCommand::Undo: if (w.focus == Focus::List) UndoLast(w); break;
+        case ExplorerCommand::CopyPath: if (w.focus == Focus::List) CopyPath(w); break;
         case ExplorerCommand::FocusAddress:
             w.addressEdit.SetText(Path(w));
             w.addressEdit.SelectAll();
@@ -1133,7 +1150,9 @@ struct Explorer::Impl {
 
     void DrawStatus(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l) {
         std::wstring s;
-        if (w.loading) {
+        if (!w.note.empty()) {
+            s = w.note;
+        } else if (w.loading) {
             s = L"Loading...";
         } else {
             s = std::to_wstring(w.view.size()) + (w.view.size() == 1 ? L" item" : L" items");
@@ -1151,6 +1170,166 @@ struct Explorer::Impl {
         c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), fontSmall.Get(),
                     D2D1::RectF(l.status.left + 16.0f, l.status.top, l.status.right - 16.0f, l.status.bottom), b,
                     D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    // ================================================================ file operations
+    static bool PathExists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+    static bool IsFolderPath(const std::wstring& path) {
+        const DWORD attrs = GetFileAttributesW(path.c_str());
+        return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
+    }
+
+    static std::wstring Count(std::size_t n, const wchar_t* one, const wchar_t* many) {
+        return std::to_wstring(n) + (n == 1 ? one : many);
+    }
+
+    void Note(Win& w, std::wstring text) {
+        w.note = std::move(text);
+        Paint(w);
+    }
+
+    std::vector<std::wstring> SelectedPaths(Win& w) {
+        std::vector<std::wstring> out;
+        for (std::size_t row : w.sel.Rows()) {
+            if (row < w.view.size()) out.push_back(JoinPath(Path(w), w.view[row].name));
+        }
+        return out;
+    }
+
+    // Runs `work` with the window locked: the shell's progress dialog pumps messages, and a click or a
+    // close meanwhile must not reach a half-finished operation.
+    template <class F>
+    void Busy(Win& w, F work) {
+        w.busy = true;
+        work();
+        w.busy = false; // closing is refused while busy, so `w` is still there
+    }
+
+    platform::OpOptions OwnedBy(Win& w) {
+        platform::OpOptions options;
+        options.owner = w.hwnd;
+        return options;
+    }
+
+    // Tells what happened and reloads the folder. `focusName`, when given, is the item the list lands on.
+    void Finish(Win& w, const platform::OpResult& result, const std::wstring& done, const std::wstring& focusName = L"") {
+        Note(w, result.ok ? done : (result.cancelled && result.error.empty() ? std::wstring(L"Cancelled") : result.error));
+        Reload(w, true);
+        if (!focusName.empty()) {
+            w.keepSelected.clear();
+            Tab(w).focusName = focusName; // read when the listing arrives
+        }
+    }
+
+    void CopyOrCut(Win& w, bool cut) {
+        const std::vector<std::wstring> paths = SelectedPaths(w);
+        if (paths.empty()) return;
+        if (!platform::SetFileClipboard(w.hwnd, paths, cut)) return Note(w, L"The clipboard is busy");
+        Note(w, std::wstring(cut ? L"Cut " : L"Copied ") + Count(paths.size(), L" item", L" items"));
+    }
+
+    void CopyPath(Win& w) {
+        std::vector<std::wstring> paths = SelectedPaths(w);
+        if (paths.empty()) paths.push_back(Path(w));
+        std::wstring text;
+        for (const std::wstring& p : paths) text += (text.empty() ? L"" : L"\r\n") + p;
+        if (text.empty() || !platform::SetClipboardText(w.hwnd, text)) return;
+        Note(w, paths.size() == 1 ? L"Path copied" : L"Paths copied");
+    }
+
+    void Paste(Win& w) {
+        const std::wstring folder = Path(w);
+        if (folder.empty()) return Note(w, L"Open a folder to paste into");
+        const platform::ClipFiles clip = platform::GetFileClipboard(w.hwnd);
+        if (clip.paths.empty()) return Note(w, L"There are no files to paste");
+        const core::TransferKind kind = clip.cut ? core::TransferKind::Move : core::TransferKind::Copy;
+        const std::wstring dest = platform::CanonicalPath(folder);
+        std::vector<core::TransferSource> sources;
+        for (const std::wstring& p : clip.paths) {
+            if (PathExists(p)) sources.push_back({platform::CanonicalPath(p), IsFolderPath(p)});
+        }
+        if (sources.empty()) return Note(w, L"Those files are not there any more");
+
+        core::TransferPlan plan = core::PlanTransfer(kind, sources, dest, core::Conflict::Ask, PathExists);
+        if (!plan.error.empty()) return Note(w, plan.error);
+        if (!plan.conflicts.empty()) {
+            const std::wstring question = Count(plan.conflicts.size(), L" item already exists", L" items already exist") +
+                                          L" in this folder.\n\nYes: replace them\nNo: keep both\nCancel: paste nothing";
+            w.busy = true; // the question is modal: the window must not close under it
+            const int answer = MessageBoxW(w.hwnd, question.c_str(), L"Paste", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
+            w.busy = false;
+            if (answer != IDYES && answer != IDNO) return;
+            plan = core::PlanTransfer(kind, sources, dest, answer == IDYES ? core::Conflict::Replace : core::Conflict::KeepBoth, PathExists);
+        }
+        if (plan.items.empty()) return Note(w, plan.skipped.empty() ? L"Nothing to paste" : L"Nothing was pasted");
+
+        platform::OpResult result;
+        Busy(w, [&] { result = platform::TransferItems(kind, plan.items, dest, OwnedBy(w)); });
+        if (result.ok) {
+            core::UndoEntry entry;
+            entry.kind = clip.cut ? core::UndoKind::Move : core::UndoKind::Copy;
+            entry.label = std::wstring(clip.cut ? L"Move " : L"Copy ") + Count(plan.items.size(), L" item", L" items");
+            for (const core::PlannedItem& item : plan.items) {
+                entry.replacedSomething = entry.replacedSomething || item.replace;
+                entry.pairs.push_back({item.source, JoinPath(dest, item.destName)});
+            }
+            w.undo.Push(std::move(entry));
+            if (clip.cut) platform::ClearClipboard(w.hwnd); // what was cut is no longer where it was
+        }
+        Finish(w, result, L"Pasted " + Count(plan.items.size(), L" item", L" items"));
+    }
+
+    void DeleteSelection(Win& w, bool permanent) {
+        const std::vector<std::wstring> paths = SelectedPaths(w);
+        if (paths.empty()) return;
+        platform::OpResult result;
+        Busy(w, [&] {
+            result = permanent ? platform::DeleteItemsPermanently(paths, OwnedBy(w)) : platform::TrashItems(paths, OwnedBy(w));
+        });
+        Finish(w, result, (permanent ? L"Deleted " : L"Moved to the Recycle Bin: ") + Count(paths.size(), L" item", L" items"));
+    }
+
+    void NewItem(Win& w, bool folder) {
+        const std::wstring parent = Path(w);
+        if (parent.empty()) return Note(w, L"Open a folder first");
+        const std::wstring name = core::UniqueName(folder ? L"New folder" : L"New file.txt", folder,
+                                                   [&](const std::wstring& n) { return PathExists(JoinPath(parent, n)); });
+        const platform::OpResult result = folder ? platform::CreateFolder(parent, name) : platform::CreateEmptyFile(parent, name);
+        if (result.ok) {
+            w.undo.Push({core::UndoKind::Create, {{L"", JoinPath(parent, name)}}, false, L"New " + name});
+        }
+        Finish(w, result, L"Created " + name, name);
+    }
+
+    void UndoLast(Win& w) {
+        std::optional<core::UndoEntry> entry = w.undo.Pop();
+        if (!entry) return Note(w, L"Nothing to undo");
+        platform::OpResult last;
+        last.ok = true;
+        Busy(w, [&] {
+            for (const core::UndoAction& action : core::PlanUndo(*entry)) {
+                platform::OpResult result;
+                switch (action.step) {
+                case core::UndoStep::RenameBack: result = platform::RenameItem(action.path, LeafName(action.target), OwnedBy(w)); break;
+                case core::UndoStep::MoveBack: {
+                    // Not a replace: if the old name has been taken since, the shell keeps both.
+                    const core::PlannedItem item{action.path, LeafName(action.target), false};
+                    result = platform::TransferItems(core::TransferKind::Move, {item}, core::ParentPath(action.target), OwnedBy(w));
+                    break;
+                }
+                case core::UndoStep::Trash: result = platform::TrashItems({action.path}, OwnedBy(w)); break;
+                case core::UndoStep::Restore:
+                    result.error = L"Restoring from the Recycle Bin is not available yet";
+                    break;
+                }
+                if (!result.ok) {
+                    last = result;
+                    break;
+                }
+            }
+        });
+        Finish(w, last, L"Undid: " + entry->label + (entry->replacedSomething ? L" (what it replaced cannot be brought back)" : L""));
     }
 
     // ================================================================ input
@@ -1208,6 +1387,8 @@ struct Explorer::Impl {
     }
 
     LRESULT OnKeyDown(Win& w, WPARAM key) {
+        if (w.busy) return 0;
+        w.note.clear();
         const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
 
         if (w.focus != Focus::List) {
@@ -1316,6 +1497,8 @@ struct Explorer::Impl {
     }
 
     void OnMouseDown(Win& w, float x, float y, bool doubleClick, bool middle) {
+        if (w.busy) return;
+        w.note.clear();
         const ui::ExplorerLayout l = Layout(w);
         SetFocus(w.hwnd);
 
@@ -1437,6 +1620,9 @@ struct Explorer::Impl {
             info->ptMinTrackSize.y = static_cast<LONG>(320 * scale);
             return 0;
         }
+        case WM_CLOSE:
+            if (w.busy) return 0; // an operation is still running
+            break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: return OnKeyDown(w, wParam);
         case WM_CHAR: OnChar(w, static_cast<wchar_t>(wParam)); return 0;

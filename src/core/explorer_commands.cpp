@@ -37,6 +37,15 @@ const CommandInfo kTable[] = {
     {C::Open, L"open", L"Open", L"Enter"},
     {C::OpenInNewTab, L"open_in_new_tab", L"Open in new tab", L"Ctrl+Enter"},
     {C::GoHome, L"go_home", L"Go to home folder", L"Alt+Home"},
+    {C::Copy, L"copy", L"Copy", L"Ctrl+C"},
+    {C::Cut, L"cut", L"Cut", L"Ctrl+X"},
+    {C::Paste, L"paste", L"Paste", L"Ctrl+V"},
+    {C::Delete, L"delete", L"Move to Recycle Bin", L"Delete"},
+    {C::DeletePermanently, L"delete_permanently", L"Delete permanently", L"Shift+Delete"},
+    {C::NewFolder, L"new_folder", L"New folder", L"Ctrl+Shift+N"},
+    {C::NewFile, L"new_file", L"New file", L"Ctrl+Alt+N"},
+    {C::Undo, L"undo", L"Undo", L"Ctrl+Z"},
+    {C::CopyPath, L"copy_path", L"Copy path", L"Ctrl+Shift+C"},
 };
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<std::size_t>(C::Count_), "one row per command");
 

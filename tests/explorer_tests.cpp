@@ -22,6 +22,7 @@
 #include "core/selection.h"
 #include "core/undo_stack.h"
 #include "core/text_edit.h"
+#include "platform/file_clipboard.h"
 #include "platform/file_icons.h"
 #include "platform/file_ops.h"
 #include "platform/fs_enumerate.h"
@@ -1145,6 +1146,41 @@ void UndoTests() {
     CHECK(PlanUndo({}).empty());
 }
 
+
+void FileClipboardTests() {
+    using namespace bruma::platform;
+
+    // Round trip of the CF_HDROP bytes, without touching the user's clipboard.
+    const std::vector<std::wstring> paths = {L"C:\\a\\one.txt", L"D:\\folder with spaces\\two", L"\\\\srv\\share\\\x00fcn\x00ef.txt"}; // with non-ASCII letters
+    const std::vector<unsigned char> bytes = BuildDropFiles(paths);
+    CHECK(bytes.size() == 20 + (paths[0].size() + paths[1].size() + paths[2].size() + 3 + 1) * sizeof(wchar_t));
+    CHECK(bytes[0] == 20 && bytes[16] == 1); // pFiles = 20, fWide = TRUE
+    CHECK(ParseDropFiles(bytes) == paths);
+    CHECK(ParseDropFiles(BuildDropFiles({})).empty());
+    CHECK(ParseDropFiles(BuildDropFiles({L"C:\\only"})) == std::vector<std::wstring>{L"C:\\only"});
+
+    // Bytes that are not ours never make it read out of bounds or invent paths.
+    CHECK(ParseDropFiles({}).empty());
+    CHECK(ParseDropFiles(std::vector<unsigned char>(10, 0xFF)).empty());
+    std::vector<unsigned char> ansi = bytes;
+    ansi[16] = 0; // fWide = FALSE: a list of narrow characters is not read
+    CHECK(ParseDropFiles(ansi).empty());
+    std::vector<unsigned char> pointsOutside = bytes;
+    pointsOutside[0] = 0xFF;
+    pointsOutside[1] = 0xFF; // pFiles far past the end
+    CHECK(ParseDropFiles(pointsOutside).empty());
+    std::vector<unsigned char> pointsInside = bytes;
+    pointsInside[0] = 4; // pFiles inside the header
+    CHECK(ParseDropFiles(pointsInside).empty());
+    std::vector<unsigned char> cutOff = bytes;
+    cutOff.resize(cutOff.size() - 2 * sizeof(wchar_t) - 5); // the last path loses its end
+    const std::vector<std::wstring> got = ParseDropFiles(cutOff);
+    CHECK(got.size() == 2 && got[0] == paths[0] && got[1] == paths[1]); // the cut-off one is dropped
+    std::vector<unsigned char> odd = bytes;
+    odd.push_back(0x41); // a stray half character at the end
+    CHECK(ParseDropFiles(odd) == paths);
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -1164,4 +1200,5 @@ void RunExplorerTests() {
     FilePlanTests();
     FileOpsTests();
     UndoTests();
+    FileClipboardTests();
 }

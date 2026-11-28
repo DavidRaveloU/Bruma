@@ -121,6 +121,7 @@ add_library(bruma_platform STATIC
     src/platform/known_folders.cpp
     src/platform/file_icons.cpp
     src/platform/file_ops.cpp
+    src/platform/file_clipboard.cpp
 )
 
 add_library(bruma_gfx STATIC
