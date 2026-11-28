@@ -1388,7 +1388,8 @@ struct Explorer::Impl {
 
     LRESULT OnKeyDown(Win& w, WPARAM key) {
         if (w.busy) return 0;
-        w.note.clear();
+        // A modifier or lock key on its own says nothing: the message stays until a real key.
+        if (key != VK_CONTROL && key != VK_SHIFT && key != VK_MENU && key != VK_NUMLOCK && key != VK_CAPITAL && key != VK_SCROLL) w.note.clear();
         const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
 
         if (w.focus != Focus::List) {
