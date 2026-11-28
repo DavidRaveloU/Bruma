@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <cwchar>
 
 #include "platform/app_icon.h"
 
@@ -72,13 +73,31 @@ void ShrinkTo(FileImage& image, int side) {
     image.bgra = std::move(out);
 }
 
-std::shared_ptr<FileImage> Extract(const std::wstring& path, int px, bool thumbnail) {
+// CLSID_FileSystemBindData: the shell's holder of made-up file attributes (the SDK headers do not declare it).
+const CLSID kFileSystemBindData = {0x3ACF075F, 0x71DB, 0x4AFA, {0x81, 0xF0, 0x3F, 0xC4, 0xFD, 0xF2, 0xA5, 0xB8}};
+
+std::shared_ptr<FileImage> Extract(const std::wstring& path, int px, bool thumbnail, bool dir) {
     // A network path can hold a worker (and the shutdown that joins it) for the length of an SMB
     // timeout, so the shell is not asked about one: the row keeps its glyph. shortcut: mapped drive
     // letters are not covered; give the worker a deadline if that ever bites.
     if (path.rfind(L"\\\\", 0) == 0) return nullptr;
+    // A Recycle Bin item is no longer on disk, so the shell is asked for the icon of its type: a file or
+    // folder of that name, with made-up attributes, as if it existed.
+    constexpr wchar_t kBin[] = L"::RecycleBin\\";
+    std::wstring target = path;
+    ComPtr<IBindCtx> bind;
+    if (path.rfind(kBin, 0) == 0) {
+        target = L"C:\\" + path.substr(wcslen(kBin));
+        ComPtr<IFileSystemBindData> data;
+        if (SUCCEEDED(CoCreateInstance(kFileSystemBindData, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&data)))) {
+            WIN32_FIND_DATAW find{};
+            find.dwFileAttributes = dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+            data->SetFindData(&find);
+            if (SUCCEEDED(CreateBindCtx(0, &bind))) bind->RegisterObjectParam(const_cast<LPOLESTR>(STR_FILE_SYS_BIND_DATA), data.Get());
+        }
+    }
     ComPtr<IShellItemImageFactory> factory;
-    if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory)))) return nullptr;
+    if (FAILED(SHCreateItemFromParsingName(target.c_str(), bind.Get(), IID_PPV_ARGS(&factory)))) return nullptr;
     HBITMAP bitmap = nullptr;
     bool gotThumbnail = false;
     if (thumbnail && SUCCEEDED(factory->GetImage(SIZE{px, px}, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, &bitmap)) && bitmap) {
@@ -158,7 +177,7 @@ std::shared_ptr<const FileImage> FileIcons::Get(const std::wstring& path, bool d
     const auto hit = cache_.find(key);
     if (hit != cache_.end()) return hit->second; // may be null: the shell had nothing, do not ask again
     if (!stopping_ && !workers_.empty() && queued_.insert(key).second) {
-        queue_.push_back({key, path, px, thumbnail && !dir});
+        queue_.push_back({key, path, px, thumbnail && !dir, dir});
         wake_.notify_one();
     }
     return nullptr;
@@ -181,7 +200,7 @@ void FileIcons::Work() {
             job = std::move(queue_.back());
             queue_.pop_back();
         }
-        std::shared_ptr<FileImage> image = Extract(job.path, job.px, job.thumbnail);
+        std::shared_ptr<FileImage> image = Extract(job.path, job.px, job.thumbnail, job.dir);
         if (image) image->id = nextId_++;
         {
             std::lock_guard<std::mutex> guard(lock_);

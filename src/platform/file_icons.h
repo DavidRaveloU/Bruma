@@ -53,6 +53,7 @@ private:
         std::wstring path;
         int px = 0;
         bool thumbnail = false;
+        bool dir = false;
     };
     void Work();
 

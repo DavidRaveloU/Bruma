@@ -414,7 +414,13 @@ struct Explorer::Impl {
             platform::RegisterFileDrop(hwnd, std::move(drop));
         }
         ShowWindow(hwnd, SW_SHOW);
-        platform::BringToFront(hwnd);
+        if (!platform::BringToFront(hwnd)) {
+            // The first window of a session is built slowly, and by then Windows may no longer let this
+            // process take the foreground: raise it in the z-order anyway, then ask once more.
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            platform::BringToFront(hwnd);
+        }
         Reload(*raw, false);
     }
 
