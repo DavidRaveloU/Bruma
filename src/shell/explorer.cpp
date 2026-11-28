@@ -68,7 +68,8 @@ constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed
 constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
 constexpr UINT kWmDrop = WM_APP + 6;    // lParam: new DropJob* (files dropped on a window)
 constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
-constexpr UINT_PTR kViewTimer = 1; // the pointer rested on the view button
+constexpr UINT_PTR kViewTimer = 1;  // the pointer rested on the view button
+constexpr UINT_PTR kOwnerTimer = 2; // a choose window checks its program is still there
 constexpr UINT kWmChoose = WM_APP + 8;  // lParam: new ChooseJob*
 constexpr UINT kWmTask = WM_APP + 7;    // lParam: new std::function<void()>* (a background operation finished: run its last step here)
 constexpr float kIconDip = 16.0f;
@@ -1865,7 +1866,10 @@ struct Explorer::Impl {
         const core::ChooseRequest& r = c.request;
         c.filter = r.filters.empty() ? 0 : std::min<std::size_t>(static_cast<std::size_t>(std::max(0, r.filterIndex)), r.filters.size() - 1);
         const HWND owner = reinterpret_cast<HWND>(static_cast<UINT_PTR>(r.owner));
-        if (r.owner && IsWindow(owner)) SetWindowLongPtrW(w.hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+        if (r.owner && IsWindow(owner)) {
+            SetWindowLongPtrW(w.hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+            SetTimer(w.hwnd, kOwnerTimer, 500, nullptr);
+        }
         if (!r.title.empty()) SetWindowTextW(w.hwnd, r.title.c_str());
         if (r.kind == core::ChooseKind::Save) {
             c.nameEdit.SetText(r.fileName);
@@ -2941,6 +2945,11 @@ struct Explorer::Impl {
             return 0;
         }
         case WM_TIMER:
+            if (wParam == kOwnerTimer) {
+                // The program that asked is gone (closed, killed): nobody is waiting for an answer.
+                if (w.choose && !IsWindow(reinterpret_cast<HWND>(static_cast<UINT_PTR>(w.choose->request.owner)))) DestroyWindow(w.hwnd);
+                return 0;
+            }
             if (wParam == kViewTimer) {
                 KillTimer(w.hwnd, kViewTimer);
                 if (w.viewHover && !w.busy) ShowViewMenu(w);
