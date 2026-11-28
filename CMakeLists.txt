@@ -60,6 +60,8 @@ add_library(bruma_core STATIC
     src/core/notification.cpp
     src/core/ordinal.cpp
     src/core/fs_list.cpp
+    src/core/nav_history.cpp
+    src/core/selection.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
     src/core/wifi_network.cpp

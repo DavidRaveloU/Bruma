@@ -3,6 +3,8 @@
 
 #include "check.h"
 #include "core/fs_list.h"
+#include "core/nav_history.h"
+#include "core/selection.h"
 
 namespace {
 
@@ -104,8 +106,172 @@ void SortAndFilterTests() {
     CHECK(FilterEntries(list, L"NOTES").size() == 1); // so is case
 }
 
+std::wstring EnvStub(const std::wstring& name) { return name == L"TEMP" ? L"C:\\Temp" : L""; }
+
+void NavigationTests() {
+    using namespace bruma::core;
+
+    NavHistory h(L"C:\\a");
+    CHECK(h.Current() == L"C:\\a");
+    CHECK(!h.CanBack() && !h.CanForward());
+    h.Visit(L"C:\\b");
+    h.Visit(L"C:\\c");
+    CHECK(h.Current() == L"C:\\c" && h.CanBack());
+    CHECK(h.Back() && h.Current() == L"C:\\b" && h.CanForward());
+    h.Visit(L"C:\\b"); // the folder already shown: nothing changes
+    CHECK(h.CanForward());
+    CHECK(h.Forward() && h.Current() == L"C:\\c");
+    CHECK(!h.Forward());
+    h.Back();
+    h.Back();
+    CHECK(!h.Back() && h.Current() == L"C:\\a");
+    h.Visit(L"C:\\d"); // a new visit forgets what was ahead
+    CHECK(!h.CanForward());
+    CHECK(h.Back() && h.Current() == L"C:\\a");
+
+    CHECK(ParentPath(L"C:\\a\\b") == L"C:\\a");
+    CHECK(ParentPath(L"C:\\a") == L"C:\\");
+    CHECK(ParentPath(L"C:\\a\\") == L"C:\\");
+    CHECK(ParentPath(L"C:\\").empty());
+    CHECK(ParentPath(L"").empty());
+    CHECK(ParentPath(L"\\\\srv\\share\\x") == L"\\\\srv\\share");
+    CHECK(ParentPath(L"\\\\srv\\share").empty());
+
+    std::vector<Crumb> crumbs = Breadcrumbs(L"C:\\Users\\Ada");
+    CHECK(crumbs.size() == 3);
+    if (crumbs.size() == 3) {
+        CHECK(crumbs[0].label == L"C:" && crumbs[0].path == L"C:\\");
+        CHECK(crumbs[1].label == L"Users" && crumbs[1].path == L"C:\\Users");
+        CHECK(crumbs[2].label == L"Ada" && crumbs[2].path == L"C:\\Users\\Ada");
+    }
+    CHECK(Breadcrumbs(L"C:\\").size() == 1);
+    CHECK(Breadcrumbs(L"").empty());
+    crumbs = Breadcrumbs(L"\\\\srv\\share\\x");
+    CHECK(crumbs.size() == 2);
+    if (crumbs.size() == 2) {
+        CHECK(crumbs[0].label == L"\\\\srv\\share" && crumbs[0].path == L"\\\\srv\\share");
+        CHECK(crumbs[1].label == L"x" && crumbs[1].path == L"\\\\srv\\share\\x");
+    }
+
+    const std::wstring home = L"C:\\Users\\Ada";
+    CHECK(ExpandPath(L"  \"C:/Users/Ada\"  ", home, EnvStub) == L"C:\\Users\\Ada");
+    CHECK(ExpandPath(L"~", home, EnvStub) == home);
+    CHECK(ExpandPath(L"~\\Docs", home, EnvStub) == L"C:\\Users\\Ada\\Docs");
+    CHECK(ExpandPath(L"~/Docs", home, EnvStub) == L"C:\\Users\\Ada\\Docs");
+    CHECK(ExpandPath(L"~name", home, EnvStub) == L"~name");
+    CHECK(ExpandPath(L"%TEMP%\\x", home, EnvStub) == L"C:\\Temp\\x");
+    CHECK(ExpandPath(L"%NOPE%\\x", home, EnvStub) == L"%NOPE%\\x");
+}
+
+void SelectionTests() {
+    using namespace bruma::core;
+
+    Selection s;
+    s.Reset(10);
+    CHECK(s.Focus() == -1 && s.SelectedCount() == 0);
+    s.Move(1, false); // from nowhere, down: the first row
+    CHECK(s.Focus() == 0 && s.SelectedCount() == 1 && s.IsSelected(0));
+    s.Move(1, false);
+    CHECK(s.Focus() == 1 && s.SelectedCount() == 1 && !s.IsSelected(0) && s.IsSelected(1));
+    s.Move(100, false);
+    CHECK(s.Focus() == 9); // clamped
+    s.Move(-100, false);
+    CHECK(s.Focus() == 0);
+    s.Reset(5);
+    s.Move(-1, false); // from nowhere, up: the last row
+    CHECK(s.Focus() == 4);
+    s.Reset(0);
+    s.Move(1, false);
+    CHECK(s.Focus() == -1 && s.SelectedCount() == 0);
+
+    s.Reset(10);
+    s.Click(2);
+    s.Extend(5);
+    CHECK(s.SelectedCount() == 4 && s.IsSelected(2) && s.IsSelected(5) && s.Focus() == 5);
+    s.Extend(0); // the anchor stays on 2
+    CHECK(s.SelectedCount() == 3 && s.IsSelected(0) && s.IsSelected(2) && !s.IsSelected(3) && s.Focus() == 0);
+
+    s.Click(3);
+    s.Move(2, true);
+    CHECK(s.SelectedCount() == 3 && s.IsSelected(3) && s.IsSelected(5));
+    s.Move(-1, true);
+    CHECK(s.SelectedCount() == 2 && !s.IsSelected(5));
+    s.Move(-4, true); // past the anchor: the span flips to the other side
+    CHECK(s.SelectedCount() == 4 && s.IsSelected(0) && s.IsSelected(3) && s.Focus() == 0);
+    s.MoveTo(9, false);
+    CHECK(s.Focus() == 9 && s.SelectedCount() == 1);
+    s.MoveTo(0, true);
+    CHECK(s.SelectedCount() == 10);
+
+    s.Click(1);
+    s.Toggle(3);
+    CHECK(s.SelectedCount() == 2 && s.IsSelected(1) && s.IsSelected(3));
+    s.Toggle(1);
+    CHECK(s.SelectedCount() == 1 && !s.IsSelected(1) && s.Focus() == 1);
+
+    s.SelectAll();
+    CHECK(s.SelectedCount() == 10);
+    s.Click(2);
+    s.Invert();
+    CHECK(s.SelectedCount() == 9 && !s.IsSelected(2));
+    s.Clear();
+    CHECK(s.SelectedCount() == 0 && s.Rows().empty());
+
+    s.Reset(10); // rubber band, with and without Ctrl held
+    s.Click(1);
+    s.BeginBand(true);
+    s.Band(4, 6);
+    CHECK(s.SelectedCount() == 4 && s.IsSelected(1) && s.IsSelected(4) && s.IsSelected(6));
+    s.Band(5, 5);
+    CHECK(s.SelectedCount() == 2 && s.IsSelected(1) && s.IsSelected(5) && !s.IsSelected(4));
+    s.BeginBand(false);
+    s.Band(6, 4); // the corners can come in either order
+    CHECK(s.SelectedCount() == 3 && !s.IsSelected(1) && s.IsSelected(4));
+}
+
+void TypeAheadTests() {
+    using namespace bruma::core;
+
+    TypeAhead t(1000);
+    CHECK(t.Type(L'r', 0) == L"r");
+    CHECK(t.Type(L'e', 500) == L"re");
+    CHECK(t.Type(L'a', 2000) == L"a"); // a pause starts over
+
+    const std::vector<FsEntry> rows = {File(L"alpha"), File(L"Bravo"), File(L"readme"), File(L"Résumé"), File(L"reports")};
+    t.Reset();
+    t.Type(L'r', 0);
+    CHECK(t.Find(rows, -1) == 2);
+    CHECK(t.Find(rows, 2) == 2); // the current row stays while it matches
+    t.Type(L'r', 100); // the same letter again walks on
+    CHECK(t.Find(rows, 2) == 3);
+    t.Type(L'r', 200);
+    CHECK(t.Find(rows, 3) == 4);
+    t.Type(L'r', 300);
+    CHECK(t.Find(rows, 4) == 2); // wraps around
+
+    t.Reset();
+    t.Type(L'r', 0);
+    t.Type(L'e', 10);
+    t.Type(L'p', 20);
+    CHECK(t.Find(rows, 2) == 4);
+    t.Reset();
+    t.Type(L'r', 0);
+    t.Type(L'e', 10);
+    t.Type(L's', 20); // accents and case are ignored
+    CHECK(t.Find(rows, 0) == 3);
+    t.Reset();
+    t.Type(L'z', 0);
+    CHECK(t.Find(rows, 0) == -1);
+    t.Reset();
+    CHECK(t.Find(rows, 0) == -1);
+    CHECK(t.Find({}, -1) == -1);
+}
+
 } // namespace
 
 void RunExplorerTests() {
     SortAndFilterTests();
+    NavigationTests();
+    SelectionTests();
+    TypeAheadTests();
 }
