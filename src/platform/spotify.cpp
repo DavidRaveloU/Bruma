@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/paths.h"
 #include "core/spotify.h"
@@ -201,9 +202,10 @@ struct SpotifyLibrary::Impl {
                     const bool good = isCallback && callback.error.empty() && callback.state == oauthState;
                     const std::string page =
                         good ? "<html><body style=\"font-family:Segoe UI;text-align:center;margin-top:20vh\">"
-                               "<h2>Bruma is connected to Spotify.</h2><p>You can close this tab.</p></body></html>"
+                                   "<h2>" + ToUtf8(core::i18n::Tr(L"Bruma is connected to Spotify.")) + "</h2><p>" +
+                                   ToUtf8(core::i18n::Tr(L"You can close this tab.")) + "</p></body></html>"
                              : "<html><body style=\"font-family:Segoe UI;text-align:center;margin-top:20vh\">"
-                               "<h2>Nothing was connected.</h2></body></html>";
+                                   "<h2>" + ToUtf8(core::i18n::Tr(L"Nothing was connected.")) + "</h2></body></html>";
                     const std::string reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " +
                                               std::to_string(page.size()) + "\r\nConnection: close\r\n\r\n" + page;
                     send(client, reply.data(), static_cast<int>(reply.size()), 0);

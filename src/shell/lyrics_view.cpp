@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/i18n.h"
 #include "core/lyrics.h"
 #include "core/motion.h"
 
 namespace bruma::shell {
 
 namespace th = ui::theme;
+using core::i18n::Tr;
 
 namespace {
 
@@ -86,12 +88,12 @@ bool LyricsView::Paint(ID2D1DeviceContext* context, const IslandPalette& palette
     const float middle = kHeightDip * 0.5f;
 
     if (state.kind != platform::LyricsState::Kind::Found || !state.lines) {
-        const wchar_t* message = L"Nothing playing";
+        const wchar_t* message = Tr(L"Nothing playing");
         switch (state.kind) {
-        case platform::LyricsState::Kind::Fetching: message = L"Looking for the lyrics…"; break;
-        case platform::LyricsState::Kind::NotFound: message = L"No lyrics for this song"; break;
+        case platform::LyricsState::Kind::Fetching: message = Tr(L"Looking for the lyrics…"); break;
+        case platform::LyricsState::Kind::NotFound: message = Tr(L"No lyrics for this song"); break;
         case platform::LyricsState::Kind::Failed:
-            message = L"Couldn’t reach the lyrics service";
+            message = Tr(L"Couldn’t reach the lyrics service");
             break;
         default: break;
         }

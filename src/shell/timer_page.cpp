@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/i18n.h"
 #include "core/timers.h"
 #include "ui/primitives.h"
 #include "ui/timer_layout.h"
@@ -13,6 +14,8 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+using core::i18n::Format;
+using core::i18n::Tr;
 
 namespace {
 
@@ -310,17 +313,17 @@ void TimerPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
 
         // Under the time: the label, then how it stands (when it ends, paused, up).
         std::wstring status;
-        if (timer.ringing) status = L"time's up";
-        else if (timer.paused) status = L"paused";
-        else status = L"ends " + EndClock(timer.endMs);
+        if (timer.ringing) status = Tr(L"time's up");
+        else if (timer.paused) status = Tr(L"paused");
+        else status = Format(Tr(L"ends {0}"), {EndClock(timer.endMs)});
         const std::wstring caption = timer.label.empty() ? status : timer.label + L" · " + status;
         drawText(caption, small_.Get(), r.label, palette.dim.Get());
 
         if (timer.ringing) {
-            chip(r.snooze, L"Snooze 5m", hover == kSnooze + i, true);
+            chip(r.snooze, Tr(L"Snooze 5m"), hover == kSnooze + i, true);
         } else {
-            chip(r.minus, L"−1m", hover == kMinus + i, remaining > kStepMs + 1000);
-            chip(r.plus, L"+1m", hover == kPlus + i, true);
+            chip(r.minus, Tr(L"−1m"), hover == kMinus + i, remaining > kStepMs + 1000);
+            chip(r.plus, Tr(L"+1m"), hover == kPlus + i, true);
         }
 
         const bool onRemove = hover == kRemove + i;
@@ -361,12 +364,12 @@ void TimerPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
 
         // How to type a time, then what the keys do once there is one.
         drawText(entry_.Empty() && focus_ == Field::Time
-                     ? L"Type each part, Space for the next  ·  1 12 43 makes 1h 12m 43s"
-                     : L"Enter starts it  ·  Backspace deletes  ·  Tab for the label",
+                     ? Tr(L"Type each part, Space for the next  ·  1 12 43 makes 1h 12m 43s")
+                     : Tr(L"Enter starts it  ·  Backspace deletes  ·  Tab for the label"),
                  hint_.Get(), c.hint, palette.dim.Get());
 
         for (int i = 0; i < ui::kTimerPresets; ++i) {
-            chip(c.preset[i], std::to_wstring(ui::kTimerPresetMinutes[i]) + L"m",
+            chip(c.preset[i], Format(Tr(L"{0}m"), {std::to_wstring(ui::kTimerPresetMinutes[i])}),
                  hover == kPreset + i, true);
         }
 
@@ -380,7 +383,7 @@ void TimerPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         D2D1_RECT_F text = c.labelField;
         text.left += kFieldPad;
         text.right -= kFieldPad;
-        drawText(label_.empty() ? L"Label (optional)" : label_, field_.Get(), text,
+        drawText(label_.empty() ? Tr(L"Label (optional)") : label_, field_.Get(), text,
                  label_.empty() ? palette.dim.Get() : palette.text.Get());
         if (focus_ == Field::Label && factory_) {
             float width = 0.0f;
@@ -406,7 +409,7 @@ void TimerPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         if (canStart && hover == kStart) {
             ui::FillPill(context, palette.shine.Get(), ui::RoundedRect(c.start, kRowRadius));
         }
-        drawText(L"Start", start_.Get(), c.start,
+        drawText(Tr(L"Start"), start_.Get(), c.start,
                  canStart ? palette.background.Get() : palette.dim.Get());
     }
 

@@ -4,6 +4,7 @@
 #include <cwchar>
 #include <string>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "platform/focus.h"
 #include "ui/primitives.h"
@@ -25,6 +26,9 @@ constexpr UINT kSpinnerIntervalMs = 16;
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+using core::i18n::Tr;
+using core::i18n::TrMark;
+using core::i18n::TrN;
 
 namespace {
 
@@ -65,7 +69,7 @@ constexpr float kMenuHeightDip = kMenuPad * 2.0f + kMenuRowDip * 3.0f;
 // Item order is fixed here once: the paint, the hit test and the action all read
 // the same list.
 enum MenuItemIndex { kMenuConnect = 0, kMenuProperties, kMenuForget, kMenuItemCount };
-constexpr const wchar_t* kMenuLabels[kMenuItemCount] = {L"Connect", L"Properties", L"Forget"};
+constexpr const wchar_t* kMenuLabels[kMenuItemCount] = {TrMark(L"Connect"), TrMark(L"Properties"), TrMark(L"Forget")};
 
 // Six rows when there is no status strip. The strip is 24 DIP tall and sits
 // between the header and the list, so while it is shown the list loses one row
@@ -340,7 +344,7 @@ void NetworkPanel::LoadNetworks() {
     if (network_ && !RadioOff()) networks_ = network_->Networks();
 
     const int total = static_cast<int>(networks_.size());
-    swprintf_s(countText_, total == 1 ? L"%d network" : L"%d networks", total);
+    wcsncpy_s(countText_, TrN(total, L"{0} network|{0} networks").c_str(), _TRUNCATE);
 }
 
 void NetworkPanel::Reload() {
@@ -926,7 +930,7 @@ void NetworkPanel::MenuPaint() {
             if (i == menuHover_) {
                 ui::FillPill(context, hover.Get(), ui::RoundedRect(row, kRowRadius));
             }
-            ui::DrawGlyph(context, kMenuLabels[i], menuItem_.Get(), text.Get(),
+            ui::DrawGlyph(context, Tr(kMenuLabels[i]), menuItem_.Get(), text.Get(),
                           D2D1::RectF(row.left + kMenuTextInset, row.top, row.right, row.bottom));
         }
     });
@@ -1263,7 +1267,7 @@ void NetworkPanel::Paint() {
 
             const D2D1_RECT_F cancel = CancelRectDip(width);
             ui::FillPill(context, group.Get(), ui::RoundedRect(cancel, kButtonRadius));
-            ui::DrawGlyph(context, L"Cancel", message_.Get(), text.Get(), cancel);
+            ui::DrawGlyph(context, Tr(L"Cancel"), message_.Get(), text.Get(), cancel);
 
             const D2D1_RECT_F connect = ConnectRectDip(width);
             if (Attempting()) {
@@ -1276,7 +1280,7 @@ void NetworkPanel::Paint() {
                 DrawSpinner(context, accent.Get(), connect);
             } else {
                 ui::FillPill(context, accent.Get(), ui::RoundedRect(connect, kButtonRadius));
-                ui::DrawGlyph(context, L"Connect", message_.Get(), background.Get(), connect);
+                ui::DrawGlyph(context, Tr(L"Connect"), message_.Get(), background.Get(), connect);
             }
             return;
         }
@@ -1299,7 +1303,7 @@ void NetworkPanel::Paint() {
         const int count = static_cast<int>(networks_.size());
         context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
         if (RadioOff()) {
-            ui::DrawGlyph(context, L"Wi-Fi is off", message_.Get(), dim.Get(), list);
+            ui::DrawGlyph(context, Tr(L"Wi-Fi is off"), message_.Get(), dim.Get(), list);
         }
         for (int i = 0; i < count; ++i) {
             const core::WifiNetwork& network = networks_[static_cast<size_t>(i)];

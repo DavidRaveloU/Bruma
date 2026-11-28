@@ -3,7 +3,12 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/i18n.h"
+
 namespace bruma::core {
+
+using i18n::Format;
+using i18n::Tr;
 
 BluetoothNotice NoticeFor(BluetoothAdapterState adapter, std::size_t pairedCount) {
     // The adapter's state outranks the rows: with the radio off the list is
@@ -22,11 +27,11 @@ BluetoothNotice NoticeFor(BluetoothAdapterState adapter, std::size_t pairedCount
 const wchar_t* NoticeText(BluetoothNotice notice) {
     switch (notice) {
     case BluetoothNotice::NoAdapter:
-        return L"No Bluetooth adapter";
+        return Tr(L"No Bluetooth adapter");
     case BluetoothNotice::AdapterOff:
-        return L"Bluetooth is off";
+        return Tr(L"Bluetooth is off");
     case BluetoothNotice::NoPairedDevices:
-        return L"No paired devices";
+        return Tr(L"No paired devices");
     case BluetoothNotice::None:
         break;
     }
@@ -34,7 +39,7 @@ const wchar_t* NoticeText(BluetoothNotice notice) {
 }
 
 const wchar_t* DeviceStateText(const BluetoothDeviceInfo& device) {
-    return device.connected ? L"Connected" : L"Not connected";
+    return device.connected ? Tr(L"Connected") : Tr(L"Not connected");
 }
 
 bool VisibleRefresh::Due(bool visible, unsigned long long nowMs) {
@@ -57,15 +62,15 @@ bool VisibleRefresh::Due(bool visible, unsigned long long nowMs) {
 const wchar_t* PairFailureText(PairFailure failure) {
     switch (failure) {
     case PairFailure::Denied:
-        return L"Windows did not allow pairing this device";
+        return Tr(L"Windows did not allow pairing this device");
     case PairFailure::NotReady:
-        return L"The device did not answer; keep it close and try again";
+        return Tr(L"The device did not answer; keep it close and try again");
     case PairFailure::AlreadyPaired:
-        return L"The device was paired in the meantime";
+        return Tr(L"The device was paired in the meantime");
     case PairFailure::ConnectionFailed:
-        return L"Pairing failed; try again";
+        return Tr(L"Pairing failed; try again");
     case PairFailure::NeedsPin:
-        return L"This device asks for a PIN; pair it in Windows Settings";
+        return Tr(L"This device asks for a PIN; pair it in Windows Settings");
     case PairFailure::None:
         break;
     }
@@ -84,13 +89,13 @@ RemovalOutcome DecideRemoval(bool refused, bool stillPaired) {
 std::wstring RemovalSentence(RemovalOutcome outcome, const std::wstring& name) {
     // A row can arrive without a name; a sentence with a hole in it reads worse
     // than one that says "the device".
-    const std::wstring subject = name.empty() ? std::wstring(L"the device") : name;
+    const std::wstring subject = name.empty() ? std::wstring(Tr(L"the device")) : name;
 
     switch (outcome) {
     case RemovalOutcome::Refused:
-        return L"Windows did not allow removing " + subject;
+        return Format(Tr(L"Windows did not allow removing {0}"), {subject});
     case RemovalOutcome::StillPaired:
-        return subject + L" is still paired in Windows";
+        return Format(Tr(L"{0} is still paired in Windows"), {subject});
     case RemovalOutcome::Removed:
         break;
     }

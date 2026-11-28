@@ -6,7 +6,11 @@
 
 #include <cstring>
 
+#include "core/i18n.h"
+
 namespace bruma::core {
+
+using i18n::Tr;
 
 namespace {
 
@@ -86,17 +90,17 @@ bool IsFailurePhase(ConnectionPhase phase) {
 const wchar_t* PhaseLabel(ConnectionPhase phase) {
     switch (phase) {
     case ConnectionPhase::Connecting:
-        return L"Connecting\u2026";
+        return Tr(L"Connecting\u2026");
     case ConnectionPhase::Authenticating:
-        return L"Authenticating\u2026";
+        return Tr(L"Authenticating\u2026");
     case ConnectionPhase::Connected:
-        return L"Connected";
+        return Tr(L"Connected");
     case ConnectionPhase::FailedAuth:
-        return L"Incorrect password";
+        return Tr(L"Incorrect password");
     case ConnectionPhase::FailedNotFound:
-        return L"Network not available";
+        return Tr(L"Network not available");
     case ConnectionPhase::FailedOther:
-        return L"Couldn't connect";
+        return Tr(L"Couldn't connect");
     case ConnectionPhase::Idle:
         break;
     }

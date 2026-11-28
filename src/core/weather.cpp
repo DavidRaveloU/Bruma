@@ -5,7 +5,11 @@
 #include <cmath>
 #include <vector>
 
+#include "core/i18n.h"
+
 namespace bruma::core {
+
+using i18n::Tr;
 
 namespace {
 
@@ -255,35 +259,35 @@ const wchar_t* WeatherSymbol(int code, bool day) {
 
 const wchar_t* WeatherDescription(int code) {
     switch (code) {
-    case 0: return L"Clear sky";
-    case 1: return L"Mostly clear";
-    case 2: return L"Partly cloudy";
-    case 3: return L"Overcast";
+    case 0: return Tr(L"Clear sky");
+    case 1: return Tr(L"Mostly clear");
+    case 2: return Tr(L"Partly cloudy");
+    case 3: return Tr(L"Overcast");
     case 45:
-    case 48: return L"Fog";
-    case 51: return L"Light drizzle";
-    case 53: return L"Drizzle";
-    case 55: return L"Heavy drizzle";
+    case 48: return Tr(L"Fog");
+    case 51: return Tr(L"Light drizzle");
+    case 53: return Tr(L"Drizzle");
+    case 55: return Tr(L"Heavy drizzle");
     case 56:
-    case 57: return L"Freezing drizzle";
-    case 61: return L"Light rain";
-    case 63: return L"Rain";
-    case 65: return L"Heavy rain";
+    case 57: return Tr(L"Freezing drizzle");
+    case 61: return Tr(L"Light rain");
+    case 63: return Tr(L"Rain");
+    case 65: return Tr(L"Heavy rain");
     case 66:
-    case 67: return L"Freezing rain";
-    case 71: return L"Light snow";
-    case 73: return L"Snow";
-    case 75: return L"Heavy snow";
-    case 77: return L"Snow grains";
-    case 80: return L"Light showers";
-    case 81: return L"Showers";
-    case 82: return L"Heavy showers";
+    case 67: return Tr(L"Freezing rain");
+    case 71: return Tr(L"Light snow");
+    case 73: return Tr(L"Snow");
+    case 75: return Tr(L"Heavy snow");
+    case 77: return Tr(L"Snow grains");
+    case 80: return Tr(L"Light showers");
+    case 81: return Tr(L"Showers");
+    case 82: return Tr(L"Heavy showers");
     case 85:
-    case 86: return L"Snow showers";
-    case 95: return L"Thunderstorm";
+    case 86: return Tr(L"Snow showers");
+    case 95: return Tr(L"Thunderstorm");
     case 96:
-    case 99: return L"Thunderstorm, hail";
-    default: return L"Cloudy";
+    case 99: return Tr(L"Thunderstorm, hail");
+    default: return Tr(L"Cloudy");
     }
 }
 
