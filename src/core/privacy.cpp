@@ -1,6 +1,11 @@
 #include "core/privacy.h"
 
+#include "core/i18n.h"
+
 namespace bruma::core {
+
+using i18n::Format;
+using i18n::Tr;
 
 bool CapabilityInUse(unsigned long long start, unsigned long long stop,
                      unsigned long long since) {
@@ -47,8 +52,8 @@ std::wstring ConsentPackageTitle(const std::wstring& key) {
 }
 
 std::wstring MicUsageText(const std::wstring& app) {
-    if (app.empty()) return L"Microphone in use";
-    return app + L" is using the microphone";
+    if (app.empty()) return i18n::Tr(L"Microphone in use");
+    return i18n::Format(i18n::Tr(L"{0} is using the microphone"), {app});
 }
 
 } // namespace bruma::core

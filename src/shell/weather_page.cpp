@@ -2,12 +2,15 @@
 
 #include <string>
 
+#include "core/i18n.h"
 #include "ui/primitives.h"
 #include "ui/weather_layout.h"
 
 namespace bruma::shell {
 
 namespace th = ui::theme;
+using core::i18n::Format;
+using core::i18n::Tr;
 
 namespace {
 
@@ -45,7 +48,7 @@ std::wstring DayLabel(const core::Date& date) {
 }
 
 std::wstring WindText(const core::Weather& weather) {
-    return std::to_wstring(weather.wind) + (weather.fahrenheit ? L" mph" : L" km/h");
+    return Format(weather.fahrenheit ? Tr(L"{0} mph") : Tr(L"{0} km/h"), {std::to_wstring(weather.wind)});
 }
 
 } // namespace
@@ -106,7 +109,7 @@ void WeatherPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palett
             weather.dayCount > 0 ? core::FormatTemperature(weather.days[0].high) + L"/" +
                                        core::FormatTemperature(weather.days[0].low)
                                  : L"\u2014";
-        const wchar_t* labels[ui::kWeatherStats] = {L"Feels like", L"Humidity", L"Wind", L"Today"};
+        const wchar_t* labels[ui::kWeatherStats] = {Tr(L"Feels like"), Tr(L"Humidity"), Tr(L"Wind"), Tr(L"Today")};
         const std::wstring values[ui::kWeatherStats] = {
             core::FormatTemperature(weather.feelsLike), std::to_wstring(weather.humidity) + L"%",
             WindText(weather), range};
@@ -125,7 +128,7 @@ void WeatherPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palett
             if (i == 0) {
                 ui::FillPill(context, palette.accentSoft.Get(), ui::RoundedRect(cell.whole, kCellRadius));
             }
-            text(i == 0 ? L"Now" : HourLabel(hour.hour), label_.Get(), cell.label,
+            text(i == 0 ? Tr(L"Now") : HourLabel(hour.hour), label_.Get(), cell.label,
                  i == 0 ? palette.text.Get() : palette.dim.Get());
             text(core::WeatherSymbol(hour.code, hour.day), cellSymbol_.Get(), cell.symbol,
                  palette.text.Get());
@@ -143,7 +146,7 @@ void WeatherPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palett
             if (i == 0) {
                 ui::FillPill(context, palette.accentSoft.Get(), ui::RoundedRect(cell.whole, kCellRadius));
             }
-            text(i == 0 ? L"Today" : DayLabel(day.date), label_.Get(), cell.label,
+            text(i == 0 ? Tr(L"Today") : DayLabel(day.date), label_.Get(), cell.label,
                  i == 0 ? palette.text.Get() : palette.dim.Get());
             text(core::WeatherSymbol(day.code, true), cellSymbol_.Get(), cell.symbol,
                  palette.text.Get());

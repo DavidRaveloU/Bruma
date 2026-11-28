@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/calc.h"
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/paths.h"
 #include "core/spotlight_match.h"
@@ -36,6 +37,8 @@
 namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
+using core::i18n::Format;
+using core::i18n::Tr;
 namespace th = ui::theme;
 
 namespace {
@@ -167,7 +170,7 @@ struct Spotlight::Impl {
         Result result;
         result.kind = Kind::App;
         result.title = app.name;
-        result.subtitle = app.packaged ? L"Store" : L"Application";
+        result.subtitle = app.packaged ? Tr(L"Store") : Tr(L"Application");
         result.id = app.parsing;
         result.description = app.description;
         result.app = app;
@@ -311,15 +314,15 @@ struct Spotlight::Impl {
             if (!trimmed.empty() && !asked) return;
             Result row;
             row.kind = Kind::Update;
-            row.title = L"Update Bruma to " + Widen(status.release.tag);
-            row.subtitle = L"Enter to update";
+            row.title = Format(Tr(L"Update Bruma to {0}"), {Widen(status.release.tag)});
+            row.subtitle = Tr(L"Enter to update");
             row.id = L"update";
             s.results.push_back(std::move(row));
         } else if (asked) {
             Result row;
             row.kind = Kind::Update;
-            row.title = L"Check for Updates";
-            row.subtitle = status.checked ? L"Bruma is up to date" : L"Not checked yet";
+            row.title = Tr(L"Check for Updates");
+            row.subtitle = status.checked ? Tr(L"Bruma is up to date") : Tr(L"Not checked yet");
             s.results.push_back(std::move(row));
         }
     }
@@ -331,10 +334,10 @@ struct Spotlight::Impl {
         if (words.find(L" " + trimmed) == std::wstring::npos) return;
         Result row;
         row.kind = Kind::App;
-        row.title = L"Files";
-        row.subtitle = L"Application";
+        row.title = Tr(L"Files");
+        row.subtitle = Tr(L"Application");
         row.id = kFilesId;
-        row.description = L"File explorer";
+        row.description = Tr(L"File explorer");
         s.results.push_back(std::move(row));
     }
 
@@ -371,7 +374,7 @@ struct Spotlight::Impl {
         double answer = 0.0;
         if (core::Evaluate(s.query, answer)) {
             const std::wstring text = core::FormatNumber(answer);
-            s.results.push_back({Kind::Calc, text, L"Calculator · Enter to copy", text});
+            s.results.push_back({Kind::Calc, text, Tr(L"Calculator · Enter to copy"), text});
         }
 
         std::vector<std::pair<int, const IndexedApp*>> scored;
@@ -401,7 +404,7 @@ struct Spotlight::Impl {
 
         // The encoded text is plain ASCII, so widening it byte by byte is exact.
         const std::string encoded = core::UrlEncode(Utf8(s.query));
-        s.results.push_back({Kind::Web, L"Search the web for “" + s.query + L"”", L"Web",
+        s.results.push_back({Kind::Web, Format(Tr(L"Search the web for “{0}”"), {s.query}), Tr(L"Web"),
                              L"https://www.google.com/search?q=" + std::wstring(encoded.begin(), encoded.end())});
         s.selected = 0;
     }
@@ -423,20 +426,20 @@ struct Spotlight::Impl {
 
     static const wchar_t* SectionName(Kind kind) {
         switch (kind) {
-        case Kind::Update: return L"Software Update";
-        case Kind::App: return L"Applications";
-        case Kind::Calc: return L"Calculator";
-        case Kind::Web: return L"Web";
+        case Kind::Update: return Tr(L"Software Update");
+        case Kind::App: return Tr(L"Applications");
+        case Kind::Calc: return Tr(L"Calculator");
+        case Kind::Web: return Tr(L"Web");
         }
         return L"";
     }
 
     static const wchar_t* ActionName(Kind kind) {
         switch (kind) {
-        case Kind::Update: return L"Update Bruma";
-        case Kind::App: return L"Open Application";
-        case Kind::Calc: return L"Copy Answer";
-        case Kind::Web: return L"Search the Web";
+        case Kind::Update: return Tr(L"Update Bruma");
+        case Kind::App: return Tr(L"Open Application");
+        case Kind::Calc: return Tr(L"Copy Answer");
+        case Kind::Web: return Tr(L"Search the Web");
         }
         return L"";
     }
@@ -729,7 +732,7 @@ struct Spotlight::Impl {
         const float textLeft = card.left + 54;
         const D2D1_RECT_F textRect = D2D1::RectF(textLeft, card.top, card.right - 20, fieldBottom);
         if (s.query.empty()) {
-            Text(c, b, L"Search apps, calculate or search the web", s.queryFont.Get(), textRect, WithAlpha(th::TextDim, 0.75f));
+            Text(c, b, Tr(L"Search apps, calculate or search the web"), s.queryFont.Get(), textRect, WithAlpha(th::TextDim, 0.75f));
         } else {
             Text(c, b, s.query, s.queryFont.Get(), textRect, th::Text);
         }

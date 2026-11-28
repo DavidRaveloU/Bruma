@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cwchar>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "platform/appearance.h"
 #include "platform/focus.h"
@@ -13,6 +14,8 @@
 namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
+using core::i18n::Format;
+using core::i18n::Tr;
 namespace th = ui::theme;
 
 namespace {
@@ -423,32 +426,32 @@ void ControlCenter::Paint() {
                     label = L"Wi-Fi";
                     enabled = state.wifiAvailable;
                     on = state.wifiAvailable && state.wifiOn;
-                    status = !enabled ? L"Unavailable" : on ? L"On" : L"Off";
+                    status = !enabled ? Tr(L"Unavailable") : on ? Tr(L"On") : Tr(L"Off");
                     break;
                 case core::ControlId::Bluetooth:
                     glyph = th::glyph::Bluetooth;
                     label = L"Bluetooth";
                     enabled = state.bluetooth != core::BluetoothAdapterState::Unavailable;
                     on = state.bluetooth == core::BluetoothAdapterState::On;
-                    status = !enabled ? L"Unavailable" : on ? L"On" : L"Off";
+                    status = !enabled ? Tr(L"Unavailable") : on ? Tr(L"On") : Tr(L"Off");
                     break;
                 case core::ControlId::DarkMode:
                     glyph = th::glyph::Moon;
-                    label = L"Dark mode";
+                    label = Tr(L"Dark mode");
                     on = state.dark;
-                    status = on ? L"On" : L"Off";
+                    status = on ? Tr(L"On") : Tr(L"Off");
                     break;
                 case core::ControlId::Mic:
                     glyph = th::glyph::Microphone;
-                    label = L"Microphone";
+                    label = Tr(L"Microphone");
                     on = !state.micMuted;
-                    status = on ? L"On" : L"Muted";
+                    status = on ? Tr(L"On") : Tr(L"Muted");
                     break;
                 case core::ControlId::Quiet:
                     glyph = state.quiet ? th::glyph::BellOff : th::glyph::Bell;
-                    label = L"Do Not Disturb";
+                    label = Tr(L"Do Not Disturb");
                     on = state.quiet;
-                    status = on ? L"On" : L"Off";
+                    status = on ? Tr(L"On") : Tr(L"Off");
                     break;
                 case core::ControlId::Brightness:
                 case core::ControlId::Volume:
@@ -482,10 +485,10 @@ void ControlCenter::Paint() {
             const D2D1_RECT_F title = D2D1::RectF(list.header.left + 2.0f, list.header.top + 6.0f,
                                                   list.clearAll.left, list.header.bottom);
             const std::wstring heading =
-                count > 0 ? L"Notifications · " + std::to_wstring(count) : L"Notifications";
+                count > 0 ? Format(Tr(L"Notifications · {0}"), {std::to_wstring(count)}) : std::wstring(Tr(L"Notifications"));
             drawText(heading.c_str(), status_.Get(), title, text.Get());
             if (count > 0) {
-                drawText(L"Clear all", age_.Get(),
+                drawText(Tr(L"Clear all"), age_.Get(),
                          D2D1::RectF(list.clearAll.left, list.clearAll.top + 6.0f,
                                      list.clearAll.right - 2.0f, list.clearAll.bottom),
                          accent.Get());
@@ -493,8 +496,8 @@ void ControlCenter::Paint() {
 
             if (count == 0) {
                 const wchar_t* empty = access == platform::NotificationAccess::Denied
-                                           ? L"Notification access is off for apps like Bruma"
-                                           : L"No notifications";
+                                           ? Tr(L"Notification access is off for apps like Bruma")
+                                           : Tr(L"No notifications");
                 drawText(empty, status_.Get(),
                          D2D1::RectF(list.list.left + 2.0f, list.list.top + 4.0f, list.list.right,
                                      list.list.bottom),

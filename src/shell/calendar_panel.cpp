@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "core/i18n.h"
 #include "platform/focus.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
@@ -12,6 +13,8 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+using core::i18n::Format;
+using core::i18n::Tr;
 
 namespace {
 
@@ -276,7 +279,7 @@ void CalendarPanel::Paint() {
 
         std::wstring title;
         if (days) {
-            title = std::wstring(core::MonthName(state_.month)) + L" " + std::to_wstring(state_.year);
+            title = Format(Tr(L"{0} {1}"), {core::MonthName(state_.month), std::to_wstring(state_.year)});
         } else if (state_.view == core::CalendarView::Months) {
             title = std::to_wstring(state_.year);
         } else {
@@ -329,7 +332,7 @@ void CalendarPanel::Paint() {
 
         // Footer.
         lit(layout_.today, hovered(CalendarTarget::Today));
-        drawText(L"Today", cell_.Get(), layout_.today,
+        drawText(Tr(L"Today"), cell_.Get(), layout_.today,
                  hovered(CalendarTarget::Today) ? text.Get() : dim.Get());
     });
 }
