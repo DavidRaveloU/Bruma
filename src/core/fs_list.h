@@ -14,6 +14,7 @@ struct FsEntry {
     bool hidden = false;
     unsigned long long size = 0;
     long long modified = 0; // FILETIME ticks (100 ns since 1601), 0 when unknown
+    std::wstring origin;    // Recycle Bin items only: the folder it was deleted from (`modified` is then the delete time)
 };
 
 // Lower-case extension without the dot ("Report.PDF" -> "pdf"). Empty when there is none; a leading

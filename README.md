@@ -73,6 +73,7 @@ Behavior follows Filey; the look is Bruma's own.
   `Ctrl+Alt+N` new file, `Ctrl+Z` undoes (a delete too, from the Recycle Bin). Drag and drop moves or
   copies (`Ctrl` copies, hovering a folder opens it) and the right-click menu is the shell's own. Drive
   roots, the Windows folder and your profile are never moved, renamed or deleted. See ADR 0022.
+- The Recycle Bin is in the sidebar: right click to restore items or empty it.
 
 ## Windows taskbar
 

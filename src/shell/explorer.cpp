@@ -91,6 +91,7 @@ std::wstring LeafName(const std::wstring& path) {
     std::wstring p = path;
     while (!p.empty() && p.back() == L'\\') p.pop_back();
     if (p.empty()) return L"This PC";
+    if (p == platform::kRecycleBinView) return L"Recycle Bin";
     const std::size_t cut = p.find_last_of(L'\\');
     return cut == std::wstring::npos ? p : p.substr(cut + 1);
 }
@@ -431,6 +432,7 @@ struct Explorer::Impl {
             else if (p.label == L"Videos") glyph = L"";
             w.side.push_back({p.label, p.path, glyph});
         }
+        w.side.push_back({L"Recycle Bin", platform::kRecycleBinView, L""});
         w.side.push_back({L"This PC", L"", nullptr});
         for (const platform::Drive& d : drives) {
             std::wstring label = d.root.substr(0, 2);
@@ -513,7 +515,7 @@ struct Explorer::Impl {
         w.watcher.Stop();
         const unsigned id = w.id;
         const HWND notify = messageWindow;
-        if (!path.empty()) w.watcher.Watch(path, [id, notify] { PostMessageW(notify, kWmChanged, id, 0); });
+        if (!path.empty() && path != platform::kRecycleBinView) w.watcher.Watch(path, [id, notify] { PostMessageW(notify, kWmChanged, id, 0); });
 
         const unsigned generation = w.generation;
         const auto cancel = w.cancel;
@@ -529,6 +531,9 @@ struct Explorer::Impl {
                     e.dir = true;
                     listed->listing.entries.push_back(std::move(e));
                 }
+            } else if (path == platform::kRecycleBinView) {
+                listed->listing.ok = true;
+                listed->listing.entries = platform::ListRecycleBin();
             } else {
                 listed->listing = platform::ListDirectory(path, cancel.get());
             }
@@ -646,6 +651,7 @@ struct Explorer::Impl {
     void OpenEntry(Win& w, std::size_t row, bool newTab) {
         if (row >= w.view.size()) return;
         const core::FsEntry& e = w.view[row];
+        if (InBin(w)) return Note(w, L"Restore it first (right click, Restore)");
         const std::wstring target = JoinPath(Path(w), e.name);
         if (e.dir) {
             if (newTab) {
@@ -853,6 +859,7 @@ struct Explorer::Impl {
     std::vector<Crumb> Crumbs(Win& w, const D2D1_RECT_F& pill) {
         std::vector<Crumb> out;
         std::vector<core::Crumb> all = core::Breadcrumbs(Path(w));
+        if (InBin(w)) all = {{L"This PC", L""}, {L"Recycle Bin", platform::kRecycleBinView}};
         if (all.empty()) all.push_back({L"This PC", L""});
         const float avail = (pill.right - pill.left) - 28.0f - 8.0f;
         std::vector<float> widths;
@@ -1266,6 +1273,9 @@ struct Explorer::Impl {
                     if (row < w.view.size() && !w.view[row].dir) bytes += w.view[row].size;
                 }
                 s += L"   ·   " + std::to_wstring(w.sel.SelectedCount()) + L" selected";
+                if (InBin(w) && w.sel.SelectedCount() == 1 && w.sel.Focus() >= 0 && static_cast<std::size_t>(w.sel.Focus()) < w.view.size()) {
+                    s += L"   ·   deleted from " + w.view[static_cast<std::size_t>(w.sel.Focus())].origin;
+                }
                 if (bytes > 0) s += L"  (" + core::FormatSize(bytes) + L")";
             }
         }
@@ -1295,7 +1305,7 @@ struct Explorer::Impl {
 
     std::vector<std::wstring> SelectedPaths(Win& w) {
         std::vector<std::wstring> out;
-        if (Path(w).empty()) return out; // "This PC" lists drives: they are not files to operate on
+        if (Virtual(w)) return out; // "This PC" lists drives and the bin holds deleted items: not files to operate on
         for (std::size_t row : w.sel.Rows()) {
             if (row < w.view.size()) out.push_back(JoinPath(Path(w), w.view[row].name));
         }
@@ -1344,7 +1354,7 @@ struct Explorer::Impl {
     }
 
     void Paste(Win& w) {
-        if (Path(w).empty()) return Note(w, L"Open a folder to paste into");
+        if (Virtual(w)) return Note(w, L"Open a folder to paste into");
         const platform::ClipFiles clip = platform::GetFileClipboard(w.hwnd);
         if (clip.paths.empty()) return Note(w, L"There are no files to paste");
         Transfer(w, clip.paths, clip.cut, Path(w), true);
@@ -1410,7 +1420,7 @@ struct Explorer::Impl {
 
     void NewItem(Win& w, bool folder) {
         const std::wstring parent = Path(w);
-        if (parent.empty()) return Note(w, L"Open a folder first");
+        if (Virtual(w)) return Note(w, L"Open a folder first");
         const std::wstring name = core::UniqueName(folder ? L"New folder" : L"New file.txt", folder,
                                                    [&](const std::wstring& n) { return PathExists(JoinPath(parent, n)); });
         const platform::OpResult result = folder ? platform::CreateFolder(parent, name) : platform::CreateEmptyFile(parent, name);
@@ -1461,7 +1471,7 @@ struct Explorer::Impl {
     }
 
     void StartRename(Win& w) {
-        if (w.focus != Focus::List || Path(w).empty() || w.sel.Focus() < 0) return;
+        if (w.focus != Focus::List || Virtual(w) || w.sel.Focus() < 0) return;
         const std::size_t row = static_cast<std::size_t>(w.sel.Focus());
         if (row >= w.view.size()) return;
         w.renameFrom = w.view[row].name;
@@ -1494,6 +1504,52 @@ struct Explorer::Impl {
         Finish(w, result, L"Renamed to " + name, name);
     }
 
+    // ================================================================ recycle bin view
+    // The Recycle Bin is a place of its own (path `platform::kRecycleBinView`): nothing in it can be
+    // opened, renamed, pasted into or deleted from here, only restored or emptied.
+    bool InBin(Win& w) { return Path(w) == platform::kRecycleBinView; }
+    bool Virtual(Win& w) { return Path(w).empty() || InBin(w); } // "This PC" and the bin hold no real files
+
+    void RestoreSelection(Win& w) {
+        std::vector<std::wstring> originals;
+        for (std::size_t row : w.sel.Rows()) {
+            if (row < w.view.size() && !w.view[row].origin.empty()) originals.push_back(JoinPath(w.view[row].origin, w.view[row].name));
+        }
+        if (originals.empty()) return Note(w, L"Select what to restore");
+        std::size_t restored = 0;
+        std::wstring problem;
+        Busy(w, [&] {
+            for (const std::wstring& original : originals) {
+                const platform::OpResult r = platform::RestoreFromRecycleBin(original, w.hwnd);
+                if (r.ok) ++restored; else if (problem.empty()) problem = r.error;
+            }
+        });
+        Reload(w, true);
+        Note(w, problem.empty() ? L"Restored " + Count(restored, L" item", L" items") : problem);
+    }
+
+    void BinMenu(Win& w, POINT screen) {
+        HMENU menu = CreatePopupMenu();
+        if (!menu) return;
+        AppendMenuW(menu, MF_STRING | (w.sel.SelectedCount() > 0 ? MF_ENABLED : MF_GRAYED), 1, L"Restore");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | (w.view.empty() ? MF_GRAYED : MF_ENABLED), 2, L"Empty Recycle Bin");
+        AppendMenuW(menu, MF_STRING, 3, L"Refresh");
+        UINT chosen = 0;
+        Busy(w, [&] { chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, w.hwnd, nullptr)); });
+        DestroyMenu(menu);
+        if (chosen == 1) {
+            RestoreSelection(w);
+        } else if (chosen == 2) {
+            platform::OpResult r;
+            Busy(w, [&] { r = platform::EmptyRecycleBin(w.hwnd); });
+            Reload(w, true);
+            if (!r.ok) Note(w, r.error);
+        } else if (chosen == 3) {
+            Reload(w, true);
+        }
+    }
+
     // ================================================================ context menu
     // Right click, the menu key or Shift+F10. On an item it is the shell's own menu (so Open with, Send to,
     // Properties and whatever other programs add are there); the commands the shell would do its own
@@ -1506,6 +1562,10 @@ struct Explorer::Impl {
         const int row = fromKeyboard ? static_cast<int>(w.sel.Focus())
                                      : RowAt(w, static_cast<float>(client.x) / scale, static_cast<float>(client.y) / scale);
         w.focus = Focus::List;
+        if (InBin(w)) {
+            if (row >= 0 && static_cast<std::size_t>(row) < w.view.size() && !w.sel.IsSelected(static_cast<std::size_t>(row))) w.sel.Click(static_cast<std::size_t>(row));
+            return BinMenu(w, screen);
+        }
         const bool onItem = row >= 0 && static_cast<std::size_t>(row) < w.view.size() && !Path(w).empty();
         if (!onItem) return BackgroundMenu(w, screen);
 
@@ -1581,7 +1641,7 @@ struct Explorer::Impl {
     unsigned long OnDropOver(unsigned id, const std::vector<std::wstring>& paths, platform::DropPoint at, unsigned long keys,
                              unsigned long allowed) {
         Win* w = Find(id);
-        if (!w || w->busy || Path(*w).empty() || paths.empty()) return 0; // "This PC" takes nothing
+        if (!w || w->busy || Virtual(*w) || paths.empty()) return 0; // "This PC" and the bin take nothing
         const DropAim aim = DropAimAt(*w, at, paths);
         const float scale = w->dpi / 96.0f;
         POINT p{at.x, at.y};

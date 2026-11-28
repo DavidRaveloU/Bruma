@@ -52,7 +52,65 @@ std::wstring Name(IShellItem* item, SIGDN kind) {
     return out;
 }
 
+// The name the item had. The bin shows the original full path as the name, and drops the extension
+// when Explorer hides known ones; the item's own file name (an $R id) keeps the extension.
+std::wstring OriginalLeaf(IShellItem* item) {
+    const std::wstring shown = Name(item, SIGDN_NORMALDISPLAY);
+    std::wstring leaf = shown.substr(shown.find_last_of(L'\\') + 1);
+    std::wstring stored = Name(item, SIGDN_PARENTRELATIVEPARSING); // a full path inside "$Recycle.Bin"
+    stored = stored.substr(stored.find_last_of(L'\\') + 1);
+    const std::size_t dot = stored.find_last_of(L'.');
+    if (dot != std::wstring::npos) {
+        const std::wstring extension = stored.substr(dot);
+        if (Lower(leaf.size() >= extension.size() ? leaf.substr(leaf.size() - extension.size()) : L"") != Lower(extension)) leaf += extension;
+    }
+    return leaf;
+}
+
+ComPtr<IEnumShellItems> OpenBin() {
+    ComPtr<IShellItem> bin;
+    ComPtr<IEnumShellItems> items;
+    if (SUCCEEDED(SHGetKnownFolderItem(FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, nullptr, IID_PPV_ARGS(bin.GetAddressOf())))) {
+        bin->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(items.GetAddressOf()));
+    }
+    return items;
+}
+
+const PROPERTYKEY kItemSize = {{0xB725F130, 0x47EF, 0x101A, {0xA5, 0xF1, 0x02, 0x60, 0x8C, 0x9E, 0xEB, 0xAC}}, 12};
+
 } // namespace
+
+std::vector<core::FsEntry> ListRecycleBin() {
+    std::vector<core::FsEntry> out;
+    const ComPtr<IEnumShellItems> items = OpenBin();
+    if (!items) return out;
+    ComPtr<IShellItem> child;
+    ULONG fetched = 0;
+    while (items->Next(1, child.ReleaseAndGetAddressOf(), &fetched) == S_OK && fetched == 1) {
+        ComPtr<IShellItem2> item2;
+        if (FAILED(child.As(&item2))) continue;
+        core::FsEntry e;
+        e.name = OriginalLeaf(child.Get());
+        e.origin = TrimSlashes(Property(item2.Get(), kDisplacedFrom));
+        SFGAOF attrs = 0; // a .zip is a folder to the shell but a file to us: it also has the stream attribute
+        e.dir = SUCCEEDED(child->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM, &attrs)) && (attrs & SFGAO_FOLDER) && !(attrs & SFGAO_STREAM);
+        ULONGLONG size = 0;
+        if (SUCCEEDED(item2->GetUInt64(kItemSize, &size))) e.size = size;
+        FILETIME date{};
+        if (SUCCEEDED(item2->GetFileTime(kDisplacedDate, &date))) e.modified = static_cast<long long>((static_cast<ULONGLONG>(date.dwHighDateTime) << 32) | date.dwLowDateTime);
+        if (!e.name.empty()) out.push_back(std::move(e));
+    }
+    return out;
+}
+
+OpResult EmptyRecycleBin(HWND owner) {
+    const HRESULT hr = SHEmptyRecycleBinW(owner, nullptr, 0); // the shell asks and shows progress
+    OpResult r;
+    r.hr = hr;
+    r.ok = SUCCEEDED(hr);
+    if (!r.ok) r.error = L"The Recycle Bin could not be emptied";
+    return r;
+}
 
 OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
     const std::size_t cut = originalPath.find_last_of(L'\\');
@@ -79,14 +137,7 @@ OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
         ComPtr<IShellItem2> item2;
         if (FAILED(child.As(&item2))) continue;
         if (Lower(TrimSlashes(Property(item2.Get(), kDisplacedFrom))) != folder) continue;
-        // The bin shows the original full path as the name; its last part is the name the item had.
-        const std::wstring shown = Name(child.Get(), SIGDN_NORMALDISPLAY);
-        // With "hide extensions" on, the shown name has none; the item's own file name (an $R id) keeps it.
-        const std::wstring shownLeaf = Lower(shown.substr(shown.find_last_of(L'\\') + 1));
-        const std::wstring stored = Name(child.Get(), SIGDN_PARENTRELATIVEPARSING);
-        const std::size_t dot = stored.find_last_of(L'.');
-        const std::wstring withExtension = dot == std::wstring::npos ? shownLeaf : shownLeaf + Lower(stored.substr(dot));
-        if (shownLeaf != leaf && withExtension != leaf) continue;
+        if (Lower(OriginalLeaf(child.Get())) != leaf) continue;
         FILETIME date{};
         item2->GetFileTime(kDisplacedDate, &date);
         if (!best || CompareFileTime(&date, &bestDate) > 0) {

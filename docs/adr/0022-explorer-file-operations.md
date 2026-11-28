@@ -30,6 +30,11 @@ below exist to make every change either reversible or explicitly confirmed.
   Windows menus are switched to dark with the undocumented `uxtheme` ordinals 135 and 136; if they
   are missing the menu is simply light.
 
+- **Recycle Bin view** is a place of its own (`::RecycleBin`, sidebar entry, not a real path). It lists
+  each item with its original name, size, delete time and, in the status bar, the folder it came from.
+  Nothing there can be opened, renamed, pasted into or deleted: its menu has Restore, Empty Recycle Bin
+  (Windows asks first) and Refresh. Several items with the same name and folder restore newest first.
+
 ## Known limits
 
 - A partial paste or a failed undo step leaves no undo entry for what did happen.

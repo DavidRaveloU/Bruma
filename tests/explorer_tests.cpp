@@ -1114,6 +1114,13 @@ void FileOpsTests() {
         CHECK(!platform::RestoreFromRecycleBin((dst / L"never-deleted.txt").wstring(), nullptr).ok); // nothing from there in the bin
         CHECK(!platform::RestoreFromRecycleBin(L"no-folder", nullptr).ok);
         CHECK(platform::TrashItems({(dst / L"bin.txt").wstring()}, quiet).ok); // leave the scratch as it was
+        { // the bin view lists it: original name, the folder it came from, and when it was deleted
+            bool listed = false;
+            for (const core::FsEntry& e : platform::ListRecycleBin()) {
+                if (e.name == L"bin.txt" && _wcsicmp(e.origin.c_str(), dst.wstring().c_str()) == 0 && e.modified > 0 && !e.dir) listed = true;
+            }
+            CHECK(listed);
+        }
         Touch(dst / L"gone.txt", "GONE");
         CHECK(platform::DeleteItemsPermanently({(dst / L"gone.txt").wstring()}, quiet).ok && !fs::exists(dst / L"gone.txt"));
         CHECK(!platform::TrashItems({(dst / L"gone.txt").wstring()}, quiet).ok); // already gone
