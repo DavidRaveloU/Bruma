@@ -1686,13 +1686,32 @@ struct Explorer::Impl {
         std::wstring folder;
     };
 
+    static bool FromTempFolder(const std::vector<std::wstring>& paths) {
+        wchar_t temp[MAX_PATH + 2] = {};
+        const DWORD n = GetTempPathW(MAX_PATH, temp);
+        if (n == 0) return false;
+        std::wstring prefix(temp, n);
+        wchar_t longTemp[MAX_PATH + 2] = {};
+        if (GetLongPathNameW(temp, longTemp, MAX_PATH)) prefix = longTemp; // the temp folder is often given in its 8.3 form
+        if (prefix.back() != L'\\') prefix += L'\\';
+        for (const std::wstring& p : paths) {
+            if (p.size() > prefix.size() && _wcsnicmp(p.c_str(), prefix.c_str(), prefix.size()) == 0) return true;
+        }
+        return false;
+    }
+
     void OnDropped(unsigned id, const std::vector<std::wstring>& paths, platform::DropPoint at, unsigned long effect) {
         Win* w = Find(id);
         if (!w) return;
         const std::wstring folder = w->dropFolder.empty() ? DropAimAt(*w, at, paths).folder : w->dropFolder;
         w->dropRow = -1;
-        // The work starts after the drop returns: the data object is gone by then, and a conflict
-        // question must not run inside the drag loop.
+        // An archiver (WinRAR, 7-Zip) hands over temporary files and deletes them as soon as the drop
+        // returns, so those are copied right here. Anything else starts after the drop returns, so a
+        // conflict question does not run inside the source's drag loop.
+        if (!w->busy && FromTempFolder(paths)) {
+            Transfer(*w, paths, effect == platform::kDropMove, folder, false);
+            return;
+        }
         auto* job = new DropJob{paths, effect == platform::kDropMove, folder};
         if (!PostMessageW(w->hwnd, kWmDrop, 0, reinterpret_cast<LPARAM>(job))) delete job;
         Paint(*w);

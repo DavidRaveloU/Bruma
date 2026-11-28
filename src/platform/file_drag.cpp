@@ -66,7 +66,14 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD keys, POINTL at, DWORD* effect) override {
-        if (paths_.empty()) paths_ = ReadPaths(data);
+        // Some sources (archivers) only create their files when asked, so what was listed while hovering
+        // may be gone or not there yet: ask again if any of it is missing.
+        bool missing = paths_.empty();
+        for (const std::wstring& p : paths_) missing = missing || GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES;
+        if (missing) {
+            std::vector<std::wstring> fresh = ReadPaths(data);
+            if (!fresh.empty()) paths_ = std::move(fresh);
+        }
         const DWORD offered = Offer(keys, at, *effect);
         if (offered != 0 && callbacks_.drop) callbacks_.drop(paths_, {at.x, at.y}, keys, offered);
         Finish();
