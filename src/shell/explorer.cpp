@@ -42,6 +42,8 @@
 #include "platform/known_folders.h"
 #include "platform/recycle_bin.h"
 #include "platform/shell_menu.h"
+#include "platform/display.h"
+#include "shell/popup_menu.h"
 #include "shell/tooltip.h"
 #include "ui/explorer_layout.h"
 #include "ui/list_layout.h"
@@ -63,6 +65,7 @@ constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed
 constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
 constexpr UINT kWmDrop = WM_APP + 6;    // lParam: new DropJob* (files dropped on a window)
 constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
+constexpr UINT_PTR kViewTimer = 1; // the pointer rested on the view button
 constexpr UINT kWmTask = WM_APP + 7;    // lParam: new std::function<void()>* (a background operation finished: run its last step here)
 constexpr float kIconDip = 16.0f;
 // The three icon sizes: cell, and the picture inside it.
@@ -208,6 +211,8 @@ struct Explorer::Impl {
     bool deviceReady = false;
     Tooltip tip;
     bool tipReady = false;
+    PopupMenu popup;
+    bool popupReady = false;
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
     std::atomic<int> tasks{0}; // background operations still running
@@ -255,6 +260,7 @@ struct Explorer::Impl {
         int dropRow = -1;          // the folder row files are being dragged over
         ULONGLONG dropSince = 0;   // since when the pointer rests on it
         std::wstring dropFolder;   // where the last offer said the files would go
+        bool viewHover = false; // the pointer is on the view button: it opens its menu after a short rest
         int captionHover = 0;  // 1 minimize, 2 maximize, 3 close: the window buttons are drawn here, not by the system
         bool tracking = false;
 
@@ -376,6 +382,7 @@ struct Explorer::Impl {
     void OpenWindow(const std::wstring& requested) {
         if (!deviceReady) deviceReady = device.Create();
         if (deviceReady && !tipReady) tipReady = tip.Create(device, instance);
+        if (deviceReady && !popupReady) popupReady = popup.Create(instance, device);
         if (!deviceReady) {
             core::Log(L"explorer: no graphics device");
             return;
@@ -1004,7 +1011,6 @@ struct Explorer::Impl {
         button(l.forward, L"", tab.history.CanForward());
         button(l.up, L"", !Path(w).empty());
 
-        button(l.view, L"", true);
         fill(l.address, kPillRadius, th::GroupBg);
         if (w.focus == Focus::Address) {
             DrawEdit(c, b, w.addressEdit, l.address, font.Get(), true);
@@ -1020,17 +1026,6 @@ struct Explorer::Impl {
                 }
             }
         }
-        if (l.filterShown) {
-            fill(l.filter, kPillRadius, th::GroupBg);
-            glyph(L"", D2D1::RectF(l.filter.left + 4.0f, l.filter.top, l.filter.left + 30.0f, l.filter.bottom), th::TextDim, true);
-            const D2D1_RECT_F inner = D2D1::RectF(l.filter.left + 28.0f, l.filter.top, l.filter.right, l.filter.bottom);
-            if (w.focus == Focus::Filter || !tab.filter.empty()) {
-                DrawEdit(c, b, w.filterEdit, inner, font.Get(), w.focus == Focus::Filter);
-            } else {
-                text(L"Filter", font.Get(), D2D1::RectF(inner.left + 12.0f, inner.top, inner.right, inner.bottom), Alpha(th::TextDim, 0.7f));
-            }
-        }
-
         // Sidebar.
         if (l.sidebarShown) {
             fill(l.sidebar, kRadius, th::GroupBg);
@@ -1387,35 +1382,100 @@ struct Explorer::Impl {
         }
     }
 
+    static const wchar_t* ViewGlyph(core::ViewMode mode) {
+        switch (mode) {
+        case core::ViewMode::Grid: return L"\uE80A";
+        case core::ViewMode::GridLarge: return L"\uE8A9";
+        case core::ViewMode::GridXL: return L"\uE7B3";
+        case core::ViewMode::Carousel: return L"\uE8B9";
+        default: return L"\uE8FD";
+        }
+    }
+    static const wchar_t* ViewName(core::ViewMode mode) {
+        switch (mode) {
+        case core::ViewMode::Grid: return L"Icons";
+        case core::ViewMode::GridLarge: return L"Large icons";
+        case core::ViewMode::GridXL: return L"Extra large";
+        case core::ViewMode::Carousel: return L"Carousel";
+        default: return L"Details";
+        }
+    }
+
+    // The bottom bar: the filter on the left, then notes and the selection, the folder and file counts,
+    // and the button that picks the view.
     void DrawStatus(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l) {
-        std::wstring s;
-        if (!w.note.empty()) {
-            s = w.note;
-        } else if (w.loading) {
-            s = L"Loading...";
-        } else {
-            std::size_t folders = 0;
-            for (const core::FsEntry& e : w.view) folders += e.dir ? 1 : 0;
-            const std::size_t files = w.view.size() - folders;
-            s = std::to_wstring(folders) + (folders == 1 ? L" folder" : L" folders") + L"   ·   " + std::to_wstring(files) +
-                (files == 1 ? L" file" : L" files");
-            if (w.sel.SelectedCount() > 0) {
-                unsigned long long bytes = 0;
-                for (std::size_t row : w.sel.Rows()) {
-                    if (row < w.view.size() && !w.view[row].dir) bytes += w.view[row].size;
-                }
-                s += L"   ·   " + std::to_wstring(w.sel.SelectedCount()) + L" selected";
-                if (InBin(w) && w.sel.SelectedCount() == 1 && w.sel.Focus() >= 0 && static_cast<std::size_t>(w.sel.Focus()) < w.view.size()) {
-                    s += L"   ·   deleted from " + w.view[static_cast<std::size_t>(w.sel.Focus())].origin;
-                }
-                if (bytes > 0) s += L"  (" + core::FormatSize(bytes) + L")";
+        const core::ExplorerTab& tab = Tab(w);
+        const auto fillRound = [&](const D2D1_RECT_F& r, float radius, D2D1_COLOR_F color) {
+            b->SetColor(color);
+            c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+        };
+        const auto glyphIn = [&](const wchar_t* g, const D2D1_RECT_F& r, D2D1_COLOR_F color) {
+            b->SetColor(color);
+            iconFontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            c->DrawText(g, 1, iconFontSmall.Get(), r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        };
+        const auto textIn = [&](const std::wstring& t, const D2D1_RECT_F& r, D2D1_COLOR_F color, DWRITE_TEXT_ALIGNMENT align) {
+            b->SetColor(color);
+            fontSmall->SetTextAlignment(align);
+            c->DrawText(t.c_str(), static_cast<UINT32>(t.size()), fontSmall.Get(), r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        };
+        const D2D1_COLOR_F field = Alpha(th::TextDim, 0.14f);
+
+        std::size_t folders = 0, selFolders = 0, selFiles = 0;
+        unsigned long long bytes = 0;
+        for (const core::FsEntry& e : w.view) folders += e.dir ? 1 : 0;
+        const std::size_t files = w.view.size() - folders;
+        for (std::size_t row : w.sel.Rows()) {
+            if (row >= w.view.size()) continue;
+            if (w.view[row].dir) ++selFolders; else { ++selFiles; bytes += w.view[row].size; }
+        }
+
+        if (l.filterShown) {
+            fillRound(l.filter, 7.0f, field);
+            glyphIn(L"\uE721", D2D1::RectF(l.filter.left + 2.0f, l.filter.top, l.filter.left + 26.0f, l.filter.bottom), th::TextDim);
+            const D2D1_RECT_F inner = D2D1::RectF(l.filter.left + 22.0f, l.filter.top, l.filter.right, l.filter.bottom);
+            if (w.focus == Focus::Filter || !tab.filter.empty()) {
+                DrawEdit(c, b, w.filterEdit, inner, fontSmall.Get(), w.focus == Focus::Filter);
+            } else {
+                const std::wstring hint = L"Filter " + std::to_wstring(w.view.size()) + (w.view.size() == 1 ? L" item..." : L" items...");
+                textIn(hint, D2D1::RectF(inner.left + 12.0f, inner.top, inner.right, inner.bottom), Alpha(th::TextDim, 0.8f),
+                       DWRITE_TEXT_ALIGNMENT_LEADING);
             }
         }
-        b->SetColor(th::TextDim);
-        fontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-        c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), fontSmall.Get(),
-                    D2D1::RectF(l.status.left + 16.0f, l.status.top, l.status.right - 16.0f, l.status.bottom), b,
-                    D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+        std::wstring info;
+        if (!w.note.empty()) {
+            info = w.note;
+        } else if (w.loading) {
+            info = L"Loading...";
+        } else if (w.sel.SelectedCount() > 0) {
+            info = std::to_wstring(w.sel.SelectedCount()) + L" selected";
+            if (bytes > 0) info += L" (" + core::FormatSize(bytes) + L")";
+            if (InBin(w) && w.sel.SelectedCount() == 1 && w.sel.Focus() >= 0 && static_cast<std::size_t>(w.sel.Focus()) < w.view.size()) {
+                info += L"   ·   deleted from " + w.view[static_cast<std::size_t>(w.sel.Focus())].origin;
+            }
+        }
+        textIn(info, l.info, th::TextDim, DWRITE_TEXT_ALIGNMENT_LEADING);
+
+        if (l.filterShown) {
+            const float mid = (l.counts.left + l.counts.right) * 0.5f;
+            const auto count = [&](float left, float right, const wchar_t* g, std::size_t selected, std::size_t total) {
+                glyphIn(g, D2D1::RectF(left, l.counts.top, left + 22.0f, l.counts.bottom), th::Accent);
+                const std::wstring t = selected > 0 ? std::to_wstring(selected) + L"/" + std::to_wstring(total) : std::to_wstring(total);
+                textIn(t, D2D1::RectF(left + 24.0f, l.counts.top, right, l.counts.bottom), th::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+            };
+            count(l.counts.left, mid, L"\uE8B7", selFolders, folders);
+            count(mid, l.counts.right, L"\uE7C3", selFiles, files);
+        }
+
+        fillRound(l.view, 7.0f, w.viewHover ? th::HoverBg : field);
+        const float wide = l.view.right - l.view.left;
+        glyphIn(ViewGlyph(tab.view), D2D1::RectF(l.view.left + 4.0f, l.view.top, l.view.left + 28.0f, l.view.bottom), th::Accent);
+        if (wide > 60.0f) {
+            textIn(ViewName(tab.view), D2D1::RectF(l.view.left + 30.0f, l.view.top, l.view.right - 20.0f, l.view.bottom), th::Text,
+                   DWRITE_TEXT_ALIGNMENT_LEADING);
+            glyphIn(L"\uE70D", D2D1::RectF(l.view.right - 22.0f, l.view.top, l.view.right - 4.0f, l.view.bottom), th::TextDim);
+        }
     }
 
     // ================================================================ file operations
@@ -1781,30 +1841,39 @@ struct Explorer::Impl {
         if (chosen >= 1 && chosen <= 8) Execute(w, commands[chosen - 1]);
     }
 
-    // The view button: a menu of the ways to show the folder, the current one ticked.
+    // The view button: a menu in Bruma's own style, one glyph per view, the current one ticked.
     void ShowViewMenu(Win& w) {
+        if (!popupReady || popup.Visible()) return;
+        if (tipReady) tip.Hide();
         const ui::ExplorerLayout l = Layout(w);
         const float scale = w.dpi / 96.0f;
-        POINT at{static_cast<LONG>(l.view.left * scale), static_cast<LONG>(l.view.bottom * scale)};
-        ClientToScreen(w.hwnd, &at);
+        POINT origin{0, 0};
+        ClientToScreen(w.hwnd, &origin);
+        const RECT anchor{origin.x + static_cast<LONG>(l.view.left * scale), origin.y + static_cast<LONG>(l.view.top * scale),
+                          origin.x + static_cast<LONG>(l.view.right * scale), origin.y + static_cast<LONG>(l.view.bottom * scale)};
         const core::ViewMode now = Tab(w).view;
-        HMENU menu = CreatePopupMenu();
-        const auto item = [&](UINT id, const wchar_t* label, core::ViewMode mode) {
-            AppendMenuW(menu, MF_STRING | (now == mode ? MF_CHECKED : 0), id, label);
+        std::vector<MenuItem> items;
+        const auto add = [&](int id, core::ViewMode mode, ExplorerCommand command) {
+            MenuItem item;
+            item.id = id;
+            item.label = ViewName(mode);
+            item.glyph = ViewGlyph(mode);
+            item.checked = now == mode;
+            item.hint = std::wstring(core::InfoFor(command).defaultKeys);
+            items.push_back(std::move(item));
         };
-        item(1, L"Details", core::ViewMode::Details);
-        item(2, L"Icons", core::ViewMode::Grid);
-        item(3, L"Large icons", core::ViewMode::GridLarge);
-        item(4, L"Extra large icons", core::ViewMode::GridXL);
-        item(5, L"Carousel", core::ViewMode::Carousel);
-        UINT chosen = 0;
-        Busy(w, [&] { chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, w.hwnd, nullptr)); });
-        DestroyMenu(menu);
-        if (chosen == 1) Execute(w, ExplorerCommand::ViewDetails);
-        if (chosen == 2) Execute(w, ExplorerCommand::ViewGrid);
-        if (chosen == 3) Execute(w, ExplorerCommand::ViewGridLarge);
-        if (chosen == 4) Execute(w, ExplorerCommand::ViewGridXL);
-        if (chosen == 5) Execute(w, ExplorerCommand::ViewCarousel);
+        add(1, core::ViewMode::Details, ExplorerCommand::ViewDetails);
+        add(2, core::ViewMode::Grid, ExplorerCommand::ViewGrid);
+        add(3, core::ViewMode::GridLarge, ExplorerCommand::ViewGridLarge);
+        add(4, core::ViewMode::GridXL, ExplorerCommand::ViewGridXL);
+        add(5, core::ViewMode::Carousel, ExplorerCommand::ViewCarousel);
+        const unsigned id = w.id;
+        popup.ShowAt(std::move(items), anchor, platform::MonitorRect(w.hwnd), [this, id](int chosen) {
+            static const ExplorerCommand commands[] = {ExplorerCommand::ViewDetails, ExplorerCommand::ViewGrid, ExplorerCommand::ViewGridLarge,
+                                                       ExplorerCommand::ViewGridXL, ExplorerCommand::ViewCarousel};
+            Win* target = Find(id);
+            if (target && chosen >= 1 && chosen <= 5) Execute(*target, commands[chosen - 1]);
+        }, true);
     }
 
     // What the pointer is resting on, if it has a name worth showing: text, its hotkey, and the control's
@@ -1823,6 +1892,11 @@ struct Explorer::Impl {
         if (Inside(l.up, x, y)) return cmd(l.up, L"Go to parent folder", ExplorerCommand::Up);
         if (Inside(l.view, x, y)) return {L"Change view", L"", l.view};
         if (l.filterShown && Inside(l.filter, x, y)) return cmd(l.filter, L"Filter this folder", ExplorerCommand::FocusFilter);
+        if (l.filterShown && Inside(l.counts, x, y)) {
+            const float mid = (l.counts.left + l.counts.right) * 0.5f;
+            return x < mid ? Tip{L"Folders (selected / total)", L"", D2D1::RectF(l.counts.left, l.counts.top, mid, l.counts.bottom)}
+                           : Tip{L"Files (selected / total)", L"", D2D1::RectF(mid, l.counts.top, l.counts.right, l.counts.bottom)};
+        }
         if (Inside(l.address, x, y) && w.focus != Focus::Address) return cmd(l.address, L"Edit address", ExplorerCommand::FocusAddress);
         if (Inside(l.minimize, x, y)) return {L"Minimize", L"", l.minimize};
         if (Inside(l.maximize, x, y)) return {IsZoomed(w.hwnd) ? L"Restore" : L"Maximize", L"", l.maximize};
@@ -2445,9 +2519,22 @@ struct Explorer::Impl {
                 w.captionHover = caption;
                 Paint(w);
             }
+            const bool onView = Inside(hl.view, mx, my);
+            if (onView != w.viewHover) {
+                w.viewHover = onView;
+                if (onView) SetTimer(w.hwnd, kViewTimer, 350, nullptr); else KillTimer(w.hwnd, kViewTimer);
+                Paint(w);
+            }
             UpdateTip(w, mx, my);
             return 0;
         }
+        case WM_TIMER:
+            if (wParam == kViewTimer) {
+                KillTimer(w.hwnd, kViewTimer);
+                if (w.viewHover && !w.busy) ShowViewMenu(w);
+                return 0;
+            }
+            break;
         case WM_LBUTTONUP:
         case WM_CAPTURECHANGED:
             if (message == WM_LBUTTONUP && w.press.active) {
@@ -2465,6 +2552,11 @@ struct Explorer::Impl {
             return 0;
         case WM_MOUSELEAVE:
             tip.Hide();
+            if (w.viewHover) {
+                w.viewHover = false;
+                KillTimer(w.hwnd, kViewTimer);
+                Paint(w);
+            }
             w.tracking = false;
             if (w.hoverRow != -1 || w.captionHover != 0) {
                 w.hoverRow = -1;

@@ -27,6 +27,9 @@ constexpr wchar_t kClassName[] = L"BrumaPopupMenu";
 // Room around the glass for its shadow, inside the window.
 constexpr float kShadowDip = 20.0f;
 constexpr D2D1_COLOR_F kDanger = {1.0f, 0.46f, 0.46f, 1.0f};
+constexpr float kIconColDip = 26.0f;  // room for a row's glyph
+constexpr float kHintGapDip = 24.0f;  // between a label and its hotkey
+constexpr float kTickColDip = 22.0f;  // room for the tick of a checked row
 
 } // namespace
 
@@ -37,6 +40,9 @@ struct PopupMenu::Impl {
     PanelMotion motion;
     ComPtr<IDWriteFactory> dwrite;
     ComPtr<IDWriteTextFormat> format;
+    ComPtr<IDWriteTextFormat> iconFormat;
+    bool hasIcons = false;
+    bool hasTicks = false;
 
     std::vector<MenuItem> items;
     std::vector<ui::MenuRowSpec> specs;
@@ -53,6 +59,7 @@ struct PopupMenu::Impl {
     int Px(float dip) const { return static_cast<int>(std::lround(dip * Dpi() / 96.0f)); }
 
     bool Create(HINSTANCE instance);
+    bool Prepare(std::vector<MenuItem> newItems, std::function<void(int)> callback);
     void Paint();
     void Hide();
     void Choose(int row);
@@ -65,7 +72,11 @@ bool PopupMenu::Impl::Create(HINSTANCE instance) {
         FAILED(dwrite->CreateTextFormat(th::UiFont, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                         DWRITE_FONT_STRETCH_NORMAL, 13.5f, L"en-us", format.GetAddressOf())) ||
         FAILED(format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) ||
-        FAILED(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP))) {
+        FAILED(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)) ||
+        FAILED(dwrite->CreateTextFormat(th::IconFont, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                        DWRITE_FONT_STRETCH_NORMAL, 15.0f, L"en-us", iconFormat.GetAddressOf())) ||
+        FAILED(iconFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) ||
+        FAILED(iconFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER))) {
         return false;
     }
     WNDCLASSEXW windowClass{};
@@ -114,7 +125,8 @@ void PopupMenu::Impl::Paint() {
         ui::DrawGlassShadow(context, panel, ui::kMenuRadiusDip, 0.03f, 8.0f);
         ui::DrawGlass(context, panel, ui::kMenuRadiusDip);
 
-        ComPtr<ID2D1SolidColorBrush> text, dim, wash, line, danger, dangerWash;
+        ComPtr<ID2D1SolidColorBrush> text, dim, wash, line, danger, dangerWash, accent;
+        context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.94f), text.GetAddressOf());
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.34f), dim.GetAddressOf());
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f), wash.GetAddressOf());
@@ -134,9 +146,26 @@ void PopupMenu::Impl::Paint() {
             const bool hot = hover == static_cast<int>(i);
             if (hot) ui::FillPill(context, items[i].danger ? dangerWash.Get() : wash.Get(), ui::RoundedRect(row, ui::kMenuRowRadiusDip));
             ID2D1Brush* ink = !items[i].enabled ? dim.Get() : items[i].danger ? static_cast<ID2D1Brush*>(danger.Get()) : text.Get();
+            const float inset = ui::kMenuInsetDip;
+            const float labelLeft = row.left + inset + (hasIcons ? kIconColDip : 0.0f);
+            if (!items[i].glyph.empty()) {
+                context->DrawText(items[i].glyph.c_str(), static_cast<UINT32>(items[i].glyph.size()), iconFormat.Get(),
+                                  D2D1::RectF(row.left + inset - 2.0f, row.top, row.left + inset + 20.0f, row.bottom),
+                                  items[i].checked ? static_cast<ID2D1Brush*>(accent.Get()) : ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+            const float right = row.right - inset - (hasTicks ? kTickColDip : 0.0f);
+            if (!items[i].hint.empty()) {
+                format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                context->DrawText(items[i].hint.c_str(), static_cast<UINT32>(items[i].hint.size()), format.Get(),
+                                  D2D1::RectF(labelLeft, row.top, right, row.bottom), dim.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            }
             context->DrawText(items[i].label.c_str(), static_cast<UINT32>(items[i].label.size()), format.Get(),
-                              D2D1::RectF(row.left + ui::kMenuInsetDip, row.top, row.right - ui::kMenuInsetDip, row.bottom), ink,
-                              D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                              D2D1::RectF(labelLeft, row.top, right, row.bottom), ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (items[i].checked) { // a tick at the far edge
+                context->DrawText(L"", 1, iconFormat.Get(), D2D1::RectF(row.right - inset - 16.0f, row.top, row.right - inset + 2.0f, row.bottom),
+                                  accent.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
         }
     });
 }
@@ -235,31 +264,77 @@ void PopupMenu::Destroy() {
     impl_->hwnd = nullptr;
 }
 
-void PopupMenu::ShowAbove(std::vector<MenuItem> items, int anchorX, int bottomY, const RECT& monitor,
-                          std::function<void(int)> onChoose) {
-    Impl& m = *impl_;
-    if (!m.hwnd || !m.device || items.empty()) return;
-
-    m.items = std::move(items);
-    m.onChoose = std::move(onChoose);
+// Lays the rows out and sizes the window to them; false when there is nothing to show.
+bool PopupMenu::Impl::Prepare(std::vector<MenuItem> newItems, std::function<void(int)> callback) {
+    Impl& m = *this;
+    if (!m.hwnd || !m.device || newItems.empty()) return false;
+    m.items = std::move(newItems);
+    m.onChoose = std::move(callback);
     m.specs.clear();
-    float textWidth = 0.0f;
+    m.hasIcons = m.hasTicks = false;
+    const auto measure = [&](const std::wstring& s) {
+        ComPtr<IDWriteTextLayout> measured;
+        DWRITE_TEXT_METRICS metrics{};
+        if (!s.empty() &&
+            SUCCEEDED(m.dwrite->CreateTextLayout(s.c_str(), static_cast<UINT32>(s.size()), m.format.Get(), 1000.0f, 40.0f,
+                                                 measured.GetAddressOf())) &&
+            SUCCEEDED(measured->GetMetrics(&metrics))) {
+            return metrics.widthIncludingTrailingWhitespace;
+        }
+        return 0.0f;
+    };
+    float labelWidth = 0.0f, hintWidth = 0.0f;
     for (const MenuItem& item : m.items) {
         ui::MenuRowSpec spec;
         spec.separator = item.separator;
         spec.enabled = item.enabled;
         m.specs.push_back(spec);
         if (item.separator) continue;
-        ComPtr<IDWriteTextLayout> measured;
-        DWRITE_TEXT_METRICS metrics{};
-        if (SUCCEEDED(m.dwrite->CreateTextLayout(item.label.c_str(), static_cast<UINT32>(item.label.size()), m.format.Get(), 1000.0f,
-                                                 40.0f, measured.GetAddressOf())) &&
-            SUCCEEDED(measured->GetMetrics(&metrics))) {
-            textWidth = std::max(textWidth, metrics.widthIncludingTrailingWhitespace);
-        }
+        m.hasIcons = m.hasIcons || !item.glyph.empty();
+        m.hasTicks = m.hasTicks || item.checked;
+        labelWidth = std::max(labelWidth, measure(item.label));
+        hintWidth = std::max(hintWidth, measure(item.hint));
     }
+    const float textWidth = labelWidth + (hintWidth > 0.0f ? kHintGapDip + hintWidth : 0.0f) + (m.hasIcons ? kIconColDip : 0.0f) +
+                            (m.hasTicks ? kTickColDip : 0.0f);
     m.layout = ui::ComputeMenuLayout(m.specs, textWidth);
     m.hover = -1;
+    return true;
+}
+
+void PopupMenu::ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RECT& monitor, std::function<void(int)> onChoose,
+                       bool preferAbove) {
+    Impl& m = *impl_;
+    if (!m.Prepare(std::move(items), std::move(onChoose))) return;
+    const int width = m.Px(m.layout.widthDip + 2.0f * kShadowDip);
+    const int height = m.Px(m.layout.heightDip + 2.0f * kShadowDip);
+    const int shadow = m.Px(kShadowDip);
+    const int margin = m.Px(8.0f);
+    const int gap = m.Px(4.0f);
+    const int left = std::clamp(static_cast<int>(anchor.left) - shadow, static_cast<int>(monitor.left) + margin - shadow,
+                                std::max(static_cast<int>(monitor.left) + margin - shadow,
+                                         static_cast<int>(monitor.right) - margin - width + shadow));
+    const int below = anchor.bottom + gap - shadow;
+    const int above = anchor.top - gap - height + shadow;
+    const bool fitsBelow = below + height - shadow <= monitor.bottom - margin;
+    const bool fitsAbove = above + shadow >= monitor.top + margin;
+    int top = (preferAbove ? !fitsAbove : fitsBelow) ? below : above;
+    top = std::max(static_cast<int>(monitor.top) + margin - shadow, top);
+
+    m.motion.Cancel(m.hwnd);
+    SetWindowPos(m.hwnd, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE);
+    m.Paint();
+    m.motion.Prepare(*m.device, m.surface, 0.5f);
+    SetWindowPos(m.hwnd, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    platform::BringToFront(m.hwnd);
+    m.visible = m.surface.Valid();
+    if (m.visible) m.motion.Open(m.hwnd, *m.device, m.surface);
+}
+
+void PopupMenu::ShowAbove(std::vector<MenuItem> items, int anchorX, int bottomY, const RECT& monitor,
+                          std::function<void(int)> onChoose) {
+    Impl& m = *impl_;
+    if (!m.Prepare(std::move(items), std::move(onChoose))) return;
 
     const int width = m.Px(m.layout.widthDip + 2.0f * kShadowDip);
     const int height = m.Px(m.layout.heightDip + 2.0f * kShadowDip);

@@ -15,9 +15,12 @@ inline constexpr float kExplorerButtonDip = 26.0f;     // back / forward / up
 inline constexpr float kExplorerSidebarWDip = 176.0f;
 inline constexpr float kExplorerSidebarMinWindowDip = 640.0f; // narrower windows drop the sidebar
 inline constexpr float kExplorerHeaderHDip = 24.0f;
-inline constexpr float kExplorerStatusHDip = 22.0f;
-inline constexpr float kExplorerFilterWDip = 150.0f;
-inline constexpr float kExplorerFilterMinWindowDip = 480.0f; // narrower windows drop the filter field
+inline constexpr float kExplorerStatusHDip = 34.0f; // the bottom bar: filter, counts and the view button
+inline constexpr float kExplorerFilterWDip = 200.0f;
+inline constexpr float kExplorerCountsWDip = 150.0f;
+inline constexpr float kExplorerViewBtnWDip = 112.0f;
+inline constexpr float kExplorerViewBtnNarrowWDip = 32.0f; // icon only, when the bar is too narrow for the rest
+inline constexpr float kExplorerStatusFullMinWDip = 580.0f; // a narrower bar drops the filter and the counts
 inline constexpr float kExplorerAddressMinWDip = 96.0f;
 inline constexpr float kExplorerCaptionBtnWDip = 40.0f; // minimize / maximize / close, flush with the top-right corner
 inline constexpr float kExplorerCaptionHDip = kExplorerMarginDip + kExplorerTabHDip;
@@ -26,9 +29,11 @@ struct ExplorerLayout {
     D2D1_RECT_F tabs{};
     D2D1_RECT_F minimize{}, maximize{}, closeBtn{}; // the window buttons: the window has no system title bar
     D2D1_RECT_F back{}, forward{}, up{};
-    D2D1_RECT_F view{};       // the button that picks how the folder is shown
+    D2D1_RECT_F view{};       // bottom bar, right: the button that picks how the folder is shown
     D2D1_RECT_F address{};
-    D2D1_RECT_F filter{};     // empty (zero width) when the window is too narrow
+    D2D1_RECT_F filter{};     // bottom bar, left: empty (zero width) when the bar is too narrow
+    D2D1_RECT_F info{};       // bottom bar, middle: notes and what is selected
+    D2D1_RECT_F counts{};     // bottom bar: folders and files; empty when narrow
     D2D1_RECT_F sidebar{};    // empty when hidden
     D2D1_RECT_F content{};    // the folder card
     D2D1_RECT_F header{};     // column titles, top of the card

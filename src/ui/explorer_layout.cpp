@@ -31,12 +31,7 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
     l.up = Rect(x, by, x + kExplorerButtonDip, by + kExplorerButtonDip);
     x += kExplorerButtonDip + g;
 
-    l.filterShown = w >= kExplorerFilterMinWindowDip;
-    const float filterW = l.filterShown ? kExplorerFilterWDip : 0.0f;
-    const float viewRight = l.filterShown ? right - filterW - g : right;
-    l.view = Rect(viewRight - kExplorerButtonDip, by, viewRight, by + kExplorerButtonDip);
-    l.address = Rect(x, by, l.view.left - g, by + kExplorerButtonDip);
-    if (l.filterShown) l.filter = Rect(right - filterW, by, right, by + kExplorerButtonDip);
+    l.address = Rect(x, by, right, by + kExplorerButtonDip);
 
     const float bodyTop = tbBottom + g;
     const float bodyBottom = h - m;
@@ -52,6 +47,20 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
     l.status = Rect(l.content.left, std::max(l.header.bottom, l.content.bottom - kExplorerStatusHDip), l.content.right,
                     l.content.bottom);
     l.list = Rect(l.content.left, l.header.bottom, l.content.right, l.status.top);
+
+    // The bottom bar: the filter at the left, the counts and the view button at the right.
+    const float pad = 6.0f, gap = 8.0f;
+    const float top = l.status.top + 4.0f, bottom = l.status.bottom - 4.0f;
+    l.filterShown = l.status.right - l.status.left >= kExplorerStatusFullMinWDip;
+    const float viewW = l.filterShown ? kExplorerViewBtnWDip : kExplorerViewBtnNarrowWDip;
+    l.view = Rect(l.status.right - pad - viewW, top, l.status.right - pad, bottom);
+    if (l.filterShown) {
+        l.filter = Rect(l.status.left + pad, top, l.status.left + pad + kExplorerFilterWDip, bottom);
+        l.counts = Rect(l.view.left - gap - kExplorerCountsWDip, l.status.top, l.view.left - gap, l.status.bottom);
+        l.info = Rect(l.filter.right + gap, l.status.top, l.counts.left - gap, l.status.bottom);
+    } else {
+        l.info = Rect(l.status.left + gap, l.status.top, l.view.left - gap, l.status.bottom);
+    }
     return l;
 }
 

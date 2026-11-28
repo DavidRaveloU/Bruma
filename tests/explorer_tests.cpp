@@ -633,14 +633,17 @@ void ExplorerLayoutTests() {
         for (float h : {240.0f, 400.0f, 900.0f, 2160.0f}) {
             for (bool wanted : {true, false}) {
                 const ExplorerLayout l = ComputeExplorerLayout(w, h, wanted);
-                for (const D2D1_RECT_F* r : {&l.tabs, &l.back, &l.forward, &l.up, &l.view, &l.address, &l.filter, &l.sidebar,
+                for (const D2D1_RECT_F* r : {&l.tabs, &l.back, &l.forward, &l.up, &l.view, &l.address, &l.filter, &l.info, &l.counts, &l.sidebar,
                                               &l.content, &l.header, &l.list, &l.status}) {
                     CHECK(inside(*r, w, h));
                 }
                 CHECK(l.address.right - l.address.left >= kExplorerAddressMinWDip);
                 CHECK(!overlap(l.back, l.forward) && !overlap(l.forward, l.up) && !overlap(l.up, l.address));
                 CHECK(!l.filterShown || !overlap(l.address, l.filter));
-                CHECK(!overlap(l.address, l.view) && !overlap(l.view, l.filter));
+                CHECK(!overlap(l.address, l.view) && !overlap(l.address, l.filter));
+                CHECK(!overlap(l.filter, l.info) && !overlap(l.info, l.counts) && !overlap(l.counts, l.view) && !overlap(l.info, l.view));
+                CHECK(!overlap(l.filter, l.view) && !overlap(l.filter, l.counts));
+                CHECK(l.filterShown == (l.status.right - l.status.left >= kExplorerStatusFullMinWDip));
                 CHECK(!l.sidebarShown || !overlap(l.sidebar, l.content));
                 CHECK(l.sidebarShown == (wanted && w >= kExplorerSidebarMinWindowDip));
                 CHECK(!overlap(l.tabs, l.address) && !overlap(l.tabs, l.content));
