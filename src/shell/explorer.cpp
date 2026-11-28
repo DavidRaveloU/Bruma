@@ -141,31 +141,37 @@ void WriteSession(const std::wstring& text, const std::wstring& path = SessionPa
     CloseHandle(file);
 }
 
-// How the listing is shown, kept apart from the session: the session is written when a window closes and a
-// file dialog runs in its own process, so the dialog would never see a toggle made in the explorer.
+// How the listing is shown is Windows' own setting (Folder Options), so the explorer, the file dialogs and
+// Windows Explorer agree. Current user only: HKCU, the values Windows itself writes.
 struct ViewPrefs {
-    bool hidden = false, extensions = true, system = false;
+    bool hidden = false, extensions = false, system = false;
 };
 
-std::wstring ViewPrefsPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-view.txt"); }
+constexpr wchar_t kAdvancedKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
 
+DWORD AdvancedValue(const wchar_t* name, DWORD fallback) {
+    DWORD value = 0, size = sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER, kAdvancedKey, name, RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS ? value : fallback;
+}
+
+// Windows' defaults when a value is missing: hidden files hidden (Hidden 2), extensions hidden, system files hidden.
 ViewPrefs LoadViewPrefs() {
     ViewPrefs prefs;
-    const std::wstring text = ReadSession(ViewPrefsPath());
-    const auto flag = [&](const wchar_t* key, bool fallback) {
-        const std::size_t at = text.find(key);
-        return at == std::wstring::npos || at + wcslen(key) >= text.size() ? fallback : text[at + wcslen(key)] == L'1';
-    };
-    prefs.hidden = flag(L"hidden=", prefs.hidden);
-    prefs.extensions = flag(L"extensions=", prefs.extensions);
-    prefs.system = flag(L"system=", prefs.system);
+    prefs.hidden = AdvancedValue(L"Hidden", 2) == 1;
+    prefs.extensions = AdvancedValue(L"HideFileExt", 1) == 0;
+    prefs.system = AdvancedValue(L"ShowSuperHidden", 0) == 1;
     return prefs;
 }
 
 void SaveViewPrefs(const ViewPrefs& prefs) {
-    WriteSession(std::wstring(L"hidden=") + (prefs.hidden ? L"1" : L"0") + L"\nextensions=" + (prefs.extensions ? L"1" : L"0") +
-                     L"\nsystem=" + (prefs.system ? L"1" : L"0") + L"\n",
-                 ViewPrefsPath());
+    const auto set = [](const wchar_t* name, DWORD value) {
+        RegSetKeyValueW(HKEY_CURRENT_USER, kAdvancedKey, name, REG_DWORD, &value, sizeof(value));
+    };
+    set(L"Hidden", prefs.hidden ? 1 : 2);
+    set(L"HideFileExt", prefs.extensions ? 0 : 1);
+    set(L"ShowSuperHidden", prefs.system ? 1 : 0);
+    // What Folder Options does, so an open Windows Explorer picks the change up.
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ShellState"), SMTO_ABORTIFHUNG, 200, nullptr);
 }
 
 std::wstring JoinPath(const std::wstring& folder, const std::wstring& name) {
@@ -246,7 +252,7 @@ struct Explorer::Impl {
     bool tipReady = false;
     PopupMenu popup;
     bool popupReady = false;
-    bool showExtensions = true; // kept in explorer-view.txt (ViewPrefs) so a file dialog opens the same way
+    bool showExtensions = false; // Windows' own Folder Options (ViewPrefs), shared with the file dialogs
     bool showSystem = false;
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
@@ -263,6 +269,7 @@ struct Explorer::Impl {
         std::size_t filter = 0; // the file type filter in use
         core::TextEdit nameEdit;
         std::wstring named;     // the selected file the name field was last filled from
+        std::wstring hiddenExt; // Save with extensions hidden: the ".txt" the name field leaves out and the answer gets back
         bool done = false;
         ~Chooser() {
             if (!done) promise->set_value({}); // closed any other way: cancelled
@@ -456,20 +463,18 @@ struct Explorer::Impl {
 
         std::wstring start = requested.empty() ? platform::HomeFolder() : requested;
         const bool first = windows.empty();
-        bool restored = false;
         auto win = std::make_unique<Win>(start);
         if (choose) win->choose = std::move(choose);
         if (first && requested.empty() && !win->choose) {
             const core::SessionState saved = core::ParseSession(ReadSession());
             if (!saved.tabs.empty()) {
                 win->tabs = core::RestoreSession(saved, start);
-                restored = true;
             }
         }
         const ViewPrefs prefs = LoadViewPrefs();
         showExtensions = prefs.extensions;
         showSystem = prefs.system;
-        if (!restored) Tab(*win).showHidden = prefs.hidden;
+        for (std::size_t t = 0; t < win->tabs.Count(); ++t) win->tabs.At(t).showHidden = prefs.hidden; // the setting is global
         win->owner = this;
         win->id = nextId++;
         BuildSidebar(*win);
@@ -922,6 +927,7 @@ struct Explorer::Impl {
         case ExplorerCommand::ToggleExtensions:
             showExtensions = !showExtensions;
             SaveViewPrefs({tab.showHidden, showExtensions, showSystem});
+            if (w.choose && w.choose->request.kind == core::ChooseKind::Save) FillName(w, w.choose->nameEdit.Text() + w.choose->hiddenExt, false);
             Paint(w);
             break;
         case ExplorerCommand::ToggleSystemFiles:
@@ -1918,13 +1924,27 @@ struct Explorer::Impl {
         }
         if (!r.title.empty()) SetWindowTextW(w.hwnd, r.title.c_str());
         if (r.kind == core::ChooseKind::Save) {
-            c.nameEdit.SetText(r.fileName);
-            c.nameEdit.SelectRange(0, core::StemLength(r.fileName, false)); // typing replaces the name, the extension stays
+            FillName(w, r.fileName, true);
             c.named = r.fileName;
             w.focus = Focus::Name;
         } else {
             Tab(w).focusName = r.fileName;
         }
+    }
+
+    // Puts a file name in the field. Saving with extensions hidden shows the stem only (the extension comes back
+    // with the answer), so what is selected and typed over is the name and nothing else.
+    void FillName(Win& w, const std::wstring& full, bool select) {
+        Chooser& c = *w.choose;
+        c.hiddenExt.clear();
+        std::wstring shown = full;
+        if (c.request.kind == core::ChooseKind::Save && !showExtensions) {
+            const std::size_t stem = core::StemLength(full, false);
+            c.hiddenExt = full.substr(stem);
+            shown = full.substr(0, stem);
+        }
+        c.nameEdit.SetText(shown);
+        if (select) c.nameEdit.SelectRange(0, c.hiddenExt.empty() ? core::StemLength(shown, false) : shown.size()); // typing replaces the name, the extension stays
     }
 
     // The name field follows the selected file, as in any file dialog.
@@ -1935,7 +1955,7 @@ struct Explorer::Impl {
         const core::FsEntry& e = w.view[static_cast<std::size_t>(w.sel.Focus())];
         if (e.dir || e.name == c.named) return;
         c.named = e.name;
-        c.nameEdit.SetText(e.name);
+        FillName(w, e.name, false);
     }
 
     static bool IsDirectory(const std::wstring& path) {
@@ -1998,7 +2018,14 @@ struct Explorer::Impl {
             if (typed.empty()) return fail(L"Type a name for the file");
             if (here.empty() && !anywhere) return fail(L"Open a folder first");
             if (!anywhere && !core::ValidFileName(typed)) return fail(L"That is not a valid file name");
-            const std::wstring target = place(anywhere ? typed : core::WithDefaultExt(typed, r.defaultExt));
+            std::wstring named = typed;
+            if (!c.hiddenExt.empty()) { // the extension the field left out goes back, unless it was typed anyway
+                const std::size_t at = typed.size() >= c.hiddenExt.size() ? typed.size() - c.hiddenExt.size() : std::wstring::npos;
+                if (at == std::wstring::npos || _wcsicmp(typed.c_str() + at, c.hiddenExt.c_str()) != 0) named += c.hiddenExt;
+            } else if (!anywhere) {
+                named = core::WithDefaultExt(typed, r.defaultExt);
+            }
+            const std::wstring target = place(named);
             if (IsDirectory(target)) return GoTo(w, target);
             if (Exists(target)) {
                 int answer = IDNO;
