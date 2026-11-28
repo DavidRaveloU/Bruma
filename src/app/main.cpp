@@ -56,6 +56,7 @@
 #include "platform/app_launch.h"
 #include "platform/brightness.h"
 #include "platform/settings_store.h"
+#include "platform/ui_language.h"
 #include "platform/toast_suppressor.h"
 #include "platform/tray.h"
 #include "platform/update_check.h"
@@ -685,6 +686,8 @@ int RunChooser(HINSTANCE instance) {
     if (requestPath.empty() || !platform::ReadTextFile(requestPath, text) || !core::ParseRequest(text, request)) return 2;
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    gSettings.Load();
+    platform::ApplyLanguage(gSettings.Get("language", "system"));
     if (!gExplorer.Start(instance)) return 2;
     int filter = -1;
     const std::vector<std::wstring> chosen = gExplorer.Choose(request, &filter);
@@ -742,6 +745,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         return 1;
     }
     gSettings.Load();
+    platform::ApplyLanguage(gSettings.Get("language", "system"));
     gAudio.Init();
     gAudio.InitCapture();
     gNetwork.Init();

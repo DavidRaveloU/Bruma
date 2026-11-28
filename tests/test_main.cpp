@@ -31,6 +31,8 @@ void ReportNear(const char* expression, const char* file, int line, double actua
 } // namespace testing
 
 void RunBatteryTests();
+void RunI18nTests();
+void RunI18nSourceTests();
 void RunCalendarTests();
 void RunNamesTests();
 void RunDesktopsTests();
@@ -94,6 +96,8 @@ void RunWifiConnectionTests();
 
 int main() {
     RunBatteryTests();
+    RunI18nTests();
+    RunI18nSourceTests();
     RunCalendarTests();
     RunNamesTests();
     RunDesktopsTests();

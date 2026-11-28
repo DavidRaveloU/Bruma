@@ -33,6 +33,8 @@
 #include "core/paths.h"
 #include "core/release_info.h"
 #include "core/version.h"
+#include "platform/settings_store.h"
+#include "platform/ui_language.h"
 #include "platform/dialog_hook.h"
 #include "platform/text_file.h"
 #include "platform/package_fetch.h"
@@ -614,6 +616,11 @@ HWND CreateSetupWindow(HINSTANCE instance, const wchar_t* title) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    {
+        bruma::platform::SettingsStore settings; // the language the user picked in Bruma, else Windows'
+        settings.Load();
+        bruma::platform::ApplyLanguage(settings.Get("language", "system"));
+    }
     Options options;
     if (!ParseArguments(options)) {
         if (options.silent) return 2; // a silent run never waits for anyone

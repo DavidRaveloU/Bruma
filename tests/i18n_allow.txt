@@ -1,0 +1,4 @@
+# Wide literals that read like text but are not for translation: product and technology names, protocol
+# words, file formats. One per line, exactly as the text is (after unescaping); lines starting with # are ignored.
+# A text the user reads does NOT go here: wrap it in Tr/TrMark/TrN instead.
+Bruma

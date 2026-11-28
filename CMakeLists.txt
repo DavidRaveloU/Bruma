@@ -52,6 +52,8 @@ add_library(bruma_core STATIC
     src/core/brightness.cpp
     src/core/power_action.cpp
     src/core/settings.cpp
+    src/core/i18n.cpp
+    src/core/lang/registry.cpp
     src/core/tray_registry.cpp
     src/core/tray_glyph.cpp
     src/core/tray_choice.cpp
@@ -124,6 +126,7 @@ add_library(bruma_platform STATIC
     src/platform/file_icons.cpp
     src/platform/file_ops.cpp
     src/platform/text_file.cpp
+    src/platform/ui_language.cpp
     src/platform/folder_handoff.cpp
     src/platform/dialog_hook.cpp
     src/platform/file_clipboard.cpp
@@ -286,6 +289,8 @@ add_executable(bruma_tests
     tests/snip_tests.cpp
     tests/spotlight_tests.cpp
     tests/explorer_tests.cpp
+    tests/i18n_tests.cpp
+    tests/i18n_source_tests.cpp
     tests/update_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
@@ -312,6 +317,7 @@ add_executable(bruma_tests
     tests/wifi_order_tests.cpp
 )
 target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_platform bruma_warnings)
+target_compile_definitions(bruma_tests PRIVATE BRUMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME layout COMMAND bruma_tests)
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Bruma)
