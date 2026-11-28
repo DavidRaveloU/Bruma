@@ -55,6 +55,16 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
     return l;
 }
 
+void AddCarouselCovers(ExplorerLayout& l) {
+    const float room = l.status.top - l.content.top;
+    const float covers = std::min(kExplorerCoverMaxHDip, room * 0.5f);
+    if (covers < kExplorerCoverMinHDip || room - covers < kExplorerCarouselRowsMinHDip) return;
+    const float headerH = l.header.bottom - l.header.top;
+    l.cover = Rect(l.content.left, l.content.top, l.content.right, l.content.top + covers);
+    l.header = Rect(l.content.left, l.cover.bottom, l.content.right, std::min(l.status.top, l.cover.bottom + headerH));
+    l.list = Rect(l.content.left, l.header.bottom, l.content.right, l.status.top);
+}
+
 DetailColumns ComputeDetailColumns(float width) {
     constexpr float kModified = 150, kType = 120, kSize = 90, kNameMin = 160;
     DetailColumns c;

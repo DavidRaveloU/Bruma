@@ -619,7 +619,9 @@ struct Explorer::Impl {
         RECT client{};
         GetClientRect(w.hwnd, &client);
         const float scale = w.dpi / 96.0f;
-        return ui::ComputeExplorerLayout(client.right / scale, client.bottom / scale, w.sidebarWanted);
+        ui::ExplorerLayout l = ui::ComputeExplorerLayout(client.right / scale, client.bottom / scale, w.sidebarWanted);
+        if (Tab(w).view == core::ViewMode::Carousel) ui::AddCarouselCovers(l);
+        return l;
     }
 
     ui::ListMetrics Metrics(Win& w) {
@@ -1054,6 +1056,7 @@ struct Explorer::Impl {
         if (core::IsIconView(tab.view)) {
             DrawGrid(c, b, w, l);
         } else {
+            if (tab.view == core::ViewMode::Carousel) DrawCovers(c, b, w, l);
             DrawHeader(c, b, w, l, cols);
             DrawRows(c, b, w, l, cols);
         }
@@ -1100,6 +1103,75 @@ struct Explorer::Impl {
             b->SetColor(th::Accent);
             c->FillRectangle(D2D1::RectF(x, r.top + 7.0f, x + 1.5f, r.bottom - 7.0f), b);
         }
+    }
+
+    // The covers of the carousel: the focused entry in the middle, a few either side, smaller and fainter.
+    struct Cover {
+        D2D1_RECT_F box;
+        std::size_t index;
+        float alpha;
+    };
+    // Nearest to the middle first, so a click on an overlap takes the nearer one.
+    std::vector<Cover> CoversFor(Win& w, const ui::ExplorerLayout& l) {
+        std::vector<Cover> out;
+        if (w.view.empty() || l.cover.bottom <= l.cover.top) return out;
+        const long focus = w.sel.Focus() >= 0 ? w.sel.Focus() : 0;
+        const float width = l.cover.right - l.cover.left, height = l.cover.bottom - l.cover.top;
+        const float big = std::clamp(height - 56.0f, 48.0f, std::max(48.0f, width * 0.3f));
+        const float side = big * 0.62f;
+        const float floorY = l.cover.top + 10.0f + big;
+        const float cx = (l.cover.left + l.cover.right) * 0.5f;
+        for (long k = 0; k <= 4; ++k) {
+            for (int sign : {-1, 1}) {
+                if (k == 0 && sign == 1) continue;
+                const long index = focus + sign * k;
+                if (index < 0 || index >= static_cast<long>(w.view.size())) continue;
+                const float size = k == 0 ? big : side;
+                const float offset = k == 0 ? 0.0f : big * 0.5f + 12.0f + side * 0.5f + static_cast<float>(k - 1) * side * 0.9f;
+                const float centre = cx + sign * offset;
+                if (centre - size * 0.5f < l.cover.left || centre + size * 0.5f > l.cover.right) continue;
+                out.push_back({D2D1::RectF(centre - size * 0.5f, floorY - size, centre + size * 0.5f, floorY),
+                               static_cast<std::size_t>(index), k == 0 ? 1.0f : std::max(0.25f, 0.8f - 0.18f * static_cast<float>(k - 1))});
+            }
+        }
+        return out;
+    }
+
+    void DrawCovers(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l) {
+        const std::vector<Cover> covers = CoversFor(w, l);
+        if (covers.empty()) return;
+        const float scale = w.dpi / 96.0f;
+        c->PushAxisAlignedClip(l.cover, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        for (std::size_t n = covers.size(); n-- > 0;) { // farthest first, the focused one on top
+            const Cover& cover = covers[n];
+            const core::FsEntry& e = w.view[cover.index];
+            const float size = cover.box.right - cover.box.left;
+            const auto image = icons.Get(JoinPath(Path(w), e.name), e.dir, static_cast<int>(std::ceil(size * scale)), true, e.modified);
+            if (ID2D1Bitmap* bitmap = image ? BitmapFor(c, *image) : nullptr) {
+                const float fit = std::min(size / static_cast<float>(image->width), size / static_cast<float>(image->height));
+                const float iw = static_cast<float>(image->width) * fit, ih = static_cast<float>(image->height) * fit;
+                const float cx = (cover.box.left + cover.box.right) * 0.5f;
+                c->DrawBitmap(bitmap, D2D1::RectF(cx - iw * 0.5f, cover.box.bottom - ih, cx + iw * 0.5f, cover.box.bottom), cover.alpha,
+                              D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            } else {
+                b->SetColor(Alpha(th::HoverBg, cover.alpha));
+                c->FillRoundedRectangle(D2D1::RoundedRect(cover.box, 8.0f, 8.0f), b);
+            }
+        }
+        const core::FsEntry& e = w.view[covers.front().index];
+        const float labelTop = covers.front().box.bottom + 6.0f;
+        fontBold->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        fontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        b->SetColor(th::Text);
+        c->DrawText(e.name.c_str(), static_cast<UINT32>(e.name.size()), fontBold.Get(),
+                    D2D1::RectF(l.cover.left + 24.0f, labelTop, l.cover.right - 24.0f, labelTop + 20.0f), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        const std::wstring detail = e.dir ? TypeName(e) : TypeName(e) + L"  ·  " + core::FormatSize(e.size);
+        b->SetColor(th::TextDim);
+        c->DrawText(detail.c_str(), static_cast<UINT32>(detail.size()), fontSmall.Get(),
+                    D2D1::RectF(l.cover.left + 24.0f, labelTop + 20.0f, l.cover.right - 24.0f, labelTop + 38.0f), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        fontBold->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        fontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        c->PopAxisAlignedClip();
     }
 
     void DrawHeader(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l, const ui::DetailColumns& cols) {
@@ -1724,6 +1796,7 @@ struct Explorer::Impl {
         item(2, L"Icons", core::ViewMode::Grid);
         item(3, L"Large icons", core::ViewMode::GridLarge);
         item(4, L"Extra large icons", core::ViewMode::GridXL);
+        item(5, L"Carousel", core::ViewMode::Carousel);
         UINT chosen = 0;
         Busy(w, [&] { chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, w.hwnd, nullptr)); });
         DestroyMenu(menu);
@@ -1731,6 +1804,7 @@ struct Explorer::Impl {
         if (chosen == 2) Execute(w, ExplorerCommand::ViewGrid);
         if (chosen == 3) Execute(w, ExplorerCommand::ViewGridLarge);
         if (chosen == 4) Execute(w, ExplorerCommand::ViewGridXL);
+        if (chosen == 5) Execute(w, ExplorerCommand::ViewCarousel);
     }
 
     // What the pointer is resting on, if it has a name worth showing: text, its hotkey, and the control's
@@ -1753,7 +1827,7 @@ struct Explorer::Impl {
         if (Inside(l.minimize, x, y)) return {L"Minimize", L"", l.minimize};
         if (Inside(l.maximize, x, y)) return {IsZoomed(w.hwnd) ? L"Restore" : L"Maximize", L"", l.maximize};
         if (Inside(l.closeBtn, x, y)) return {L"Close", L"Alt+F4", l.closeBtn};
-        if (Inside(l.header, x, y) && Tab(w).view == core::ViewMode::Details) {
+        if (Inside(l.header, x, y) && !core::IsIconView(Tab(w).view)) {
             const D2D1_RECT_F box = D2D1::RectF(l.header.left, l.header.top, l.header.left + 38.0f, l.header.bottom);
             if (Inside(box, x, y)) {
                 const bool all = !w.view.empty() && w.sel.SelectedCount() >= w.view.size();
@@ -1921,10 +1995,10 @@ struct Explorer::Impl {
         const long step = metrics.columns; // a row in a grid, one cell in the list
         switch (key) {
         case VK_LEFT:
-            if (step > 1) w.sel.Move(-1, shift);
+            if (step > 1 || Tab(w).view == core::ViewMode::Carousel) w.sel.Move(-1, shift);
             break;
         case VK_RIGHT:
-            if (step > 1) w.sel.Move(1, shift);
+            if (step > 1 || Tab(w).view == core::ViewMode::Carousel) w.sel.Move(1, shift);
             break;
         case VK_DOWN: w.sel.Move(step, shift); break;
         case VK_UP: w.sel.Move(-step, shift); break;
@@ -2157,6 +2231,16 @@ struct Explorer::Impl {
             return;
         }
         w.focus = Focus::List;
+        if (Tab(w).view == core::ViewMode::Carousel && Inside(l.cover, x, y)) { // a click on a cover picks it
+            for (const Cover& cover : CoversFor(w, l)) {
+                if (!Inside(cover.box, x, y)) continue;
+                w.sel.Click(cover.index);
+                Reveal(w);
+                if (doubleClick) return OpenEntry(w, cover.index, false);
+                return Paint(w);
+            }
+            return;
+        }
         const D2D1_RECT_F thumb = ThumbRect(w, l);
         if (thumb.bottom > thumb.top && x >= thumb.left && Inside(l.list, x, y)) {
             if (y < thumb.top || y > thumb.bottom) { // the track: the thumb jumps to the click
