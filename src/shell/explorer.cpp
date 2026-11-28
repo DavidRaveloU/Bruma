@@ -1226,7 +1226,8 @@ struct Explorer::Impl {
                 b->SetColor(e.dir ? th::Accent : th::TextDim);
                 iconFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 const wchar_t* g = e.dir ? (e.name.size() == 3 && e.name[1] == L':' ? L"" : L"") : L"";
-                c->DrawText(g, 1, iconFont.Get(), D2D1::RectF(x, row.top, x + 24.0f, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                // the same 16 dip box the bitmap icons use, so the two kinds line up
+                c->DrawText(g, 1, iconFont.Get(), D2D1::RectF(x + 2.0f, row.top, x + 2.0f + kIconDip, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
             const auto cell = [&](const std::wstring& s, float xLeft, float width, D2D1_COLOR_F color, bool right) {
                 if (width <= 0) return;

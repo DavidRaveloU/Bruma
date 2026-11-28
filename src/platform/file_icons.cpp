@@ -144,7 +144,9 @@ std::shared_ptr<FileImage> Extract(const std::wstring& path, int px, bool thumbn
 } // namespace
 
 std::wstring IconKey(const std::wstring& path, bool dir, int px, bool thumbnail, long long stamp) {
-    const std::wstring size = L"|" + std::to_wstring(px);
+    // A Recycle Bin item is asked for with made-up attributes and can fail where a real file would not: its
+    // answers (and failures) are kept apart so they never stand in for the real files of that type.
+    const std::wstring size = (path.rfind(L"::RecycleBin\\", 0) == 0 ? L"|bin|" : L"|") + std::to_wstring(px);
     if (dir) return (IsDriveRoot(path) ? L"d:" + path : std::wstring(L"dir")) + size;
     const std::wstring ext = ExtensionOf(path);
     if (thumbnail && HasThumbnail(ext)) return L"t:" + path + L"|" + std::to_wstring(stamp) + size;
