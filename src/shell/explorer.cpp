@@ -174,6 +174,7 @@ std::wstring KeyName(WPARAM vk) {
     case VK_RETURN: return L"Enter";
     case VK_ESCAPE: return L"Esc";
     case VK_DELETE: return L"Delete";
+    case VK_OEM_COMMA: return L",";
     default: return L"";
     }
 }
@@ -213,6 +214,8 @@ struct Explorer::Impl {
     bool tipReady = false;
     PopupMenu popup;
     bool popupReady = false;
+    bool showExtensions = true; // shortcut: these two are not saved with the session, they reset on launch
+    bool showSystem = false;
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
     std::atomic<int> tasks{0}; // background operations still running
@@ -584,13 +587,20 @@ struct Explorer::Impl {
         Paint(*w);
     }
 
+    // The name as it is drawn: without the extension when extensions are off (folders keep their dots).
+    std::wstring Shown(const core::FsEntry& e) const {
+        if (showExtensions || e.dir) return e.name;
+        const std::wstring ext = core::Extension(e.name);
+        return ext.empty() ? e.name : e.name.substr(0, e.name.size() - ext.size() - 1);
+    }
+
     // Applies hidden-files, filter and sort to the raw listing, then puts the focus back.
     void Rebuild(Win& w) {
         core::ExplorerTab& tab = Tab(w);
         std::vector<core::FsEntry> shown;
         shown.reserve(w.raw.size());
         for (const core::FsEntry& e : w.raw) {
-            if (tab.showHidden || !e.hidden) shown.push_back(e);
+            if ((tab.showHidden || !e.hidden) && (showSystem || !e.system)) shown.push_back(e);
         }
         if (!tab.filter.empty()) {
             std::vector<core::FsEntry> ranked;
@@ -809,6 +819,33 @@ struct Explorer::Impl {
             Rebuild(w);
             Paint(w);
             break;
+        case ExplorerCommand::ToggleExtensions:
+            showExtensions = !showExtensions;
+            Paint(w);
+            break;
+        case ExplorerCommand::ToggleSystemFiles:
+            showSystem = !showSystem;
+            tab.focusName = w.sel.Focus() >= 0 ? w.view[static_cast<std::size_t>(w.sel.Focus())].name : L"";
+            Rebuild(w);
+            Paint(w);
+            break;
+        case ExplorerCommand::OpenConsole: {
+            const std::wstring here = Path(w);
+            if (here.empty() || InBin(w)) break;
+            // Windows Terminal when it is installed, the classic console otherwise.
+            const std::wstring args = L"-d \"" + here + L"\"";
+            const auto launched = reinterpret_cast<INT_PTR>(ShellExecuteW(w.hwnd, L"open", L"wt.exe", args.c_str(), here.c_str(), SW_SHOWNORMAL));
+            if (launched <= 32) ShellExecuteW(w.hwnd, L"open", L"cmd.exe", nullptr, here.c_str(), SW_SHOWNORMAL);
+            break;
+        }
+        case ExplorerCommand::OpenInWindowsExplorer: {
+            const std::wstring args = InBin(w) ? std::wstring(L"shell:RecycleBinFolder") : L"\"" + Path(w) + L"\"";
+            ShellExecuteW(w.hwnd, L"open", L"explorer.exe", Path(w).empty() && !InBin(w) ? nullptr : args.c_str(), nullptr, SW_SHOWNORMAL);
+            break;
+        }
+        case ExplorerCommand::ShowMenu:
+            ShowOptionsMenu(w);
+            break;
         case ExplorerCommand::ToggleSidebar:
             w.sidebarWanted = !w.sidebarWanted;
             Paint(w);
@@ -1012,6 +1049,7 @@ struct Explorer::Impl {
         button(l.back, L"", tab.history.CanBack());
         button(l.forward, L"", tab.history.CanForward());
         button(l.up, L"", !Path(w).empty());
+        button(l.menu, L"\uE712", true);
 
         fill(l.address, kPillRadius, th::GroupBg);
         if (w.focus == Focus::Address) {
@@ -1161,7 +1199,8 @@ struct Explorer::Impl {
         fontBold->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         fontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         b->SetColor(th::Text);
-        c->DrawText(e.name.c_str(), static_cast<UINT32>(e.name.size()), fontBold.Get(),
+        const std::wstring coverName = Shown(e);
+        c->DrawText(coverName.c_str(), static_cast<UINT32>(coverName.size()), fontBold.Get(),
                     D2D1::RectF(l.cover.left + 24.0f, labelTop, l.cover.right - 24.0f, labelTop + 20.0f), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         std::wstring detail = e.dir ? TypeName(e) : TypeName(e) + L"  ·  " + core::FormatSize(e.size);
         detail += L"  ·  " + std::to_wstring(covers.front().index + 1) + L" of " + std::to_wstring(w.view.size());
@@ -1279,7 +1318,8 @@ struct Explorer::Impl {
                 DrawEdit(c, b, w.renameEdit, field, fontGrid.Get(), true);
             } else {
                 b->SetColor(th::Text);
-                c->DrawText(e.name.c_str(), static_cast<UINT32>(e.name.size()), fontGrid.Get(),
+                const std::wstring gridName = Shown(e);
+                c->DrawText(gridName.c_str(), static_cast<UINT32>(gridName.size()), fontGrid.Get(),
                             D2D1::RectF(cell.left + 4.0f, box.bottom + 4.0f, cell.right - 4.0f, cell.bottom - 2.0f), b,
                             D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
@@ -1358,7 +1398,7 @@ struct Explorer::Impl {
                 c->DrawRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b, 1.5f);
                 DrawEdit(c, b, w.renameEdit, field, font.Get(), true);
             } else {
-                cell(e.name, x + 32.0f, cols.name - 14.0f - 32.0f, th::Text, false);
+                cell(Shown(e), x + 32.0f, cols.name - 14.0f - 32.0f, th::Text, false);
             }
             x += cols.name - 14.0f;
             cell(FormatDate(e.modified), x, cols.modified, th::TextDim, false);
@@ -1897,6 +1937,44 @@ struct Explorer::Impl {
         });
     }
 
+    // The options button: tabs and windows, what to show, and ways out to the console and Windows Explorer.
+    void ShowOptionsMenu(Win& w) {
+        if (!popupReady || popup.Visible()) return;
+        if (tipReady) tip.Hide();
+        const ui::ExplorerLayout l = Layout(w);
+        const float scale = w.dpi / 96.0f;
+        POINT origin{0, 0};
+        ClientToScreen(w.hwnd, &origin);
+        const RECT anchor{origin.x + static_cast<LONG>(l.menu.left * scale), origin.y + static_cast<LONG>(l.menu.top * scale),
+                          origin.x + static_cast<LONG>(l.menu.right * scale), origin.y + static_cast<LONG>(l.menu.bottom * scale)};
+        const bool here = !Path(w).empty() && !InBin(w);
+        const auto row = [&](int id, ExplorerCommand command, const wchar_t* glyph, bool checked = false, bool enabled = true) {
+            MenuItem item = Row(id, core::InfoFor(command).label.data(), glyph, command, enabled);
+            item.checked = checked;
+            return item;
+        };
+        std::vector<MenuItem> items;
+        items.push_back(row(1, ExplorerCommand::NewTab, L"\uE710"));
+        items.push_back(row(2, ExplorerCommand::CloseTab, L"\uE711"));
+        items.push_back(row(3, ExplorerCommand::NewWindow, L"\uE8A7"));
+        items.push_back(Rule());
+        items.push_back(row(4, ExplorerCommand::ToggleExtensions, L"\uE8A5", showExtensions));
+        items.push_back(row(5, ExplorerCommand::ToggleHidden, L"\uE7B3", Tab(w).showHidden));
+        items.push_back(row(6, ExplorerCommand::ToggleSystemFiles, L"\uE713", showSystem));
+        items.push_back(Rule());
+        items.push_back(row(7, ExplorerCommand::OpenConsole, L"\uE756", false, here));
+        items.push_back(row(8, ExplorerCommand::OpenInWindowsExplorer, L"\uE838"));
+        const unsigned id = w.id;
+        popup.ShowAt(std::move(items), anchor, platform::MonitorRect(w.hwnd), [this, id](int chosen) {
+            static const ExplorerCommand commands[] = {ExplorerCommand::NewTab,           ExplorerCommand::CloseTab,
+                                                       ExplorerCommand::NewWindow,        ExplorerCommand::ToggleExtensions,
+                                                       ExplorerCommand::ToggleHidden,     ExplorerCommand::ToggleSystemFiles,
+                                                       ExplorerCommand::OpenConsole,      ExplorerCommand::OpenInWindowsExplorer};
+            Win* target = Find(id);
+            if (target && chosen >= 1 && chosen <= 8) Execute(*target, commands[chosen - 1]);
+        }, false, true);
+    }
+
     // The view button: a menu in Bruma's own style, one glyph per view, the current one ticked.
     void ShowViewMenu(Win& w) {
         if (!popupReady || popup.Visible()) return;
@@ -1946,6 +2024,7 @@ struct Explorer::Impl {
         if (Inside(l.back, x, y)) return cmd(l.back, L"Back", ExplorerCommand::Back);
         if (Inside(l.forward, x, y)) return cmd(l.forward, L"Forward", ExplorerCommand::Forward);
         if (Inside(l.up, x, y)) return cmd(l.up, L"Go to parent folder", ExplorerCommand::Up);
+        if (Inside(l.menu, x, y)) return cmd(l.menu, L"Options", ExplorerCommand::ShowMenu);
         if (Inside(l.view, x, y)) return {L"Change view", L"", l.view};
         if (l.filterShown && Inside(l.filter, x, y)) return cmd(l.filter, L"Filter this folder", ExplorerCommand::FocusFilter);
         if (l.filterShown && Inside(l.counts, x, y)) {
@@ -2334,6 +2413,7 @@ struct Explorer::Impl {
         if (Inside(l.back, x, y)) return Execute(w, ExplorerCommand::Back);
         if (Inside(l.forward, x, y)) return Execute(w, ExplorerCommand::Forward);
         if (Inside(l.up, x, y)) return Execute(w, ExplorerCommand::Up);
+        if (Inside(l.menu, x, y)) return ShowOptionsMenu(w);
         if (Inside(l.address, x, y) && w.focus != Focus::Address) {
             for (const Crumb& crumb : Crumbs(w, l.address)) {
                 if (Inside(crumb.rect, x, y)) return GoTo(w, crumb.path);

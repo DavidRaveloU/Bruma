@@ -45,8 +45,9 @@ public:
     // Opens the menu next to a control: below `anchor` (screen pixels) with the left edges lined up,
     // or above it when the bottom of `monitor` would cut it off. A point is an anchor of no size.
     // `preferAbove` puts it over the control when it fits, for controls on a bottom bar.
+    // `alignRight` lines the right edges up instead, for controls at the right end of a window.
     void ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RECT& monitor, std::function<void(int)> onChoose,
-                bool preferAbove = false);
+                bool preferAbove = false, bool alignRight = false);
     void Hide();
     bool Visible() const;
 

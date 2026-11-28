@@ -31,7 +31,8 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
     l.up = Rect(x, by, x + kExplorerButtonDip, by + kExplorerButtonDip);
     x += kExplorerButtonDip + g;
 
-    l.address = Rect(x, by, right, by + kExplorerButtonDip);
+    l.menu = Rect(right - kExplorerButtonDip, by, right, by + kExplorerButtonDip);
+    l.address = Rect(x, by, l.menu.left - 2.0f, by + kExplorerButtonDip);
 
     const float bodyTop = tbBottom + g;
     const float bodyBottom = h - m;

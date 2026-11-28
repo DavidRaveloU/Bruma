@@ -50,6 +50,11 @@ const CommandInfo kTable[] = {
     {C::Undo, L"undo", L"Undo", L"Ctrl+Z"},
     {C::CopyPath, L"copy_path", L"Copy path", L"Ctrl+Shift+C"},
     {C::Rename, L"rename", L"Rename", L"F2"},
+    {C::ToggleExtensions, L"toggle_extensions", L"Show file extensions", L""},
+    {C::ToggleSystemFiles, L"toggle_system_files", L"Show system files", L""},
+    {C::OpenConsole, L"open_console", L"Open console here", L""},
+    {C::OpenInWindowsExplorer, L"open_in_windows_explorer", L"Open in Windows Explorer", L""},
+    {C::ShowMenu, L"show_menu", L"Options", L"Ctrl+,"},
 };
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<std::size_t>(C::Count_), "one row per command");
 

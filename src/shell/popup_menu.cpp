@@ -303,7 +303,7 @@ bool PopupMenu::Impl::Prepare(std::vector<MenuItem> newItems, std::function<void
 }
 
 void PopupMenu::ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RECT& monitor, std::function<void(int)> onChoose,
-                       bool preferAbove) {
+                       bool preferAbove, bool alignRight) {
     Impl& m = *impl_;
     if (!m.Prepare(std::move(items), std::move(onChoose))) return;
     const int width = m.Px(m.layout.widthDip + 2.0f * kShadowDip);
@@ -311,7 +311,8 @@ void PopupMenu::ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RE
     const int shadow = m.Px(kShadowDip);
     const int margin = m.Px(8.0f);
     const int gap = m.Px(4.0f);
-    const int left = std::clamp(static_cast<int>(anchor.left) - shadow, static_cast<int>(monitor.left) + margin - shadow,
+    const int wanted = alignRight ? static_cast<int>(anchor.right) - width + shadow : static_cast<int>(anchor.left) - shadow;
+    const int left = std::clamp(wanted, static_cast<int>(monitor.left) + margin - shadow,
                                 std::max(static_cast<int>(monitor.left) + margin - shadow,
                                          static_cast<int>(monitor.right) - margin - width + shadow));
     const int below = anchor.bottom + gap - shadow;

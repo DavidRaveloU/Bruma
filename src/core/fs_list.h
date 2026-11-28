@@ -12,6 +12,7 @@ struct FsEntry {
     std::wstring name;
     bool dir = false;
     bool hidden = false;
+    bool system = false; // the system attribute: shown only when system files are
     unsigned long long size = 0;
     long long modified = 0; // FILETIME ticks (100 ns since 1601), 0 when unknown
     std::wstring origin;    // Recycle Bin items only: the folder it was deleted from (`modified` is then the delete time)

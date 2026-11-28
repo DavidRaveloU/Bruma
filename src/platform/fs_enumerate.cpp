@@ -29,7 +29,8 @@ DirListing ListDirectory(const std::wstring& path, const std::atomic<bool>* canc
         core::FsEntry e;
         e.name = name;
         e.dir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        e.hidden = (data.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0;
+        e.hidden = (data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+        e.system = (data.dwFileAttributes & FILE_ATTRIBUTE_SYSTEM) != 0;
         e.size = e.dir ? 0 : (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
         e.modified = static_cast<long long>((static_cast<unsigned long long>(data.ftLastWriteTime.dwHighDateTime) << 32) |
                                             data.ftLastWriteTime.dwLowDateTime);

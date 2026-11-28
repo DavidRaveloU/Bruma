@@ -591,6 +591,7 @@ void MoveTabsTest() {
     CHECK(FindCommand(L"nope") == nullptr);
     CHECK(FindByKeys(L"ctrl + t") && FindByKeys(L"ctrl + t")->id == ExplorerCommand::NewTab);
     CHECK(FindByKeys(L"") == nullptr);
+    CHECK(FindByKeys(L"ctrl+,") && FindByKeys(L"ctrl+,")->id == ExplorerCommand::ShowMenu);
     // Every command: in enum order, named, labelled, and no two share a name or a default key.
     for (int i = 0; i < kExplorerCommandCount; ++i) {
         const CommandInfo& a = Commands()[i];
@@ -633,12 +634,13 @@ void ExplorerLayoutTests() {
         for (float h : {240.0f, 400.0f, 900.0f, 2160.0f}) {
             for (bool wanted : {true, false}) {
                 const ExplorerLayout l = ComputeExplorerLayout(w, h, wanted);
-                for (const D2D1_RECT_F* r : {&l.tabs, &l.back, &l.forward, &l.up, &l.view, &l.address, &l.filter, &l.info, &l.counts, &l.sidebar,
+                for (const D2D1_RECT_F* r : {&l.tabs, &l.back, &l.forward, &l.up, &l.view, &l.menu, &l.address, &l.filter, &l.info, &l.counts, &l.sidebar,
                                               &l.content, &l.header, &l.list, &l.status}) {
                     CHECK(inside(*r, w, h));
                 }
                 CHECK(l.address.right - l.address.left >= kExplorerAddressMinWDip);
                 CHECK(!overlap(l.back, l.forward) && !overlap(l.forward, l.up) && !overlap(l.up, l.address));
+                CHECK(!overlap(l.address, l.menu) && !overlap(l.tabs, l.menu));
                 CHECK(!l.filterShown || !overlap(l.address, l.filter));
                 CHECK(!overlap(l.address, l.view) && !overlap(l.address, l.filter));
                 CHECK(!overlap(l.filter, l.info) && !overlap(l.info, l.counts) && !overlap(l.counts, l.view) && !overlap(l.info, l.view));

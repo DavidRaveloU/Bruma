@@ -13,6 +13,7 @@ enum class ExplorerCommand {
     SortByName, SortByDate, SortByType, SortBySize, ReverseSort,
     SelectAll, InvertSelection, Open, OpenInNewTab, GoHome,
     Copy, Cut, Paste, Delete, DeletePermanently, NewFolder, NewFile, Undo, CopyPath, Rename,
+    ToggleExtensions, ToggleSystemFiles, OpenConsole, OpenInWindowsExplorer, ShowMenu,
     Count_,
 };
 
