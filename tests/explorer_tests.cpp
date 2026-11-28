@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "check.h"
+#include "core/explorer_choose.h"
 #include "core/explorer_commands.h"
 #include "core/explorer_session.h"
 #include "core/tooltip_place.h"
@@ -602,6 +603,45 @@ void MoveTabsTest() {
             CHECK(a.defaultKeys.empty() || a.defaultKeys != b.defaultKeys);
         }
     }
+}
+
+void ChooseTests() {
+    using namespace bruma::core;
+    // Patterns: ';' lists, * and ?, no case; empty and *.* match everything.
+    CHECK(MatchesPatterns(L"photo.PNG", L"*.png;*.jpg") && MatchesPatterns(L"a.jpg", L"*.png; *.jpg"));
+    CHECK(!MatchesPatterns(L"a.txt", L"*.png;*.jpg") && !MatchesPatterns(L"png", L"*.png"));
+    CHECK(MatchesPatterns(L"anything", L"") && MatchesPatterns(L"a.b", L"*.*") && MatchesPatterns(L"noext", L"*.*"));
+    CHECK(MatchesPatterns(L"data1.csv", L"data?.csv") && !MatchesPatterns(L"data12.csv", L"data?.csv"));
+    CHECK(MatchesPatterns(L"report.final.docx", L"*.docx") && MatchesPatterns(L"x", L";;*;"));
+    // File names.
+    CHECK(ValidFileName(L"a.txt") && ValidFileName(L".gitignore") && ValidFileName(L"my file (1).md"));
+    CHECK(!ValidFileName(L"") && !ValidFileName(L"a/b") && !ValidFileName(L"a:b") && !ValidFileName(L"a?") && !ValidFileName(L"x.") &&
+          !ValidFileName(L"x ") && !ValidFileName(L"a|b") && !ValidFileName(L"q\"z"));
+    // Default extension: only when the name has none.
+    CHECK(WithDefaultExt(L"note", L"txt") == L"note.txt" && WithDefaultExt(L"note.md", L"txt") == L"note.md");
+    CHECK(WithDefaultExt(L"note", L"") == L"note" && WithDefaultExt(L"", L"txt") == L"" && WithDefaultExt(L".env", L"txt") == L".env.txt");
+    CHECK(WithDefaultExt(L"end.", L"txt") == L"end.txt");
+    // The request survives the text round trip, tabs and new lines included.
+    ChooseRequest in;
+    in.kind = ChooseKind::Save;
+    in.title = L"Save as\tnow";
+    in.startDir = L"C:\\Users\\Ada";
+    in.fileName = L"a\nb.txt";
+    in.defaultExt = L"txt";
+    in.filters = {{L"Text", L"*.txt"}, {L"All", L"*.*"}};
+    in.filterIndex = 1;
+    in.owner = 123456789012ULL;
+    ChooseRequest out;
+    CHECK(ParseRequest(SerializeRequest(in), out));
+    CHECK(out.kind == ChooseKind::Save && out.title == in.title && out.startDir == in.startDir && out.fileName == in.fileName);
+    CHECK(out.defaultExt == L"txt" && out.filters.size() == 2 && out.filters[1].patterns == L"*.*" && out.filterIndex == 1 &&
+          out.owner == in.owner);
+    CHECK(!ParseRequest(L"title\tx\n", out)); // no kind: not a request
+    ChooseRequest odd;
+    CHECK(ParseRequest(L"kind\topen\nindex\t9\nfilter\tA\t*.a\n", odd) && odd.filterIndex == 0);
+    // The answer: one path per line, nothing when cancelled.
+    const std::vector<std::wstring> paths = {L"C:\\a b.txt", L"D:\\x\\y.md"};
+    CHECK(ParseResult(SerializeResult(paths)) == paths && ParseResult(L"").empty() && ParseResult(SerializeResult({})).empty());
 }
 
 void TooltipPlaceTests() {
@@ -1263,6 +1303,7 @@ void RunExplorerTests() {
     MoveTabsTest();
     ExplorerLayoutTests();
     TooltipPlaceTests();
+    ChooseTests();
     FileIconTests();
     SessionTests();
     BandTests();
