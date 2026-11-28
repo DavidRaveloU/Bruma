@@ -106,6 +106,11 @@ void SortAndFilterTests() {
     SortEntries(list, spec);
     CHECK(Names(list) == L"noext|a.png|c.PNG|b.txt|");
 
+    CHECK(FormatSize(0) == L"0 B" && FormatSize(512) == L"512 B");
+    CHECK(FormatSize(1536) == L"1.5 KB" && FormatSize(10 * 1024) == L"10 KB");
+    CHECK(FormatSize(5ull * 1024 * 1024) == L"5.0 MB" && FormatSize(3ull << 30) == L"3.0 GB");
+    CHECK(FormatSize(5ull << 40) == L"5.0 TB" && FormatSize(5000ull << 40) == L"5000 TB");
+
     // Filter: empty keeps everything in order; a query keeps matches, best first.
     list = {File(L"notes.txt"), File(L"README.md"), File(L"readme-old.md"), File(L"Café.txt")};
     std::vector<FilterHit> all = FilterEntries(list, L"");

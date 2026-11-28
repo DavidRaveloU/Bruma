@@ -49,4 +49,7 @@ struct FilterHit {
 // everything in list order.
 std::vector<FilterHit> FilterEntries(const std::vector<FsEntry>& entries, const std::wstring& query);
 
+// "512 B", "1.5 KB", "23 MB", "4.2 GB": 1024-based, one decimal below 10, none from 10 up.
+std::wstring FormatSize(unsigned long long bytes);
+
 } // namespace bruma::core

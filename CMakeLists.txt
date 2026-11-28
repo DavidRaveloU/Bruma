@@ -167,6 +167,7 @@ add_library(bruma_shell STATIC
     src/shell/color_picker.cpp
     src/shell/snip_tool.cpp
     src/shell/spotlight.cpp
+    src/shell/explorer.cpp
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
     src/shell/app_menu_panel.cpp

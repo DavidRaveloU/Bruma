@@ -1,0 +1,1228 @@
+#include "shell/explorer.h"
+
+#include <d2d1_3.h>
+#include <dwmapi.h>
+#include <dwrite.h>
+#include <shellapi.h>
+#include <windowsx.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cwchar>
+#include <cwctype>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include "core/explorer_commands.h"
+#include "core/explorer_tabs.h"
+#include "core/fs_list.h"
+#include "core/log.h"
+#include "core/nav_history.h"
+#include "core/selection.h"
+#include "core/text_edit.h"
+#include "gfx/device.h"
+#include "gfx/surface.h"
+#include "platform/focus.h"
+#include "platform/fs_enumerate.h"
+#include "platform/fs_watch.h"
+#include "platform/known_folders.h"
+#include "ui/explorer_layout.h"
+#include "ui/list_layout.h"
+#include "ui/theme.h"
+
+namespace bruma::shell {
+
+using Microsoft::WRL::ComPtr;
+namespace th = ui::theme;
+using core::ExplorerCommand;
+
+namespace {
+
+constexpr wchar_t kMessageClass[] = L"BrumaExplorerMessage";
+constexpr wchar_t kWindowClass[] = L"BrumaExplorerWindow";
+constexpr UINT kWmOpen = WM_APP + 1;    // lParam: new std::wstring*
+constexpr UINT kWmListed = WM_APP + 2;  // lParam: new Listed*
+constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed on disk)
+
+constexpr float kRowDip = 28.0f;
+constexpr float kSideRowDip = 30.0f;
+constexpr float kSideHeaderDip = 28.0f;
+constexpr float kRadius = 12.0f;
+constexpr float kPillRadius = 16.0f;
+
+enum class Focus { List, Address, Filter };
+
+struct Listed {
+    unsigned window = 0;
+    unsigned generation = 0;
+    platform::DirListing listing;
+};
+
+struct SideItem {
+    std::wstring label;
+    std::wstring path;
+    const wchar_t* glyph = nullptr; // null for a section header
+};
+
+std::wstring LeafName(const std::wstring& path) {
+    std::wstring p = path;
+    while (!p.empty() && p.back() == L'\\') p.pop_back();
+    if (p.empty()) return L"This PC";
+    const std::size_t cut = p.find_last_of(L'\\');
+    return cut == std::wstring::npos ? p : p.substr(cut + 1);
+}
+
+std::wstring JoinPath(const std::wstring& folder, const std::wstring& name) {
+    if (folder.empty()) return name;
+    return folder.back() == L'\\' ? folder + name : folder + L'\\' + name;
+}
+
+std::wstring FormatDate(long long ticks) {
+    if (ticks <= 0) return L"";
+    FILETIME ft{static_cast<DWORD>(ticks & 0xFFFFFFFF), static_cast<DWORD>(ticks >> 32)};
+    SYSTEMTIME utc{}, local{};
+    if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local)) return L"";
+    wchar_t text[32];
+    swprintf(text, 32, L"%04d-%02d-%02d %02d:%02d", local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute);
+    return text;
+}
+
+std::wstring TypeName(const core::FsEntry& e) {
+    if (e.dir) return L"Folder";
+    std::wstring ext = core::Extension(e.name);
+    if (ext.empty()) return L"File";
+    for (wchar_t& c : ext) c = static_cast<wchar_t>(towupper(c));
+    return ext + L" file";
+}
+
+// The name of a key as the command table spells it, or empty.
+std::wstring KeyName(WPARAM vk) {
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::wstring(1, static_cast<wchar_t>(vk));
+    if (vk >= VK_F1 && vk <= VK_F12) return L"F" + std::to_wstring(vk - VK_F1 + 1);
+    switch (vk) {
+    case VK_LEFT: return L"Left";
+    case VK_RIGHT: return L"Right";
+    case VK_UP: return L"Up";
+    case VK_DOWN: return L"Down";
+    case VK_HOME: return L"Home";
+    case VK_END: return L"End";
+    case VK_TAB: return L"Tab";
+    case VK_RETURN: return L"Enter";
+    case VK_ESCAPE: return L"Esc";
+    default: return L"";
+    }
+}
+
+std::wstring ClipboardText() {
+    std::wstring text;
+    if (!OpenClipboard(nullptr)) return text;
+    if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
+        if (const wchar_t* p = static_cast<const wchar_t*>(GlobalLock(data))) {
+            text = p;
+            GlobalUnlock(data);
+        }
+    }
+    CloseClipboard();
+    return text;
+}
+
+bool Inside(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
+
+D2D1_COLOR_F Alpha(D2D1_COLOR_F color, float alpha) {
+    color.a = alpha;
+    return color;
+}
+
+} // namespace
+
+struct Explorer::Impl {
+    HINSTANCE instance = nullptr;
+    std::thread thread;
+    std::atomic<DWORD> threadId{0};
+    HWND messageWindow = nullptr;
+
+    ComPtr<IDWriteFactory> dwrite;
+    gfx::Device device;
+    bool deviceReady = false;
+    ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, iconFont, iconFontSmall;
+
+    struct Win {
+        Impl* owner = nullptr;
+        unsigned id = 0;
+        HWND hwnd = nullptr;
+        gfx::Surface surface;
+        float dpi = 96.0f;
+        core::ExplorerTabs tabs;
+        core::Selection sel;
+        core::TypeAhead ahead;
+        core::TextEdit addressEdit, filterEdit;
+        Focus focus = Focus::List;
+        bool sidebarWanted = true;
+        std::vector<SideItem> side;
+        std::vector<core::FsEntry> raw, view;
+        bool loading = false;
+        unsigned long error = 0;
+        unsigned generation = 0;
+        std::shared_ptr<std::atomic<bool>> cancel;
+        platform::DirWatcher watcher;
+        int hoverRow = -1;
+        bool tracking = false;
+
+        explicit Win(std::wstring start) : tabs(std::move(start)) {}
+    };
+    std::vector<std::unique_ptr<Win>> windows;
+    unsigned nextId = 1;
+
+    // ================================================================ thread
+    void Run(std::atomic<bool>& ready) {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                            reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()));
+        const auto registerClass = [&](const wchar_t* name, WNDPROC proc, UINT style) {
+            WNDCLASSEXW windowClass{};
+            windowClass.cbSize = sizeof(windowClass);
+            windowClass.style = style;
+            windowClass.lpfnWndProc = proc;
+            windowClass.hInstance = instance;
+            windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            windowClass.lpszClassName = name;
+            RegisterClassExW(&windowClass);
+        };
+        registerClass(kMessageClass, MessageProc, 0);
+        registerClass(kWindowClass, WindowProc, CS_DBLCLKS);
+        messageWindow = CreateWindowExW(0, kMessageClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, this);
+        threadId = GetCurrentThreadId();
+        ready = true;
+
+        MSG message;
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        std::vector<HWND> open;
+        for (const auto& w : windows) open.push_back(w->hwnd);
+        for (HWND h : open) DestroyWindow(h);
+        windows.clear();
+        if (messageWindow) DestroyWindow(messageWindow);
+        font.Reset();
+        fontBold.Reset();
+        fontSmall.Reset();
+        iconFont.Reset();
+        iconFontSmall.Reset();
+        dwrite.Reset();
+        if (SUCCEEDED(com)) CoUninitialize();
+    }
+
+    static LRESULT CALLBACK MessageProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+        if (message == WM_NCCREATE) {
+            auto* self = static_cast<Impl*>(reinterpret_cast<const CREATESTRUCTW*>(lParam)->lpCreateParams);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        }
+        auto* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (self && message == kWmOpen) {
+            std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(lParam));
+            self->OpenWindow(*path);
+            return 0;
+        }
+        if (self && message == kWmListed) {
+            std::unique_ptr<Listed> listed(reinterpret_cast<Listed*>(lParam));
+            self->OnListed(*listed);
+            return 0;
+        }
+        if (self && message == kWmChanged) {
+            if (Win* w = self->Find(static_cast<unsigned>(wParam))) self->Reload(*w, true);
+            return 0;
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+
+    Win* Find(unsigned id) {
+        for (auto& w : windows) {
+            if (w->id == id) return w.get();
+        }
+        return nullptr;
+    }
+
+    // ================================================================ windows
+    void OpenWindow(const std::wstring& requested) {
+        if (!deviceReady) deviceReady = device.Create();
+        if (!deviceReady) {
+            core::Log(L"explorer: no graphics device");
+            return;
+        }
+        if (!font && !CreateFonts()) return;
+
+        std::wstring start = requested.empty() ? platform::HomeFolder() : requested;
+        auto win = std::make_unique<Win>(start);
+        win->owner = this;
+        win->id = nextId++;
+        BuildSidebar(*win);
+        Win* raw = win.get();
+        windows.push_back(std::move(win));
+
+        const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
+        const int offset = static_cast<int>((windows.size() - 1) % 8) * 28;
+        const int width = static_cast<int>(1100 * scale), height = static_cast<int>(700 * scale);
+        HWND hwnd = CreateWindowExW(0, kWindowClass, L"Files", WS_OVERLAPPEDWINDOW,
+                                    CW_USEDEFAULT, CW_USEDEFAULT, width, height, nullptr, nullptr, instance, raw);
+        if (!hwnd) {
+            core::Log(L"explorer: the window could not be created");
+            windows.pop_back();
+            return;
+        }
+        if (offset > 0) {
+            RECT r{};
+            GetWindowRect(hwnd, &r);
+            SetWindowPos(hwnd, nullptr, r.left + offset, r.top + offset, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        const BOOL dark = TRUE;
+        DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+        raw->dpi = static_cast<float>(GetDpiForWindow(hwnd));
+        ShowWindow(hwnd, SW_SHOW);
+        platform::BringToFront(hwnd);
+        Reload(*raw, false);
+    }
+
+    void BuildSidebar(Win& w) {
+        w.side.clear();
+        w.side.push_back({L"Places", L"", nullptr});
+        w.side.push_back({L"Home", platform::HomeFolder(), L""});
+        for (const platform::Place& p : platform::KnownFolders()) {
+            const wchar_t* glyph = L"";
+            if (p.label == L"Desktop") glyph = L"";
+            else if (p.label == L"Documents") glyph = L"";
+            else if (p.label == L"Downloads") glyph = L"";
+            else if (p.label == L"Music") glyph = L"";
+            else if (p.label == L"Pictures") glyph = L"";
+            else if (p.label == L"Videos") glyph = L"";
+            w.side.push_back({p.label, p.path, glyph});
+        }
+        w.side.push_back({L"This PC", L"", nullptr});
+        for (const platform::Drive& d : platform::Drives()) {
+            std::wstring label = d.root.substr(0, 2);
+            if (!d.label.empty()) label += L"  " + d.label;
+            w.side.push_back({label, d.root, L""});
+        }
+    }
+
+    bool CreateFonts() {
+        const auto make = [&](const wchar_t* family, float dip, DWRITE_FONT_WEIGHT weight, ComPtr<IDWriteTextFormat>& out) {
+            if (FAILED(dwrite->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                                dip, L"en-us", out.GetAddressOf()))) {
+                return;
+            }
+            out->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        };
+        make(th::UiFont, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, font);
+        make(th::UiFont, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, fontBold);
+        make(th::UiFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, fontSmall);
+        make(th::IconFont, 16.0f, DWRITE_FONT_WEIGHT_NORMAL, iconFont);
+        make(th::IconFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, iconFontSmall);
+        if (!(font && fontBold && fontSmall && iconFont && iconFontSmall)) {
+            core::Log(L"explorer: fonts could not be created");
+            return false;
+        }
+        return true;
+    }
+
+    void DestroyWin(HWND hwnd) {
+        for (auto it = windows.begin(); it != windows.end(); ++it) {
+            if ((*it)->hwnd != hwnd) continue;
+            Win& w = **it;
+            w.watcher.Stop();
+            if (w.cancel) w.cancel->store(true);
+            if (deviceReady) w.surface.Detach(device);
+            windows.erase(it);
+            return;
+        }
+    }
+
+    // ================================================================ loading
+    core::ExplorerTab& Tab(Win& w) { return w.tabs.Active(); }
+    const std::wstring& Path(Win& w) { return Tab(w).history.Current(); }
+
+    // Starts reading the active tab's folder. `keepFocus` remembers the entry under the focus so
+    // the selection survives a reload.
+    void Reload(Win& w, bool keepFocus) {
+        core::ExplorerTab& tab = Tab(w);
+        if (keepFocus && w.sel.Focus() >= 0 && static_cast<std::size_t>(w.sel.Focus()) < w.view.size()) {
+            tab.focusName = w.view[static_cast<std::size_t>(w.sel.Focus())].name;
+        }
+        if (w.cancel) w.cancel->store(true);
+        w.cancel = std::make_shared<std::atomic<bool>>(false);
+        ++w.generation;
+        w.loading = true;
+        w.error = 0;
+
+        const std::wstring path = Path(w);
+        SetWindowTextW(w.hwnd, (LeafName(path) + L" - Files").c_str());
+        w.watcher.Stop();
+        const unsigned id = w.id;
+        const HWND notify = messageWindow;
+        if (!path.empty()) w.watcher.Watch(path, [id, notify] { PostMessageW(notify, kWmChanged, id, 0); });
+
+        const unsigned generation = w.generation;
+        const auto cancel = w.cancel;
+        std::thread([id, generation, notify, path, cancel] {
+            auto listed = std::make_unique<Listed>();
+            listed->window = id;
+            listed->generation = generation;
+            if (path.empty()) { // "This PC": the drives
+                listed->listing.ok = true;
+                for (const platform::Drive& d : platform::Drives()) {
+                    core::FsEntry e;
+                    e.name = d.root;
+                    e.dir = true;
+                    listed->listing.entries.push_back(std::move(e));
+                }
+            } else {
+                listed->listing = platform::ListDirectory(path, cancel.get());
+            }
+            if (cancel->load()) return;
+            if (PostMessageW(notify, kWmListed, 0, reinterpret_cast<LPARAM>(listed.get()))) listed.release();
+        }).detach();
+        Paint(w);
+    }
+
+    void OnListed(Listed& listed) {
+        Win* w = Find(listed.window);
+        if (!w || listed.generation != w->generation) return;
+        w->loading = false;
+        w->error = listed.listing.ok ? 0 : listed.listing.error;
+        w->raw = std::move(listed.listing.entries);
+        Rebuild(*w);
+        Paint(*w);
+    }
+
+    // Applies hidden-files, filter and sort to the raw listing, then puts the focus back.
+    void Rebuild(Win& w) {
+        core::ExplorerTab& tab = Tab(w);
+        std::vector<core::FsEntry> shown;
+        shown.reserve(w.raw.size());
+        for (const core::FsEntry& e : w.raw) {
+            if (tab.showHidden || !e.hidden) shown.push_back(e);
+        }
+        if (!tab.filter.empty()) {
+            std::vector<core::FsEntry> ranked;
+            for (const core::FilterHit& hit : core::FilterEntries(shown, tab.filter)) ranked.push_back(shown[hit.index]);
+            w.view = std::move(ranked);
+        } else {
+            core::SortEntries(shown, tab.sort);
+            w.view = std::move(shown);
+        }
+        w.sel.Reset(w.view.size());
+        if (!tab.focusName.empty()) {
+            for (std::size_t i = 0; i < w.view.size(); ++i) {
+                if (w.view[i].name == tab.focusName) {
+                    w.sel.Click(i);
+                    break;
+                }
+            }
+        }
+        if (w.sel.Focus() < 0 && !tab.filter.empty() && !w.view.empty()) w.sel.Click(0);
+        tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll);
+        Reveal(w);
+    }
+
+    ui::ExplorerLayout Layout(Win& w) {
+        RECT client{};
+        GetClientRect(w.hwnd, &client);
+        const float scale = w.dpi / 96.0f;
+        return ui::ComputeExplorerLayout(client.right / scale, client.bottom / scale, w.sidebarWanted);
+    }
+
+    ui::ListMetrics Metrics(Win& w) {
+        const ui::ExplorerLayout l = Layout(w);
+        ui::ListMetrics m;
+        m.count = w.view.size();
+        m.cellHeight = kRowDip;
+        m.viewportWidth = l.list.right - l.list.left;
+        m.viewportHeight = l.list.bottom - l.list.top;
+        return m;
+    }
+
+    void Reveal(Win& w) {
+        if (w.sel.Focus() < 0) return;
+        core::ExplorerTab& tab = Tab(w);
+        tab.scroll = ui::ScrollToReveal(Metrics(w), static_cast<std::size_t>(w.sel.Focus()), tab.scroll);
+    }
+
+    // ================================================================ navigation
+    void GoTo(Win& w, const std::wstring& path, const std::wstring& focusName = L"") {
+        core::ExplorerTab& tab = Tab(w);
+        tab.history.Visit(path);
+        tab.focusName = focusName;
+        tab.scroll = 0;
+        tab.filter.clear();
+        w.filterEdit.SetText(L"");
+        w.focus = Focus::List;
+        Reload(w, false);
+    }
+
+    void GoBackOrForward(Win& w, bool back) {
+        core::ExplorerTab& tab = Tab(w);
+        const std::wstring from = tab.history.Current();
+        if (!(back ? tab.history.Back() : tab.history.Forward())) return;
+        tab.focusName = back ? LeafName(from) : L"";
+        tab.scroll = 0;
+        Reload(w, false);
+    }
+
+    void GoUp(Win& w) {
+        const std::wstring here = Path(w);
+        if (here.empty()) return;
+        const std::wstring parent = core::ParentPath(here);
+        GoTo(w, parent, parent.empty() ? here : LeafName(here));
+    }
+
+    void OpenEntry(Win& w, std::size_t row, bool newTab) {
+        if (row >= w.view.size()) return;
+        const core::FsEntry& e = w.view[row];
+        const std::wstring target = JoinPath(Path(w), e.name);
+        if (e.dir) {
+            if (newTab) {
+                w.tabs.Open(target);
+                SwitchedTab(w);
+            } else {
+                GoTo(w, target);
+            }
+        } else {
+            ShellExecuteW(w.hwnd, L"open", target.c_str(), nullptr, Path(w).c_str(), SW_SHOWNORMAL);
+        }
+    }
+
+    void SwitchedTab(Win& w) {
+        w.filterEdit.SetText(Tab(w).filter);
+        w.focus = Focus::List;
+        Reload(w, false);
+    }
+
+    void CommitAddress(Win& w) {
+        const std::wstring typed = core::ExpandPath(w.addressEdit.Text(), platform::HomeFolder(), platform::Environment);
+        w.focus = Focus::List;
+        if (typed.empty()) {
+            GoTo(w, L"");
+            return;
+        }
+        const DWORD attrs = GetFileAttributesW(typed.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            GoTo(w, typed);
+        } else if (attrs != INVALID_FILE_ATTRIBUTES) {
+            ShellExecuteW(w.hwnd, L"open", typed.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        } else {
+            Paint(w); // not a place: the field closes and the folder stays
+        }
+    }
+
+    void SetSort(Win& w, core::SortKey key) {
+        core::SortSpec& sort = Tab(w).sort;
+        if (sort.key == key) {
+            sort.ascending = !sort.ascending;
+        } else {
+            sort.key = key;
+            sort.ascending = key == core::SortKey::Name || key == core::SortKey::Type; // newest and biggest first
+        }
+        Reload(w, true);
+    }
+
+    void Execute(Win& w, ExplorerCommand command) {
+        core::ExplorerTab& tab = Tab(w);
+        switch (command) {
+        case ExplorerCommand::Back: GoBackOrForward(w, true); break;
+        case ExplorerCommand::Forward: GoBackOrForward(w, false); break;
+        case ExplorerCommand::Up: GoUp(w); break;
+        case ExplorerCommand::Refresh: Reload(w, true); break;
+        case ExplorerCommand::GoHome: GoTo(w, platform::HomeFolder()); break;
+        case ExplorerCommand::FocusAddress:
+            w.addressEdit.SetText(Path(w));
+            w.addressEdit.SelectAll();
+            w.focus = Focus::Address;
+            Paint(w);
+            break;
+        case ExplorerCommand::FocusFilter:
+            w.focus = Focus::Filter;
+            w.filterEdit.SelectAll();
+            Paint(w);
+            break;
+        case ExplorerCommand::ClearFilter:
+            if (w.focus == Focus::Address) {
+                w.focus = Focus::List;
+            } else if (!tab.filter.empty()) {
+                tab.filter.clear();
+                w.filterEdit.SetText(L"");
+                w.focus = Focus::List;
+                Rebuild(w);
+            } else {
+                w.focus = Focus::List;
+            }
+            Paint(w);
+            break;
+        case ExplorerCommand::NewTab:
+            w.tabs.Open(Path(w));
+            SwitchedTab(w);
+            break;
+        case ExplorerCommand::DuplicateTab:
+            w.tabs.Duplicate();
+            SwitchedTab(w);
+            break;
+        case ExplorerCommand::CloseTab:
+            if (w.tabs.Close(w.tabs.ActiveIndex())) SwitchedTab(w);
+            else DestroyWindow(w.hwnd); // frees `w`: nothing may touch it afterwards
+            break;
+        case ExplorerCommand::ReopenTab:
+            if (w.tabs.Reopen()) SwitchedTab(w);
+            break;
+        case ExplorerCommand::NextTab:
+            w.tabs.Next();
+            SwitchedTab(w);
+            break;
+        case ExplorerCommand::PreviousTab:
+            w.tabs.Previous();
+            SwitchedTab(w);
+            break;
+        case ExplorerCommand::NewWindow:
+            PostMessageW(messageWindow, kWmOpen, 0, reinterpret_cast<LPARAM>(new std::wstring(Path(w))));
+            break;
+        case ExplorerCommand::ToggleHidden:
+            tab.showHidden = !tab.showHidden;
+            tab.focusName = w.sel.Focus() >= 0 ? w.view[static_cast<std::size_t>(w.sel.Focus())].name : L"";
+            Rebuild(w);
+            Paint(w);
+            break;
+        case ExplorerCommand::ToggleSidebar:
+            w.sidebarWanted = !w.sidebarWanted;
+            Paint(w);
+            break;
+        case ExplorerCommand::ViewDetails:
+        case ExplorerCommand::ViewGrid: break; // the icon grid arrives with the thumbnails
+        case ExplorerCommand::SortByName: SetSort(w, core::SortKey::Name); break;
+        case ExplorerCommand::SortByDate: SetSort(w, core::SortKey::Modified); break;
+        case ExplorerCommand::SortByType: SetSort(w, core::SortKey::Type); break;
+        case ExplorerCommand::SortBySize: SetSort(w, core::SortKey::Size); break;
+        case ExplorerCommand::ReverseSort:
+            tab.sort.ascending = !tab.sort.ascending;
+            Reload(w, true);
+            break;
+        case ExplorerCommand::SelectAll:
+            w.sel.SelectAll();
+            Paint(w);
+            break;
+        case ExplorerCommand::InvertSelection:
+            w.sel.Invert();
+            Paint(w);
+            break;
+        case ExplorerCommand::Open:
+            if (w.sel.Focus() >= 0) OpenEntry(w, static_cast<std::size_t>(w.sel.Focus()), false);
+            break;
+        case ExplorerCommand::OpenInNewTab:
+            if (w.sel.Focus() >= 0) OpenEntry(w, static_cast<std::size_t>(w.sel.Focus()), true);
+            break;
+        default: break;
+        }
+    }
+
+    // ================================================================ geometry shared by paint and mouse
+    struct Chip {
+        D2D1_RECT_F rect{};
+        D2D1_RECT_F close{};
+    };
+
+    std::vector<Chip> TabChips(Win& w, const ui::ExplorerLayout& l) {
+        std::vector<Chip> chips;
+        const float count = static_cast<float>(w.tabs.Count());
+        const float room = (l.tabs.right - l.tabs.left) - 40.0f;
+        const float width = std::clamp(room / count - 4.0f, 84.0f, 200.0f);
+        float x = l.tabs.left;
+        for (std::size_t i = 0; i < w.tabs.Count(); ++i) {
+            Chip c;
+            c.rect = D2D1::RectF(x, l.tabs.top, x + width, l.tabs.bottom);
+            c.close = D2D1::RectF(c.rect.right - 26.0f, c.rect.top + 5.0f, c.rect.right - 4.0f, c.rect.bottom - 5.0f);
+            chips.push_back(c);
+            x += width + 4.0f;
+        }
+        return chips;
+    }
+
+    D2D1_RECT_F PlusButton(Win& w, const ui::ExplorerLayout& l) {
+        const std::vector<Chip> chips = TabChips(w, l);
+        const float x = chips.empty() ? l.tabs.left : chips.back().rect.right + 4.0f;
+        return D2D1::RectF(x, l.tabs.top + 3.0f, x + 28.0f, l.tabs.bottom - 3.0f);
+    }
+
+    struct Crumb {
+        D2D1_RECT_F rect;
+        std::wstring path;
+        std::wstring label;
+    };
+
+    float TextWidth(const std::wstring& text, IDWriteTextFormat* format) {
+        ComPtr<IDWriteTextLayout> layout;
+        dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, 4000.0f, 100.0f, layout.GetAddressOf());
+        DWRITE_TEXT_METRICS metrics{};
+        if (layout) layout->GetMetrics(&metrics);
+        return metrics.widthIncludingTrailingWhitespace;
+    }
+
+    // The clickable pieces of the path inside the address pill; the leading ones fall away when
+    // the path is too long.
+    std::vector<Crumb> Crumbs(Win& w, const D2D1_RECT_F& pill) {
+        std::vector<Crumb> out;
+        std::vector<core::Crumb> all = core::Breadcrumbs(Path(w));
+        if (all.empty()) all.push_back({L"This PC", L""});
+        const float avail = (pill.right - pill.left) - 28.0f - 8.0f;
+        std::vector<float> widths;
+        for (const core::Crumb& c : all) widths.push_back(TextWidth(c.label, font.Get()) + 14.0f);
+        float used = 0;
+        std::size_t first = all.size();
+        while (first > 0 && (first == all.size() || used + widths[first - 1] <= avail)) {
+            used += widths[first - 1] + 12.0f;
+            --first;
+        }
+        float x = pill.left + 28.0f;
+        for (std::size_t i = first; i < all.size(); ++i) {
+            const float width = std::max(0.0f, std::min(widths[i], pill.right - 6.0f - x));
+            out.push_back({D2D1::RectF(x, pill.top + 3.0f, x + width, pill.bottom - 3.0f), all[i].path, all[i].label});
+            x += width + 12.0f;
+        }
+        return out;
+    }
+
+    D2D1_RECT_F SideRowRect(Win& w, const ui::ExplorerLayout& l, std::size_t index) {
+        float y = l.sidebar.top + 8.0f;
+        for (std::size_t i = 0; i < index; ++i) y += w.side[i].glyph ? kSideRowDip : kSideHeaderDip;
+        const float h = w.side[index].glyph ? kSideRowDip : kSideHeaderDip;
+        return D2D1::RectF(l.sidebar.left + 8.0f, y, l.sidebar.right - 8.0f, y + h);
+    }
+
+    // ================================================================ painting
+    void Paint(Win& w) {
+        if (!w.hwnd) return;
+        RECT client{};
+        GetClientRect(w.hwnd, &client);
+        if (client.right <= 0 || client.bottom <= 0) return;
+        if (!w.surface.Valid()) {
+            if (!w.surface.Attach(device, w.hwnd, client.right, client.bottom, w.dpi)) return;
+        } else if (!w.surface.Resize(device, client.right, client.bottom)) {
+            return;
+        }
+        w.surface.Draw(device, [&](ID2D1DeviceContext* c, float, float) { Render(w, c); });
+    }
+
+    void Render(Win& w, ID2D1DeviceContext* c) {
+        ComPtr<ID2D1SolidColorBrush> brushHolder;
+        c->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), brushHolder.GetAddressOf());
+        if (!brushHolder) return;
+        ID2D1SolidColorBrush* b = brushHolder.Get();
+        const ui::ExplorerLayout l = Layout(w);
+        core::ExplorerTab& tab = Tab(w);
+
+        const auto fill = [&](const D2D1_RECT_F& r, float radius, D2D1_COLOR_F color) {
+            b->SetColor(color);
+            c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+        };
+        const auto text = [&](const std::wstring& s, IDWriteTextFormat* f, const D2D1_RECT_F& r, D2D1_COLOR_F color,
+                              DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+            b->SetColor(color);
+            f->SetTextAlignment(align);
+            c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        };
+        const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& r, D2D1_COLOR_F color, bool tiny = false) {
+            text(g, tiny ? iconFontSmall.Get() : iconFont.Get(), r, color, DWRITE_TEXT_ALIGNMENT_CENTER);
+        };
+
+        c->Clear(th::BarBg);
+
+        // Tabs.
+        const std::vector<Chip> chips = TabChips(w, l);
+        for (std::size_t i = 0; i < chips.size(); ++i) {
+            const bool active = i == w.tabs.ActiveIndex();
+            if (active) fill(chips[i].rect, 10.0f, th::GroupBg);
+            text(LeafName(w.tabs.At(i).history.Current()), active ? fontBold.Get() : font.Get(),
+                 D2D1::RectF(chips[i].rect.left + 12.0f, chips[i].rect.top, chips[i].close.left, chips[i].rect.bottom),
+                 active ? th::Text : th::TextDim);
+            if (w.tabs.Count() > 1) glyph(L"", chips[i].close, th::TextDim, true);
+        }
+        glyph(L"", PlusButton(w, l), th::TextDim, true);
+
+        // Toolbar: buttons and the address pill.
+        const auto button = [&](const D2D1_RECT_F& r, const wchar_t* g, bool enabled) {
+            glyph(g, r, enabled ? th::Text : Alpha(th::TextDim, 0.45f));
+        };
+        button(l.back, L"", tab.history.CanBack());
+        button(l.forward, L"", tab.history.CanForward());
+        button(l.up, L"", !Path(w).empty());
+
+        fill(l.address, kPillRadius, th::GroupBg);
+        if (w.focus == Focus::Address) {
+            DrawEdit(c, b, w.addressEdit, l.address, font.Get(), true);
+        } else {
+            glyph(Path(w).empty() ? L"" : L"",
+                  D2D1::RectF(l.address.left + 4.0f, l.address.top, l.address.left + 30.0f, l.address.bottom), th::Accent, true);
+            const std::vector<Crumb> crumbs = Crumbs(w, l.address);
+            for (std::size_t i = 0; i < crumbs.size(); ++i) {
+                text(crumbs[i].label, font.Get(), crumbs[i].rect, th::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+                if (i + 1 < crumbs.size()) {
+                    glyph(L"", D2D1::RectF(crumbs[i].rect.right - 2.0f, l.address.top, crumbs[i].rect.right + 12.0f, l.address.bottom),
+                          th::TextDim, true);
+                }
+            }
+        }
+        if (l.filterShown) {
+            fill(l.filter, kPillRadius, th::GroupBg);
+            glyph(L"", D2D1::RectF(l.filter.left + 4.0f, l.filter.top, l.filter.left + 30.0f, l.filter.bottom), th::TextDim, true);
+            const D2D1_RECT_F inner = D2D1::RectF(l.filter.left + 28.0f, l.filter.top, l.filter.right, l.filter.bottom);
+            if (w.focus == Focus::Filter || !tab.filter.empty()) {
+                DrawEdit(c, b, w.filterEdit, inner, font.Get(), w.focus == Focus::Filter);
+            } else {
+                text(L"Filter", font.Get(), D2D1::RectF(inner.left + 12.0f, inner.top, inner.right, inner.bottom), Alpha(th::TextDim, 0.7f));
+            }
+        }
+
+        // Sidebar.
+        if (l.sidebarShown) {
+            fill(l.sidebar, kRadius, th::GroupBg);
+            const std::wstring here = Path(w);
+            for (std::size_t i = 0; i < w.side.size(); ++i) {
+                const D2D1_RECT_F r = SideRowRect(w, l, i);
+                if (r.bottom > l.sidebar.bottom) break;
+                const SideItem& item = w.side[i];
+                if (!item.glyph) {
+                    text(item.label, fontSmall.Get(), D2D1::RectF(r.left + 10.0f, r.top + 6.0f, r.right, r.bottom), th::TextDim);
+                    continue;
+                }
+                const bool current = _wcsicmp(item.path.c_str(), here.c_str()) == 0;
+                if (current) fill(r, 8.0f, th::AccentSoft);
+                glyph(item.glyph, D2D1::RectF(r.left + 6.0f, r.top, r.left + 32.0f, r.bottom), current ? th::Text : th::Accent);
+                text(item.label, font.Get(), D2D1::RectF(r.left + 38.0f, r.top, r.right - 4.0f, r.bottom), th::Text);
+            }
+        }
+
+        // The folder card.
+        fill(l.content, kRadius, th::GroupBg);
+        const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
+        DrawHeader(c, b, w, l, cols);
+        DrawRows(c, b, w, l, cols);
+        DrawStatus(c, b, w, l);
+    }
+
+    void DrawEdit(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, core::TextEdit& edit, const D2D1_RECT_F& area,
+                  IDWriteTextFormat* format, bool focused) {
+        const D2D1_RECT_F r = D2D1::RectF(area.left + 12.0f, area.top, area.right - 8.0f, area.bottom);
+        const std::wstring& t = edit.Text();
+        const float selFrom = TextWidth(t.substr(0, edit.SelectionStart()), format);
+        const float selTo = TextWidth(t.substr(0, edit.SelectionEnd()), format);
+        if (focused && edit.HasSelection()) {
+            b->SetColor(th::AccentSoft);
+            c->FillRectangle(D2D1::RectF(r.left + selFrom, r.top + 6.0f, r.left + selTo, r.bottom - 6.0f), b);
+        }
+        b->SetColor(th::Text);
+        format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        c->DrawText(t.c_str(), static_cast<UINT32>(t.size()), format, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (focused) {
+            const float x = r.left + TextWidth(t.substr(0, edit.Caret()), format);
+            b->SetColor(th::Accent);
+            c->FillRectangle(D2D1::RectF(x, r.top + 7.0f, x + 1.5f, r.bottom - 7.0f), b);
+        }
+    }
+
+    void DrawHeader(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l, const ui::DetailColumns& cols) {
+        const core::SortSpec& sort = Tab(w).sort;
+        float x = l.header.left + 14.0f;
+        const auto column = [&](const wchar_t* title, float width, core::SortKey key, bool rightAlign) {
+            if (width <= 0) return;
+            const bool sorted = sort.key == key;
+            std::wstring label = title;
+            if (sorted) label += sort.ascending ? L"  ↑" : L"  ↓";
+            b->SetColor(sorted ? th::Text : th::TextDim);
+            fontSmall->SetTextAlignment(rightAlign ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
+            c->DrawText(label.c_str(), static_cast<UINT32>(label.size()), fontSmall.Get(),
+                        D2D1::RectF(x, l.header.top, x + width - 12.0f, l.header.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            x += width;
+        };
+        column(L"Name", cols.name - 14.0f, core::SortKey::Name, false);
+        column(L"Modified", cols.modified, core::SortKey::Modified, false);
+        column(L"Type", cols.type, core::SortKey::Type, false);
+        column(L"Size", cols.size, core::SortKey::Size, true);
+        b->SetColor(Alpha(th::TextDim, 0.25f));
+        c->FillRectangle(D2D1::RectF(l.header.left + 10.0f, l.header.bottom - 1.0f, l.header.right - 10.0f, l.header.bottom), b);
+    }
+
+    void DrawRows(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l, const ui::DetailColumns& cols) {
+        const ui::ListMetrics m = Metrics(w);
+        const float scroll = Tab(w).scroll;
+        c->PushAxisAlignedClip(l.list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        const ui::Range range = ui::VisibleRange(m, scroll);
+        for (std::size_t i = range.first; i < range.last; ++i) {
+            const core::FsEntry& e = w.view[i];
+            const float top = l.list.top + ui::CellTop(m, i, scroll);
+            const D2D1_RECT_F row = D2D1::RectF(l.list.left + 6.0f, top + 1.0f, l.list.right - 12.0f, top + kRowDip - 1.0f);
+            const bool selected = w.sel.IsSelected(i);
+            if (selected || static_cast<int>(i) == w.hoverRow) {
+                b->SetColor(selected ? th::AccentSoft : th::HoverBg);
+                c->FillRoundedRectangle(D2D1::RoundedRect(row, 8.0f, 8.0f), b);
+            }
+            if (static_cast<long>(i) == w.sel.Focus() && w.focus == Focus::List) {
+                b->SetColor(th::Accent);
+                c->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(row.left, row.top + 6.0f, row.left + 3.0f, row.bottom - 6.0f), 1.5f, 1.5f), b);
+            }
+            float x = l.list.left + 14.0f;
+            b->SetColor(e.dir ? th::Accent : th::TextDim);
+            iconFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            const wchar_t* g = e.dir ? (e.name.size() == 3 && e.name[1] == L':' ? L"" : L"") : L"";
+            c->DrawText(g, 1, iconFont.Get(), D2D1::RectF(x, row.top, x + 24.0f, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            const auto cell = [&](const std::wstring& s, float xLeft, float width, D2D1_COLOR_F color, bool right) {
+                if (width <= 0) return;
+                b->SetColor(color);
+                font->SetTextAlignment(right ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
+                c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), font.Get(),
+                            D2D1::RectF(xLeft, row.top, xLeft + width - 12.0f, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            };
+            cell(e.name, x + 32.0f, cols.name - 14.0f - 32.0f, th::Text, false);
+            x += cols.name - 14.0f;
+            cell(FormatDate(e.modified), x, cols.modified, th::TextDim, false);
+            x += cols.modified;
+            cell(TypeName(e), x, cols.type, th::TextDim, false);
+            x += cols.type;
+            cell(e.dir ? L"" : core::FormatSize(e.size), x, cols.size, th::TextDim, true);
+        }
+        // A thin scrollbar thumb, only when there is more than fits.
+        const ui::Thumb thumb = ui::ScrollThumb(m, scroll);
+        if (thumb.height > 0) {
+            b->SetColor(Alpha(th::TextDim, 0.4f));
+            c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l.list.right - 8.0f, l.list.top + thumb.top + 2.0f, l.list.right - 4.0f,
+                                                                  l.list.top + thumb.top + thumb.height - 2.0f),
+                                                      2.0f, 2.0f),
+                                    b);
+        }
+        c->PopAxisAlignedClip();
+        if (w.view.empty() && !w.loading) {
+            const std::wstring message = w.error ? L"This folder can't be opened"
+                                                 : (!Tab(w).filter.empty() ? L"No matches" : L"This folder is empty");
+            b->SetColor(th::TextDim);
+            font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            c->DrawText(message.c_str(), static_cast<UINT32>(message.size()), font.Get(), l.list, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
+
+    void DrawStatus(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l) {
+        std::wstring s;
+        if (w.loading) {
+            s = L"Loading...";
+        } else {
+            s = std::to_wstring(w.view.size()) + (w.view.size() == 1 ? L" item" : L" items");
+            if (w.sel.SelectedCount() > 0) {
+                unsigned long long bytes = 0;
+                for (std::size_t row : w.sel.Rows()) {
+                    if (row < w.view.size() && !w.view[row].dir) bytes += w.view[row].size;
+                }
+                s += L"   ·   " + std::to_wstring(w.sel.SelectedCount()) + L" selected";
+                if (bytes > 0) s += L"  (" + core::FormatSize(bytes) + L")";
+            }
+        }
+        b->SetColor(th::TextDim);
+        fontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), fontSmall.Get(),
+                    D2D1::RectF(l.status.left + 16.0f, l.status.top, l.status.right - 16.0f, l.status.bottom), b,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    // ================================================================ input
+    void ListKey(Win& w, WPARAM key, bool shift) {
+        const long page = ui::PageStep(Metrics(w));
+        switch (key) {
+        case VK_DOWN: w.sel.Move(1, shift); break;
+        case VK_UP: w.sel.Move(-1, shift); break;
+        case VK_NEXT: w.sel.Move(page, shift); break;
+        case VK_PRIOR: w.sel.Move(-page, shift); break;
+        case VK_HOME: w.sel.MoveTo(0, shift); break;
+        case VK_END: w.sel.MoveTo(w.view.empty() ? 0 : w.view.size() - 1, shift); break;
+        case VK_BACK: GoUp(w); return;
+        default: return;
+        }
+        Reveal(w);
+        Paint(w);
+    }
+
+    // The keys of a text field. Returns true when the key was used.
+    bool EditKey(core::TextEdit& edit, WPARAM key, bool ctrl, bool shift, bool& changed) {
+        changed = false;
+        switch (key) {
+        case VK_LEFT: edit.Left(ctrl, shift); return true;
+        case VK_RIGHT: edit.Right(ctrl, shift); return true;
+        case VK_HOME: edit.Home(shift); return true;
+        case VK_END: edit.End(shift); return true;
+        case VK_BACK: edit.Backspace(ctrl); changed = true; return true;
+        case VK_DELETE: edit.Delete(ctrl); changed = true; return true;
+        case 'A':
+            if (!ctrl) return false;
+            edit.SelectAll();
+            return true;
+        case 'V':
+            if (!ctrl) return false;
+            edit.Insert(ClipboardText());
+            changed = true;
+            return true;
+        default: return false;
+        }
+    }
+
+    void FilterChanged(Win& w) {
+        Tab(w).filter = w.filterEdit.Text();
+        Tab(w).focusName.clear();
+        Rebuild(w);
+    }
+
+    LRESULT OnKeyDown(Win& w, WPARAM key) {
+        const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
+
+        if (w.focus != Focus::List) {
+            core::TextEdit& edit = w.focus == Focus::Address ? w.addressEdit : w.filterEdit;
+            bool changed = false;
+            if (!alt && EditKey(edit, key, ctrl, shift, changed)) {
+                if (changed && w.focus == Focus::Filter) FilterChanged(w);
+                Paint(w);
+                return 0;
+            }
+            if (key == VK_RETURN && !ctrl) {
+                if (w.focus == Focus::Address) {
+                    CommitAddress(w);
+                } else {
+                    w.focus = Focus::List;
+                    Paint(w);
+                }
+                return 0;
+            }
+            if (key == VK_DOWN && w.focus == Focus::Filter) {
+                w.focus = Focus::List;
+                Paint(w);
+                return 0;
+            }
+        }
+
+        std::wstring chord;
+        if (ctrl) chord += L"Ctrl+";
+        if (shift) chord += L"Shift+";
+        if (alt) chord += L"Alt+";
+        const std::wstring name = KeyName(key);
+        if (!name.empty()) {
+            const core::CommandInfo* info = core::FindByKeys(chord + name);
+            // Plain keys stay with a text field while it has the focus, except Esc.
+            const bool fieldOwnsKey = w.focus != Focus::List && !ctrl && !alt && info && info->id != ExplorerCommand::ClearFilter;
+            if (info && !fieldOwnsKey) {
+                Execute(w, info->id); // may close the window: `w` is gone afterwards
+                return 0;
+            }
+        }
+        if (w.focus == Focus::List && !ctrl && !alt) ListKey(w, key, shift);
+        return 0;
+    }
+
+    void OnChar(Win& w, wchar_t ch) {
+        if (ch < 32 || ch == 127 || GetKeyState(VK_CONTROL) < 0) return;
+        if (w.focus == Focus::List) {
+            w.ahead.Type(ch, GetTickCount64());
+            const long hit = w.ahead.Find(w.view, w.sel.Focus());
+            if (hit >= 0) {
+                w.sel.Click(static_cast<std::size_t>(hit));
+                Reveal(w);
+                Paint(w);
+            }
+            return;
+        }
+        core::TextEdit& edit = w.focus == Focus::Address ? w.addressEdit : w.filterEdit;
+        edit.Insert(std::wstring(1, ch));
+        if (w.focus == Focus::Filter) FilterChanged(w);
+        Paint(w);
+    }
+
+    int RowAt(Win& w, float x, float y) {
+        const ui::ExplorerLayout l = Layout(w);
+        if (!Inside(l.list, x, y)) return -1;
+        return static_cast<int>(ui::HitCell(Metrics(w), x - l.list.left, y - l.list.top, Tab(w).scroll));
+    }
+
+    void OnMouseDown(Win& w, float x, float y, bool doubleClick, bool middle) {
+        const ui::ExplorerLayout l = Layout(w);
+        SetFocus(w.hwnd);
+
+        if (Inside(l.tabs, x, y)) {
+            const std::vector<Chip> chips = TabChips(w, l);
+            for (std::size_t i = 0; i < chips.size(); ++i) {
+                if (!Inside(chips[i].rect, x, y)) continue;
+                if (middle || (w.tabs.Count() > 1 && Inside(chips[i].close, x, y))) {
+                    if (w.tabs.Close(i)) SwitchedTab(w);
+                } else if (i != w.tabs.ActiveIndex()) {
+                    w.tabs.Activate(i);
+                    SwitchedTab(w);
+                }
+                return;
+            }
+            if (Inside(PlusButton(w, l), x, y)) Execute(w, ExplorerCommand::NewTab);
+            return;
+        }
+        if (middle) return;
+        if (Inside(l.back, x, y)) return Execute(w, ExplorerCommand::Back);
+        if (Inside(l.forward, x, y)) return Execute(w, ExplorerCommand::Forward);
+        if (Inside(l.up, x, y)) return Execute(w, ExplorerCommand::Up);
+        if (Inside(l.address, x, y) && w.focus != Focus::Address) {
+            for (const Crumb& crumb : Crumbs(w, l.address)) {
+                if (Inside(crumb.rect, x, y)) return GoTo(w, crumb.path);
+            }
+            return Execute(w, ExplorerCommand::FocusAddress);
+        }
+        if (l.filterShown && Inside(l.filter, x, y)) return Execute(w, ExplorerCommand::FocusFilter);
+        if (l.sidebarShown && Inside(l.sidebar, x, y)) {
+            for (std::size_t i = 0; i < w.side.size(); ++i) {
+                if (w.side[i].glyph && Inside(SideRowRect(w, l, i), x, y)) return GoTo(w, w.side[i].path);
+            }
+            return;
+        }
+        if (Inside(l.header, x, y)) {
+            const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
+            float edge = l.header.left + cols.name;
+            if (x < edge) return SetSort(w, core::SortKey::Name);
+            edge += cols.modified;
+            if (cols.modified > 0 && x < edge) return SetSort(w, core::SortKey::Modified);
+            edge += cols.type;
+            if (cols.type > 0 && x < edge) return SetSort(w, core::SortKey::Type);
+            if (cols.size > 0) SetSort(w, core::SortKey::Size);
+            return;
+        }
+        w.focus = Focus::List;
+        const int row = RowAt(w, x, y);
+        if (row < 0) {
+            w.sel.Clear();
+        } else if (doubleClick) {
+            return OpenEntry(w, static_cast<std::size_t>(row), false);
+        } else if (GetKeyState(VK_SHIFT) < 0) {
+            w.sel.Extend(static_cast<std::size_t>(row));
+        } else if (GetKeyState(VK_CONTROL) < 0) {
+            w.sel.Toggle(static_cast<std::size_t>(row));
+        } else {
+            w.sel.Click(static_cast<std::size_t>(row));
+        }
+        Paint(w);
+    }
+
+    LRESULT OnWindow(Win& w, UINT message, WPARAM wParam, LPARAM lParam) {
+        const float scale = w.dpi / 96.0f;
+        switch (message) {
+        case WM_ERASEBKGND: return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT paint;
+            BeginPaint(w.hwnd, &paint);
+            EndPaint(w.hwnd, &paint);
+            Paint(w);
+            return 0;
+        }
+        case WM_SIZE:
+            if (wParam != SIZE_MINIMIZED) {
+                core::ExplorerTab& tab = Tab(w);
+                tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll);
+                Paint(w);
+            }
+            return 0;
+        case WM_DPICHANGED: {
+            w.dpi = static_cast<float>(HIWORD(wParam));
+            const RECT* r = reinterpret_cast<const RECT*>(lParam);
+            SetWindowPos(w.hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            w.surface.Detach(device);
+            Paint(w);
+            return 0;
+        }
+        case WM_GETMINMAXINFO: {
+            auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+            info->ptMinTrackSize.x = static_cast<LONG>(480 * scale);
+            info->ptMinTrackSize.y = static_cast<LONG>(320 * scale);
+            return 0;
+        }
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN: return OnKeyDown(w, wParam);
+        case WM_CHAR: OnChar(w, static_cast<wchar_t>(wParam)); return 0;
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+            OnMouseDown(w, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale, message == WM_LBUTTONDBLCLK, false);
+            return 0;
+        case WM_MBUTTONDOWN: OnMouseDown(w, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale, false, true); return 0;
+        case WM_XBUTTONDOWN:
+            Execute(w, GET_XBUTTON_WPARAM(wParam) == XBUTTON1 ? ExplorerCommand::Back : ExplorerCommand::Forward);
+            return TRUE;
+        case WM_MOUSEMOVE: {
+            if (!w.tracking) {
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, w.hwnd, 0};
+                TrackMouseEvent(&track);
+                w.tracking = true;
+            }
+            const int row = RowAt(w, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale);
+            if (row != w.hoverRow) {
+                w.hoverRow = row;
+                Paint(w);
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            w.tracking = false;
+            if (w.hoverRow != -1) {
+                w.hoverRow = -1;
+                Paint(w);
+            }
+            return 0;
+        case WM_MOUSEWHEEL: {
+            core::ExplorerTab& tab = Tab(w);
+            const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
+            tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll - delta * 3.0f * kRowDip);
+            Paint(w);
+            return 0;
+        }
+        default: break;
+        }
+        return DefWindowProcW(w.hwnd, message, wParam, lParam);
+    }
+
+    static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+        if (message == WM_NCCREATE) {
+            auto* win = static_cast<Win*>(reinterpret_cast<const CREATESTRUCTW*>(lParam)->lpCreateParams);
+            win->hwnd = window; // CreateWindowExW has not returned yet
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(win));
+        }
+        auto* win = reinterpret_cast<Win*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (!win) return DefWindowProcW(window, message, wParam, lParam);
+        Impl* self = win->owner;
+        if (message == WM_NCDESTROY) {
+            const LRESULT result = DefWindowProcW(window, message, wParam, lParam);
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            self->DestroyWin(window);
+            return result;
+        }
+        return self->OnWindow(*win, message, wParam, lParam);
+    }
+};
+
+Explorer::Explorer() : impl_(std::make_unique<Impl>()) {}
+
+Explorer::~Explorer() { Stop(); }
+
+bool Explorer::Start(HINSTANCE instance) {
+    if (impl_->thread.joinable()) return true;
+    impl_->instance = instance;
+    std::atomic<bool> ready{false};
+    impl_->thread = std::thread([this, &ready] { impl_->Run(ready); });
+    while (!ready) std::this_thread::yield();
+    return impl_->messageWindow != nullptr;
+}
+
+void Explorer::Stop() {
+    if (!impl_->thread.joinable()) return;
+    PostThreadMessageW(impl_->threadId, WM_QUIT, 0, 0);
+    impl_->thread.join();
+}
+
+void Explorer::Open(const std::wstring& path) {
+    if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmOpen, 0, reinterpret_cast<LPARAM>(new std::wstring(path)));
+}
+
+} // namespace bruma::shell

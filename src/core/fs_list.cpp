@@ -1,5 +1,7 @@
 #include "core/fs_list.h"
 
+#include <cwchar>
+
 #include <algorithm>
 #include <cwctype>
 
@@ -90,6 +92,20 @@ std::vector<FilterHit> FilterEntries(const std::vector<FsEntry>& entries, const 
     }
     std::stable_sort(hits.begin(), hits.end(), [](const FilterHit& a, const FilterHit& b) { return a.score > b.score; });
     return hits;
+}
+
+std::wstring FormatSize(unsigned long long bytes) {
+    if (bytes < 1024) return std::to_wstring(bytes) + L" B";
+    static const wchar_t* const units[] = {L"KB", L"MB", L"GB", L"TB"};
+    double value = static_cast<double>(bytes) / 1024.0;
+    int unit = 0;
+    while (value >= 1024.0 && unit < 3) {
+        value /= 1024.0;
+        ++unit;
+    }
+    wchar_t text[32];
+    swprintf(text, 32, value < 10.0 ? L"%.1f %ls" : L"%.0f %ls", value, units[unit]);
+    return text;
 }
 
 } // namespace bruma::core

@@ -17,7 +17,7 @@ S6. Layers `core <- platform <- gfx <- ui <- shell <- app`; pure logic in `core`
 | T1 | S4 | inline | done | fs_list (7c58682), nav_history + selection (1d4e3cf), text_edit (this commit); 274021 checks, 0 failures; text_edit written before its test (no RED observed) |
 | T2 | S4 | inline | partial | fs_enumerate, fs_watch, known_folders done with scratch-dir tests (this commit); file_icons deferred to T5 where the grid needs it |
 | T3 | S4, S6 | inline | done | explorer_layout (floating cards, own look, sweep 320-4096 DIP), explorer_tabs, explorer_commands (this commit); 281534 checks, 0 failures; written before tests, no RED observed |
-| T4 | S4, S5 | inline | pending | shell/explorer window skeleton + hotkey |
+| T4 | S4, S5 | inline | done | shell/explorer + Win+E in main.cpp (this commit); live-verified by PrintWindow: browse, type-to-find, Enter, new tab, address bar, fuzzy filter. Window must not use WS_EX_NOREDIRECTIONBITMAP with a native frame (invisible). |
 | T5 | S4 | inline | pending | tabs, icon grid, sort, type-to-find, filter, session |
 | T6 | S4 | inline | pending | ADR 0021, README, DPI pass, independent verifier |
 

@@ -62,6 +62,7 @@
 #include "shell/color_picker.h"
 #include "shell/snip_tool.h"
 #include "shell/dock.h"
+#include "shell/explorer.h"
 #include "shell/spotlight.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
@@ -123,6 +124,7 @@ bruma::platform::Hotkeys gHotkeys;
 bruma::shell::SnipTool gSnip;
 bruma::shell::ColorPicker gPicker;
 bruma::shell::Spotlight gSpotlight;
+bruma::shell::Explorer gExplorer;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -155,6 +157,7 @@ constexpr UINT kLyricFrameMs = 16;
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
+constexpr int kHotkeyWinE = 3;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
@@ -385,6 +388,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
         if (wParam == kHotkeySnip) gSnip.Trigger();
         if (wParam == kHotkeyWinTap) gSpotlight.Trigger();
+        if (wParam == kHotkeyWinE) gExplorer.Open();
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -911,6 +915,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gPicker.Start(instance);
     gSpotlight.SetUpdates(&gUpdates);
     gSpotlight.Start(instance);
+    gExplorer.Start(instance);
     if (gSettings.GetBool("updates.check", true)) gUpdates.Start();
     gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
     const bool snipKey = gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true);
@@ -918,7 +923,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     const bool winKey = gSettings.GetBool("spotlight.win_key", true);
     if (snipKey) gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
     if (winKey) gHotkeys.AddWinTap(kHotkeyWinTap);
-    if (snipKey || winKey) {
+    // Win+E opens Bruma's file explorer instead of Windows'; `explorer.win_e=0` gives it back.
+    const bool winE = gSettings.GetBool("explorer.win_e", true);
+    if (winE) gHotkeys.Add({kHotkeyWinE, 'E', core::Modifiers{true, false, false, false}});
+    if (snipKey || winKey || winE) {
         if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
     }
     // Last: apps that were already running are told to send their icons again, and
@@ -935,6 +943,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gHotkeys.Stop();
     gSnip.Stop();
     gPicker.Stop();
+    gExplorer.Stop();
     gSpotlight.Stop();
     gUpdates.Stop();
     gSpectrum.Stop();
