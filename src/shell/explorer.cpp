@@ -116,8 +116,8 @@ std::wstring LeafName(const std::wstring& path) {
 
 std::wstring SessionPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-session.txt"); }
 
-std::wstring ReadSession() {
-    HANDLE file = CreateFileW(SessionPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+std::wstring ReadSession(const std::wstring& path = SessionPath()) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (file == INVALID_HANDLE_VALUE) return {};
     std::string bytes(16 * 1024, '\0'); // a session is a few lines; anything bigger is not ours
     DWORD read = 0;
@@ -129,16 +129,43 @@ std::wstring ReadSession() {
     return out;
 }
 
-void WriteSession(const std::wstring& text) {
+void WriteSession(const std::wstring& text, const std::wstring& path = SessionPath()) {
     core::EnsureDirectory(core::Join(core::RoamingAppData(), L"Bruma"));
     const int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
     std::string bytes(static_cast<std::size_t>(n), '\0');
     WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), bytes.data(), n, nullptr, nullptr);
-    HANDLE file = CreateFileW(SessionPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;
     DWORD written = 0;
     WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
     CloseHandle(file);
+}
+
+// How the listing is shown, kept apart from the session: the session is written when a window closes and a
+// file dialog runs in its own process, so the dialog would never see a toggle made in the explorer.
+struct ViewPrefs {
+    bool hidden = false, extensions = true, system = false;
+};
+
+std::wstring ViewPrefsPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-view.txt"); }
+
+ViewPrefs LoadViewPrefs() {
+    ViewPrefs prefs;
+    const std::wstring text = ReadSession(ViewPrefsPath());
+    const auto flag = [&](const wchar_t* key, bool fallback) {
+        const std::size_t at = text.find(key);
+        return at == std::wstring::npos || at + wcslen(key) >= text.size() ? fallback : text[at + wcslen(key)] == L'1';
+    };
+    prefs.hidden = flag(L"hidden=", prefs.hidden);
+    prefs.extensions = flag(L"extensions=", prefs.extensions);
+    prefs.system = flag(L"system=", prefs.system);
+    return prefs;
+}
+
+void SaveViewPrefs(const ViewPrefs& prefs) {
+    WriteSession(std::wstring(L"hidden=") + (prefs.hidden ? L"1" : L"0") + L"\nextensions=" + (prefs.extensions ? L"1" : L"0") +
+                     L"\nsystem=" + (prefs.system ? L"1" : L"0") + L"\n",
+                 ViewPrefsPath());
 }
 
 std::wstring JoinPath(const std::wstring& folder, const std::wstring& name) {
@@ -219,7 +246,7 @@ struct Explorer::Impl {
     bool tipReady = false;
     PopupMenu popup;
     bool popupReady = false;
-    bool showExtensions = true; // shortcut: these two are not saved with the session, they reset on launch
+    bool showExtensions = true; // kept in explorer-view.txt (ViewPrefs) so a file dialog opens the same way
     bool showSystem = false;
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
@@ -429,12 +456,20 @@ struct Explorer::Impl {
 
         std::wstring start = requested.empty() ? platform::HomeFolder() : requested;
         const bool first = windows.empty();
+        bool restored = false;
         auto win = std::make_unique<Win>(start);
         if (choose) win->choose = std::move(choose);
         if (first && requested.empty() && !win->choose) {
             const core::SessionState saved = core::ParseSession(ReadSession());
-            if (!saved.tabs.empty()) win->tabs = core::RestoreSession(saved, start);
+            if (!saved.tabs.empty()) {
+                win->tabs = core::RestoreSession(saved, start);
+                restored = true;
+            }
         }
+        const ViewPrefs prefs = LoadViewPrefs();
+        showExtensions = prefs.extensions;
+        showSystem = prefs.system;
+        if (!restored) Tab(*win).showHidden = prefs.hidden;
         win->owner = this;
         win->id = nextId++;
         BuildSidebar(*win);
@@ -879,16 +914,19 @@ struct Explorer::Impl {
             break;
         case ExplorerCommand::ToggleHidden:
             tab.showHidden = !tab.showHidden;
+            SaveViewPrefs({tab.showHidden, showExtensions, showSystem});
             tab.focusName = w.sel.Focus() >= 0 ? w.view[static_cast<std::size_t>(w.sel.Focus())].name : L"";
             Rebuild(w);
             Paint(w);
             break;
         case ExplorerCommand::ToggleExtensions:
             showExtensions = !showExtensions;
+            SaveViewPrefs({tab.showHidden, showExtensions, showSystem});
             Paint(w);
             break;
         case ExplorerCommand::ToggleSystemFiles:
             showSystem = !showSystem;
+            SaveViewPrefs({tab.showHidden, showExtensions, showSystem});
             tab.focusName = w.sel.Focus() >= 0 ? w.view[static_cast<std::size_t>(w.sel.Focus())].name : L"";
             Rebuild(w);
             Paint(w);
