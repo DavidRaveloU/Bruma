@@ -16,7 +16,7 @@ S5. Layers `core <- platform <- gfx <- ui <- shell <- app`; code, comments and U
 | P2 | S2,S4 | inline | done (verified: blocked, fixed in 4c41352, rechecked) | platform/file_ops: IFileOperation copy, move, trash, rename, create (scratch-dir tests) |
 | P3 | S2 | inline | done | core undo stack |
 | P4 | S2 | inline | done (8925e85, 3aa8309, 19b803f; verified, advisories fixed) | shell: commands, file clipboard, delete/rename/new, inline rename editor |
-| P5 | S2 | inline | done (verifier pending) | drag and drop |
+| P5 | S2 | inline | done (verified, advisories fixed) | drag and drop |
 | P6 | S2 | inline | pending | shell context menu |
 | P7 | S2 | inline | pending | Recycle Bin view, docs (ADR 0022), independent verifier |
 

@@ -237,6 +237,7 @@ struct Explorer::Impl {
         bool dragging = false;     // files are being dragged out of this window
         int dropRow = -1;          // the folder row files are being dragged over
         ULONGLONG dropSince = 0;   // since when the pointer rests on it
+        std::wstring dropFolder;   // where the last offer said the files would go
         int captionHover = 0;  // 1 minimize, 2 maximize, 3 close: the window buttons are drawn here, not by the system
         bool tracking = false;
 
@@ -1518,6 +1519,7 @@ struct Explorer::Impl {
             if (py < l.list.top + 24.0f) tab.scroll = ui::ClampScroll(Metrics(*w), tab.scroll - 16.0f);
             else if (py > l.list.bottom - 24.0f) tab.scroll = ui::ClampScroll(Metrics(*w), tab.scroll + 16.0f);
         }
+        w->dropFolder = aim.folder; // fixed now: opening the folder below reloads the list the row was found in
         const ULONGLONG now = GetTickCount64();
         if (aim.row != w->dropRow) {
             w->dropRow = aim.row;
@@ -1550,11 +1552,11 @@ struct Explorer::Impl {
     void OnDropped(unsigned id, const std::vector<std::wstring>& paths, platform::DropPoint at, unsigned long effect) {
         Win* w = Find(id);
         if (!w) return;
-        const DropAim aim = DropAimAt(*w, at, paths);
+        const std::wstring folder = w->dropFolder.empty() ? DropAimAt(*w, at, paths).folder : w->dropFolder;
         w->dropRow = -1;
         // The work starts after the drop returns: the data object is gone by then, and a conflict
         // question must not run inside the drag loop.
-        auto* job = new DropJob{paths, effect == platform::kDropMove, aim.folder};
+        auto* job = new DropJob{paths, effect == platform::kDropMove, folder};
         if (!PostMessageW(w->hwnd, kWmDrop, 0, reinterpret_cast<LPARAM>(job))) delete job;
         Paint(*w);
     }
@@ -1888,7 +1890,8 @@ struct Explorer::Impl {
         case WM_DESTROY: platform::RevokeFileDrop(w.hwnd); break;
         case kWmDrop: {
             std::unique_ptr<DropJob> job(reinterpret_cast<DropJob*>(lParam));
-            if (!w.busy) Transfer(w, job->paths, job->cut, job->folder, false);
+            if (w.busy) Note(w, L"Busy: the drop was not done");
+            else Transfer(w, job->paths, job->cut, job->folder, false);
             return 0;
         }
         case WM_CLOSE:
