@@ -691,7 +691,7 @@ int RunChooser(HINSTANCE instance) {
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     gSettings.Load();
-    platform::ApplyLanguage(gSettings.Get("language", "system"));
+    platform::ApplyLanguage(gSettings.Text("language"));
     if (!gExplorer.Start(instance)) return 2;
     int filter = -1;
     const std::vector<std::wstring> chosen = gExplorer.Choose(request, &filter);
@@ -749,7 +749,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         return 1;
     }
     gSettings.Load();
-    platform::ApplyLanguage(gSettings.Get("language", "system"));
+    platform::ApplyLanguage(gSettings.Text("language"));
     gAudio.Init();
     gAudio.InitCapture();
     gNetwork.Init();
@@ -761,7 +761,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // `debug.battery` in settings.ini pretends there is a battery, for machines
     // without one: "55" is 55% on battery, "55c" charging, "55a" plugged in, "15"
     // low. Delete the key to go back to the real state.
-    if (const std::string fake = gSettings.Get("debug.battery"); !fake.empty()) {
+    if (const std::string fake = gSettings.Text("debug.battery"); !fake.empty()) {
         core::BatteryState state;
         state.present = true;
         state.percent = std::clamp(atoi(fake.c_str()), 0, 100);
@@ -778,33 +778,33 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSpectrum.Start();
     // Saving the song to the Spotify library needs an app registered by the user: its client
     // id goes in settings.ini as `spotify.client_id`. Without one the heart is not shown.
-    gSpotify.Start(gSettings.Get("spotify.client_id"));
+    gSpotify.Start(gSettings.Text("spotify.client_id"));
     gTimers.Start();
     // A yellow dot beside the collapsed island while an app uses the microphone;
     // `mic.dot=0` in settings.ini turns it off.
-    gMicDot = gSettings.GetBool("mic.dot", true);
+    gMicDot = gSettings.Bool("mic.dot");
     // The folder the wallpaper tab shows; `wallpaper.dir` in settings.ini overrides it.
     {
-        const std::string folder = gSettings.Get("wallpaper.dir");
+        const std::string folder = gSettings.Text("wallpaper.dir");
         gWallpapers.SetFolder(folder.empty() ? bruma::platform::Wallpapers::DefaultFolder()
                                              : bruma::core::Utf8ToWide(folder));
         gWallpapers.Start();
     }
     // The lyrics ask lrclib.net for the song playing. `lyrics=0` in settings.ini turns them
     // off; `lyrics.offset` (ms) shifts the timing, positive for earlier.
-    if (gSettings.GetBool("lyrics", true)) {
+    if (gSettings.Bool("lyrics")) {
         gLyricsOn = true;
         gLyrics.Start();
-        gLyricsOffsetMs = std::atoi(gSettings.Get("lyrics.offset").c_str());
+        gLyricsOffsetMs = gSettings.Int("lyrics.offset");
         gMediaPage.SetLyricsOffsetMs(gLyricsOffsetMs);
     }
     // The island's weather asks the network, so it can be switched off in settings.ini
     // (`weather=0`) and pinned to a place (`weather.lat`, `weather.lon`) instead of
     // being found from the public IP.
-    if (gSettings.GetBool("weather", true)) {
+    if (gSettings.Bool("weather")) {
         bruma::platform::WeatherService::Place place;
-        const std::string lat = gSettings.Get("weather.lat");
-        const std::string lon = gSettings.Get("weather.lon");
+        const std::string lat = gSettings.Text("weather.lat");
+        const std::string lon = gSettings.Text("weather.lon");
         if (!lat.empty() && !lon.empty()) {
             char* latEnd = nullptr;
             char* lonEnd = nullptr;
@@ -855,7 +855,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     });
     // Do Not Disturb survives a restart. Set after the handler so the sound is
     // muted again too, not only the banner.
-    if (gSettings.GetBool("quiet", false)) gToast.SetQuiet(true);
+    if (gSettings.Bool("quiet")) gToast.SetQuiet(true);
     // Like Windows' own banner: a click opens the app that sent it and the
     // notification is handled, so it leaves the history too.
     gToast.SetClickHandler([](const core::NotificationEntry& entry) {
@@ -879,7 +879,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gPanels.Register(Slot::Bluetooth, gBluetoothPanel);
 
     if (!gTrayPanel.Create(gDevice, instance)) core::Log(L"app: tray panel create failed");
-    gTrayChoices = core::TrayChoices::Parse(gSettings.Get("tray.shown"));
+    gTrayChoices = core::TrayChoices::Parse(gSettings.Text("tray.shown"));
     gTrayPanel.SetProvider([] {
         std::vector<shell::TrayPanelEntry> entries;
         for (const core::TrayIcon& icon : gTray.Registry().Icons()) {
@@ -993,18 +993,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gExplorer.Start(instance);
     // Folders other programs open in Windows Explorer ("Show in folder") open here instead;
     // `explorer.take_folders=0` leaves them to Explorer.
-    if (gSettings.GetBool("explorer.take_folders", true)) {
+    if (gSettings.Bool("explorer.take_folders")) {
         gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
     }
-    if (gSettings.GetBool("updates.check", true)) gUpdates.Start();
-    gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
-    const bool snipKey = gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true);
+    if (gSettings.Bool("updates.check")) gUpdates.Start();
+    gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"));
+    const bool snipKey = gSnip.Start(instance) && gSettings.Bool("snip.intercept");
     // A tap of the Win key opens Spotlight instead of Windows' search; `spotlight.win_key=0` gives it back.
-    const bool winKey = gSettings.GetBool("spotlight.win_key", true);
+    const bool winKey = gSettings.Bool("spotlight.win_key");
     if (snipKey) gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
     if (winKey) gHotkeys.AddWinTap(kHotkeyWinTap);
     // Win+E opens Bruma's file explorer instead of Windows'; `explorer.win_e=0` gives it back.
-    const bool winE = gSettings.GetBool("explorer.win_e", true);
+    const bool winE = gSettings.Bool("explorer.win_e");
     if (winE) gHotkeys.Add({kHotkeyWinE, 'E', core::Modifiers{true, false, false, false}});
     if (snipKey || winKey || winE) {
         if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");

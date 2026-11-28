@@ -32,6 +32,7 @@ void ReportNear(const char* expression, const char* file, int line, double actua
 
 void RunBatteryTests();
 void RunI18nTests();
+void RunSettingsSchemaTests();
 void RunI18nSourceTests();
 void RunCalendarTests();
 void RunNamesTests();
@@ -97,6 +98,7 @@ void RunWifiConnectionTests();
 int main() {
     RunBatteryTests();
     RunI18nTests();
+    RunSettingsSchemaTests();
     RunI18nSourceTests();
     RunCalendarTests();
     RunNamesTests();

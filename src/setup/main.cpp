@@ -623,7 +623,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     {
         bruma::platform::SettingsStore settings; // the language the user picked in Bruma, else Windows'
         settings.Load();
-        bruma::platform::ApplyLanguage(settings.Get("language", "system"));
+        bruma::platform::ApplyLanguage(settings.Text("language"));
     }
     Options options;
     if (!ParseArguments(options)) {

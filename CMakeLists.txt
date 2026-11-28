@@ -52,6 +52,7 @@ add_library(bruma_core STATIC
     src/core/brightness.cpp
     src/core/power_action.cpp
     src/core/settings.cpp
+    src/core/settings_schema.cpp
     src/core/i18n.cpp
     src/core/lang/registry.cpp
     src/core/tray_registry.cpp
@@ -290,6 +291,7 @@ add_executable(bruma_tests
     tests/spotlight_tests.cpp
     tests/explorer_tests.cpp
     tests/i18n_tests.cpp
+    tests/settings_schema_tests.cpp
     tests/i18n_source_tests.cpp
     tests/update_tests.cpp
     tests/calendar_layout_tests.cpp

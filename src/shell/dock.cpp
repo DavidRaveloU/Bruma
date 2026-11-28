@@ -699,7 +699,7 @@ Dock::~Dock() { Stop(); }
 bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStore& settings, platform::WindowsTaskbar* taskbar,
                  platform::Media* media) {
     if (impl_->running) return true;
-    if (!settings.GetBool("dock.enabled", true)) {
+    if (!settings.Bool("dock.enabled")) {
         core::Log(L"dock: disabled by dock.enabled");
         return false;
     }
@@ -707,7 +707,7 @@ bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStor
     impl_->device = &device;
     impl_->settings = &settings;
     impl_->taskbar = taskbar;
-    impl_->pins = core::ParseDockPins(settings.Get(kPinsKey));
+    impl_->pins = core::ParseDockPins(settings.Text(kPinsKey));
     if (!impl_->Create()) {
         core::Log(L"dock: window could not be created");
         return false;

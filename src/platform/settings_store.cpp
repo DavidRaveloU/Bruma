@@ -74,16 +74,45 @@ bool SettingsStore::Save() const {
     return true;
 }
 
+void SettingsStore::Notify(const std::string& key) const {
+    for (const Listener& listener : listeners_) listener(key);
+}
+
 void SettingsStore::Set(const std::string& key, const std::string& value) {
-    if (values_.Set(key, value)) Save();
+    if (values_.Set(key, value)) {
+        Save();
+        Notify(key);
+    }
 }
 
 void SettingsStore::SetBool(const std::string& key, bool value) {
-    if (values_.SetBool(key, value)) Save();
+    if (values_.SetBool(key, value)) {
+        Save();
+        Notify(key);
+    }
 }
 
 void SettingsStore::Remove(const std::string& key) {
-    if (values_.Remove(key)) Save();
+    if (values_.Remove(key)) {
+        Save();
+        Notify(key);
+    }
+}
+
+bool SettingsStore::Change(const std::string& key, const std::string& value) {
+    if (!core::ValidSetting(key, value)) return false;
+    if (values_.Set(key, value)) {
+        Save();
+        Notify(key);
+    }
+    return true;
+}
+
+void SettingsStore::Reset(const std::string& group) {
+    const std::vector<std::string> changed = core::ResetSettings(values_, group);
+    if (changed.empty()) return;
+    Save();
+    for (const std::string& key : changed) Notify(key);
 }
 
 } // namespace bruma::platform
