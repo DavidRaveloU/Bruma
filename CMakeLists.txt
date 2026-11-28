@@ -59,6 +59,7 @@ add_library(bruma_core STATIC
     src/core/log.cpp
     src/core/notification.cpp
     src/core/ordinal.cpp
+    src/core/fs_list.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
     src/core/wifi_network.cpp
@@ -249,6 +250,7 @@ add_executable(bruma_tests
     tests/menu_layout_tests.cpp
     tests/snip_tests.cpp
     tests/spotlight_tests.cpp
+    tests/explorer_tests.cpp
     tests/update_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
