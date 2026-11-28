@@ -22,6 +22,7 @@
 
 #include "core/explorer_choose.h"
 #include "core/explorer_commands.h"
+#include "core/explorer_pins.h"
 #include "core/explorer_session.h"
 #include "core/explorer_tabs.h"
 #include "core/file_plan.h"
@@ -103,6 +104,7 @@ struct SideItem {
     std::wstring label;
     std::wstring path;
     const wchar_t* glyph = nullptr; // null for a section header
+    bool pinned = false;            // a folder the user pinned
 };
 
 std::wstring LeafName(const std::wstring& path) {
@@ -113,6 +115,8 @@ std::wstring LeafName(const std::wstring& path) {
     const std::size_t cut = p.find_last_of(L'\\');
     return cut == std::wstring::npos ? p : p.substr(cut + 1);
 }
+
+std::wstring PinsPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-pins.txt"); }
 
 std::wstring SessionPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-session.txt"); }
 
@@ -258,6 +262,7 @@ struct Explorer::Impl {
     platform::FileIcons icons;
     std::atomic<int> tasks{0}; // background operations still running
     std::atomic<bool> iconsPosted{false};
+    core::Pins pins; // the folders pinned to every sidebar
     std::vector<platform::Drive> drives; // read off the UI thread: an offline network drive can take a long time
     std::map<std::uint64_t, ComPtr<ID2D1Bitmap>> bitmaps; // GPU copies of icons, by FileImage::id
 
@@ -484,6 +489,7 @@ struct Explorer::Impl {
         for (std::size_t t = 0; t < win->tabs.Count(); ++t) win->tabs.At(t).showHidden = prefs.hidden; // the setting is global
         win->owner = this;
         win->id = nextId++;
+        LoadPins();
         BuildSidebar(*win);
         Win* raw = win.get();
         windows.push_back(std::move(win));
@@ -537,8 +543,55 @@ struct Explorer::Impl {
         Reload(*raw, false);
     }
 
+    // ---------------------------------------------------------------- pinned folders
+    // Read again whenever a window opens or a pin changes, so a file dialog and the explorer, which are separate
+    // programs, see each other's pins.
+    static bool IsFolder(const std::wstring& path) {
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
+
+    void LoadPins() { pins = core::ParsePins(ReadSession(PinsPath())); }
+
+    void ChangePins(const std::function<void(core::Pins&)>& change) {
+        LoadPins(); // another program may have changed them since
+        change(pins);
+        WriteSession(core::SerializePins(pins), PinsPath());
+        for (auto& win : windows) {
+            BuildSidebar(*win);
+            Paint(*win);
+        }
+    }
+
+    void PinFolders(const std::vector<std::wstring>& folders, std::size_t at) {
+        std::vector<std::wstring> dirs;
+        for (const std::wstring& f : folders) {
+            if (IsFolder(f)) dirs.push_back(f);
+        }
+        if (!dirs.empty()) ChangePins([&](core::Pins& list) { core::PinAt(list, dirs, at); });
+    }
+
+    void TogglePinned(const std::wstring& folder) {
+        ChangePins([&](core::Pins& list) { core::TogglePin(list, folder); });
+    }
+
+    // Pins follow a folder that was renamed or moved, as Windows' Quick Access does.
+    void FollowPins(const std::wstring& from, const std::wstring& to) {
+        LoadPins();
+        if (!core::FollowMoved(pins, from, to)) return;
+        ChangePins([](core::Pins&) {});
+    }
+
     void BuildSidebar(Win& w) {
         w.side.clear();
+        if (!pins.empty()) {
+            w.side.push_back({L"Pinned", L"", nullptr});
+            for (const std::wstring& pin : pins) {
+                SideItem item{LeafName(pin), pin, L""};
+                item.pinned = true;
+                w.side.push_back(std::move(item));
+            }
+        }
         w.side.push_back({L"Places", L"", nullptr});
         w.side.push_back({L"Home", platform::HomeFolder(), L""});
         for (const platform::Place& p : platform::KnownFolders()) {
@@ -1775,6 +1828,7 @@ struct Explorer::Impl {
                 for (const core::PlannedItem& item : items) {
                     entry.replacedSomething = entry.replacedSomething || item.replace;
                     entry.pairs.push_back({item.source, JoinPath(dest, item.destName)});
+                    if (cut) FollowPins(item.source, JoinPath(dest, item.destName));
                 }
                 win.undo.Push(std::move(entry));
                 if (cut && fromClipboard) platform::ClearClipboard(win.hwnd); // what was cut is no longer where it was
@@ -1889,7 +1943,10 @@ struct Explorer::Impl {
         w.focus = Focus::List;
         platform::OpResult result;
         Busy(w, [&] { result = platform::RenameItem(from, name, OwnedBy(w)); });
-        if (result.ok) w.undo.Push({core::UndoKind::Rename, {{from, to}}, false, L"Rename " + w.renameFrom});
+        if (result.ok) {
+            w.undo.Push({core::UndoKind::Rename, {{from, to}}, false, L"Rename " + w.renameFrom});
+            FollowPins(from, to);
+        }
         Finish(w, result, L"Renamed to " + name, name);
     }
 
@@ -2228,8 +2285,15 @@ struct Explorer::Impl {
         items.push_back(Row(7, L"Move to Recycle Bin", L"\uE74D", ExplorerCommand::Delete));
         items.back().danger = true;
         items.push_back(Rule());
+        std::wstring pinTarget;
+        if (folder) pinTarget = JoinPath(Path(w), w.view[static_cast<std::size_t>(row)].name);
+        if (folder) {
+            items.push_back(Row(9, core::IsPinned(pins, pinTarget) ? L"Unpin from sidebar" : L"Pin to sidebar", L"\uE840"));
+            items.push_back(Rule());
+        }
         items.push_back(Row(8, L"More options...", L"\uE712"));
-        OpenMenuAt(w, screen, std::move(items), [this, screen](Win& win, int chosen) {
+        OpenMenuAt(w, screen, std::move(items), [this, screen, pinTarget](Win& win, int chosen) {
+            if (chosen == 9) return TogglePinned(pinTarget);
             static const ExplorerCommand commands[] = {ExplorerCommand::Open,   ExplorerCommand::OpenInNewTab, ExplorerCommand::Cut,
                                                        ExplorerCommand::Copy,   ExplorerCommand::CopyPath,     ExplorerCommand::Rename,
                                                        ExplorerCommand::Delete};
@@ -2257,6 +2321,42 @@ struct Explorer::Impl {
         else if (verb == L"open") Execute(w, ExplorerCommand::Open);
     }
 
+    // A right click on a sidebar row: open it, or pin it / unpin and reorder it.
+    void ShowSidebarMenu(Win& w, POINT screen) {
+        POINT client = screen;
+        ScreenToClient(w.hwnd, &client);
+        const float scale = w.dpi / 96.0f;
+        const float x = static_cast<float>(client.x) / scale, y = static_cast<float>(client.y) / scale;
+        const ui::ExplorerLayout l = Layout(w);
+        for (std::size_t i = 0; i < w.side.size(); ++i) {
+            if (!w.side[i].glyph || !Inside(SideRowRect(w, l, i), x, y)) continue;
+            const SideItem item = w.side[i]; // a pin change rebuilds the list
+            if (item.path.empty() || item.path.rfind(L"::", 0) == 0) return; // "This PC" and the bin are not folders to pin
+            const std::size_t index = i - 1; // pinned rows follow their header
+            std::vector<MenuItem> items;
+            items.push_back(Row(1, L"Open", L""));
+            items.push_back(Row(2, L"Open in new tab", L""));
+            items.push_back(Rule());
+            if (item.pinned) {
+                items.push_back(Row(3, L"Unpin from sidebar", L""));
+                items.push_back(Row(4, L"Move up", L"", index > 0));
+                items.push_back(Row(5, L"Move down", L"", index + 1 < pins.size()));
+            } else {
+                items.push_back(Row(3, L"Pin to sidebar", L""));
+            }
+            OpenMenuAt(w, screen, std::move(items), [this, item, index](Win& win, int chosen) {
+                if (chosen == 1) GoTo(win, item.path);
+                else if (chosen == 2) {
+                    win.tabs.Open(item.path);
+                    SwitchedTab(win);
+                } else if (chosen == 3) TogglePinned(item.path);
+                else if (chosen == 4) ChangePins([&](core::Pins& list) { core::MovePin(list, index, -1); });
+                else if (chosen == 5) ChangePins([&](core::Pins& list) { core::MovePin(list, index, 1); });
+            });
+            return;
+        }
+    }
+
     void BackgroundMenu(Win& w, POINT screen) {
         const bool inFolder = !Path(w).empty();
         const bool filesOnClipboard = IsClipboardFormatAvailable(CF_HDROP) != 0;
@@ -2269,7 +2369,10 @@ struct Explorer::Impl {
         items.push_back(Rule());
         items.push_back(Row(5, L"Copy path", L"\uE71B", ExplorerCommand::CopyPath, inFolder));
         items.push_back(Row(6, L"Select all", L"\uE8B3", ExplorerCommand::SelectAll));
+        items.push_back(Rule());
+        items.push_back(Row(7, core::IsPinned(pins, Path(w)) ? L"Unpin this folder" : L"Pin this folder", L"\uE840", inFolder));
         OpenMenuAt(w, screen, std::move(items), [this](Win& win, int chosen) {
+            if (chosen == 7) return TogglePinned(Path(win));
             static const ExplorerCommand commands[] = {ExplorerCommand::NewFolder, ExplorerCommand::NewFile,  ExplorerCommand::Paste,
                                                        ExplorerCommand::Refresh,   ExplorerCommand::CopyPath, ExplorerCommand::SelectAll};
             if (chosen >= 1 && chosen <= 6) Execute(win, commands[chosen - 1]);
@@ -2443,9 +2546,29 @@ struct Explorer::Impl {
         return aim;
     }
 
+    // Folders dropped on the sidebar are pinned, not copied or moved: where in the pins they go, or none when the
+    // drop is elsewhere or holds a file.
+    std::optional<std::size_t> SidebarDropAt(Win& w, const std::vector<std::wstring>& paths, platform::DropPoint at) {
+        const ui::ExplorerLayout l = Layout(w);
+        POINT p{at.x, at.y};
+        ScreenToClient(w.hwnd, &p);
+        const float scale = w.dpi / 96.0f;
+        const float x = static_cast<float>(p.x) / scale, y = static_cast<float>(p.y) / scale;
+        if (!l.sidebarShown || !Inside(l.sidebar, x, y)) return std::nullopt;
+        if (paths.empty() || !std::all_of(paths.begin(), paths.end(), IsFolder)) return std::nullopt;
+        for (std::size_t i = 0; i < w.side.size(); ++i) {
+            if (w.side[i].pinned && Inside(SideRowRect(w, l, i), x, y)) return i - 1; // before the row it is dropped on
+        }
+        return pins.size();
+    }
+
     unsigned long OnDropOver(unsigned id, const std::vector<std::wstring>& paths, platform::DropPoint at, unsigned long keys,
                              unsigned long allowed) {
         Win* w = Find(id);
+        if (w && SidebarDropAt(*w, paths, at)) {
+            // Never "move": the program that dragged them would delete them.
+            return (allowed & platform::kDropLink) ? platform::kDropLink : platform::kDropCopy;
+        }
         if (!w || w->busy || Virtual(*w) || paths.empty()) return 0; // "This PC" and the bin take nothing
         const DropAim aim = DropAimAt(*w, at, paths);
         const float scale = w->dpi / 96.0f;
@@ -2505,6 +2628,11 @@ struct Explorer::Impl {
     void OnDropped(unsigned id, const std::vector<std::wstring>& paths, platform::DropPoint at, unsigned long effect) {
         Win* w = Find(id);
         if (!w) return;
+        if (const std::optional<std::size_t> pinAt = SidebarDropAt(*w, paths, at)) {
+            w->dropRow = -1;
+            PinFolders(paths, *pinAt);
+            return;
+        }
         const std::wstring folder = w->dropFolder.empty() ? DropAimAt(*w, at, paths).folder : w->dropFolder;
         w->dropRow = -1;
         // An archiver (WinRAR, 7-Zip) hands over temporary files and deletes them as soon as the drop
@@ -2910,7 +3038,12 @@ struct Explorer::Impl {
             } else {
                 POINT client = at;
                 ScreenToClient(w.hwnd, &client);
-                if (!Inside(l.list, static_cast<float>(client.x) / scale, static_cast<float>(client.y) / scale)) break;
+                const float cx = static_cast<float>(client.x) / scale, cy = static_cast<float>(client.y) / scale;
+                if (l.sidebarShown && Inside(l.sidebar, cx, cy)) {
+                    ShowSidebarMenu(w, at);
+                    return 0;
+                }
+                if (!Inside(l.list, cx, cy)) break;
             }
             ShowContextMenu(w, at, fromKeyboard);
             return 0;

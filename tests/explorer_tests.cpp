@@ -15,6 +15,7 @@
 #include "check.h"
 #include "core/explorer_choose.h"
 #include "core/explorer_commands.h"
+#include "core/explorer_pins.h"
 #include "core/explorer_session.h"
 #include "core/tooltip_place.h"
 #include "platform/dialog_hook.h"
@@ -1359,6 +1360,46 @@ void FileClipboardTests() {
 
 } // namespace
 
+void PinTests() {
+    using namespace bruma::core;
+    Pins pins;
+    TogglePin(pins, L"C:\\Work");
+    TogglePin(pins, L"C:\\Play\\");
+    CHECK(pins.size() == 2 && pins[1] == L"C:\\Play"); // a trailing backslash is not part of the folder
+    CHECK(IsPinned(pins, L"c:\\work\\"));              // case and a trailing backslash do not make another folder
+    TogglePin(pins, L"c:\\WORK");
+    CHECK(pins.size() == 1 && pins[0] == L"C:\\Play"); // pinning a pinned folder unpins it
+    TogglePin(pins, L"");
+    CHECK(pins.size() == 1);                           // nothing is not a folder
+    TogglePin(pins, L"D:\\");
+    CHECK(pins[1] == L"D:\\");                         // a drive root keeps its backslash
+
+    Pins order = {L"C:\\a", L"C:\\b", L"C:\\c"};
+    PinAt(order, {L"C:\\c", L"C:\\new"}, 0);
+    CHECK((order == Pins{L"C:\\c", L"C:\\new", L"C:\\a", L"C:\\b"})); // a pinned one moves, a new one is added, both before the position
+    PinAt(order, {L"C:\\x"}, 99);
+    CHECK(order.back() == L"C:\\x");                   // past the end is the end
+
+    Pins steps = {L"C:\\a", L"C:\\b", L"C:\\c"};
+    MovePin(steps, 1, -1);
+    CHECK((steps == Pins{L"C:\\b", L"C:\\a", L"C:\\c"}));
+    MovePin(steps, 0, -1);
+    MovePin(steps, 2, 1);
+    CHECK((steps == Pins{L"C:\\b", L"C:\\a", L"C:\\c"})); // the ends stay put
+    MovePin(steps, 7, 1);
+    CHECK(steps.size() == 3);                          // an index out of range changes nothing
+
+    Pins follow = {L"C:\\Work", L"C:\\Work\\sub", L"C:\\Workshop", L"C:\\Other"};
+    CHECK(FollowMoved(follow, L"C:\\Work", L"C:\\Jobs"));
+    CHECK((follow == Pins{L"C:\\Jobs", L"C:\\Jobs\\sub", L"C:\\Workshop", L"C:\\Other"})); // inside follows; a name that only starts the same does not
+    CHECK(!FollowMoved(follow, L"C:\\Nothing", L"C:\\Else"));
+
+    const Pins parsed = ParsePins(L"\xFEFF C:\\a \r\n\r\nc:\\A\\\nD:\\b\n");
+    CHECK((parsed == Pins{L"C:\\a", L"D:\\b"}));       // a BOM, blanks, a repeat in another case and spaces are dropped
+    CHECK(ParsePins(SerializePins(parsed)) == parsed);
+    CHECK(ParsePins(L"").empty());
+}
+
 void RunExplorerTests() {
     SortAndFilterTests();
     NavigationTests();
@@ -1373,6 +1414,7 @@ void RunExplorerTests() {
     TooltipPlaceTests();
     ChooseTests();
     DialogHookTests();
+    PinTests();
     FileIconTests();
     SessionTests();
     BandTests();
