@@ -624,6 +624,11 @@ void ExplorerLayoutTests() {
                 CHECK(!l.sidebarShown || !overlap(l.sidebar, l.content));
                 CHECK(l.sidebarShown == (wanted && w >= kExplorerSidebarMinWindowDip));
                 CHECK(!overlap(l.tabs, l.address) && !overlap(l.tabs, l.content));
+                for (const D2D1_RECT_F* r : {&l.minimize, &l.maximize, &l.closeBtn}) {
+                    CHECK(inside(*r, w, h) && !overlap(*r, l.tabs) && !overlap(*r, l.address) && !overlap(*r, l.filter));
+                }
+                CHECK(!overlap(l.minimize, l.maximize) && !overlap(l.maximize, l.closeBtn));
+                CHECK(l.closeBtn.right == w && l.closeBtn.top == 0);
                 CHECK(!overlap(l.header, l.list) && !overlap(l.list, l.status));
                 if (h >= 240) CHECK(l.list.bottom <= l.status.top + 0.001f);
             }

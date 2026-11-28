@@ -226,6 +226,7 @@ struct Explorer::Impl {
         std::shared_ptr<std::atomic<bool>> cancel;
         platform::DirWatcher watcher;
         int hoverRow = -1;
+        int captionHover = 0;  // 1 minimize, 2 maximize, 3 close: the window buttons are drawn here, not by the system
         bool tracking = false;
 
         explicit Win(std::wstring start) : tabs(std::move(start)) {}
@@ -352,8 +353,15 @@ struct Explorer::Impl {
         const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
         const int offset = static_cast<int>((windows.size() - 1) % 8) * 28;
         const int width = static_cast<int>(1100 * scale), height = static_cast<int>(700 * scale);
-        HWND hwnd = CreateWindowExW(0, kWindowClass, L"Files", WS_OVERLAPPEDWINDOW,
-                                    CW_USEDEFAULT, CW_USEDEFAULT, width, height, nullptr, nullptr, instance, raw);
+        // Our own frame: no system title bar, resizable by its edges, and no redirection bitmap, so the
+        // only thing on screen is what we compose (a resize can no longer show an unpainted area).
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        const int x = work.left + std::max(0, (static_cast<int>(work.right - work.left) - width) / 2) + offset;
+        const int y = work.top + std::max(0, (static_cast<int>(work.bottom - work.top) - height) / 2) + offset;
+        HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, kWindowClass, L"Files",
+                                    WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU,
+                                    x, y, width, height, nullptr, nullptr, instance, raw);
         if (!hwnd) {
             core::Log(L"explorer: the window could not be created");
             windows.pop_back();
@@ -366,6 +374,8 @@ struct Explorer::Impl {
         }
         const BOOL dark = TRUE;
         DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+        const int round = 2; // DWMWCP_ROUND
+        DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
         raw->dpi = static_cast<float>(GetDpiForWindow(hwnd));
         ShowWindow(hwnd, SW_SHOW);
         platform::BringToFront(hwnd);
@@ -840,10 +850,16 @@ struct Explorer::Impl {
         RECT client{};
         GetClientRect(w.hwnd, &client);
         if (client.right <= 0 || client.bottom <= 0) return;
+        // The surface is kept larger than the client (in steps of 256 px) and only grows: a resize inside
+        // the reserve reuses it, so the window never shows a freshly made, still empty surface.
+        const auto roundUp = [](int v) { return (v + 255) / 256 * 256; };
         if (!w.surface.Valid()) {
-            if (!w.surface.Attach(device, w.hwnd, client.right, client.bottom, w.dpi)) return;
-        } else if (!w.surface.Resize(device, client.right, client.bottom)) {
-            return;
+            if (!w.surface.Attach(device, w.hwnd, roundUp(client.right), roundUp(client.bottom), w.dpi)) return;
+        } else if (client.right > w.surface.WidthPx() || client.bottom > w.surface.HeightPx()) {
+            if (!w.surface.Resize(device, roundUp(std::max<int>(client.right, w.surface.WidthPx())),
+                                  roundUp(std::max<int>(client.bottom, w.surface.HeightPx())))) {
+                return;
+            }
         }
         w.surface.Draw(device, [&](ID2D1DeviceContext* c, float, float) { Render(w, c); });
     }
@@ -883,6 +899,26 @@ struct Explorer::Impl {
             if (w.tabs.Count() > 1) glyph(L"", chips[i].close, th::TextDim, true);
         }
         glyph(L"", PlusButton(w, l), th::TextDim, true);
+
+        // The window buttons.
+        {
+            const bool zoomed = IsZoomed(w.hwnd) != 0;
+            const struct { const D2D1_RECT_F& r; const wchar_t* g; int id; } buttons[] = {
+                {l.minimize, L"\uE921", 1}, {l.maximize, zoomed ? L"\uE923" : L"\uE922", 2}, {l.closeBtn, L"\uE8BB", 3}};
+            for (const auto& button : buttons) {
+                const bool hot = w.captionHover == button.id;
+                if (hot) fill(button.r, 0.0f, button.id == 3 ? th::Danger : th::HoverBg);
+                glyph(button.g, button.r, hot && button.id == 3 ? D2D1::ColorF(1, 1, 1, 1) : th::Text, true);
+            }
+        }
+        if (!IsZoomed(w.hwnd)) { // a hairline so the window reads against any wallpaper
+            RECT client{};
+            GetClientRect(w.hwnd, &client);
+            const float k = w.dpi / 96.0f;
+            b->SetColor(Alpha(D2D1::ColorF(1, 1, 1, 1), 0.10f));
+            c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, client.right / k - 0.5f, client.bottom / k - 0.5f), 8.0f, 8.0f),
+                                    b, 1.0f);
+        }
 
         // Toolbar: buttons and the address pill.
         const auto button = [&](const D2D1_RECT_F& r, const wchar_t* g, bool enabled) {
@@ -1577,6 +1613,12 @@ struct Explorer::Impl {
         w.note.clear();
         if (w.focus == Focus::Rename) CommitRename(w); // a click elsewhere finishes the edit, as in Explorer
         if (w.busy) return;
+        if (!middle) {
+            const ui::ExplorerLayout cl = Layout(w);
+            if (Inside(cl.minimize, x, y)) return void(ShowWindow(w.hwnd, SW_MINIMIZE));
+            if (Inside(cl.maximize, x, y)) return void(ShowWindow(w.hwnd, IsZoomed(w.hwnd) ? SW_RESTORE : SW_MAXIMIZE));
+            if (Inside(cl.closeBtn, x, y)) return void(PostMessageW(w.hwnd, WM_CLOSE, 0, 0));
+        }
         const ui::ExplorerLayout l = Layout(w);
         SetFocus(w.hwnd);
 
@@ -1701,6 +1743,52 @@ struct Explorer::Impl {
         case WM_CLOSE:
             if (w.busy) return 0; // an operation is still running
             break;
+        case WM_NCCALCSIZE:
+            if (wParam) {
+                if (IsZoomed(w.hwnd)) { // a maximized window overhangs the screen by its frame: pull the client back in
+                    auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+                    const UINT dpi = GetDpiForWindow(w.hwnd);
+                    const int frame = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    params->rgrc[0].left += frame;
+                    params->rgrc[0].right -= frame;
+                    params->rgrc[0].top += frame;
+                    params->rgrc[0].bottom -= frame;
+                }
+                return 0; // otherwise the client is the whole window: there is no system title bar
+            }
+            break;
+        case WM_NCHITTEST: {
+            POINT p{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            RECT outer{};
+            GetWindowRect(w.hwnd, &outer);
+            if (!IsZoomed(w.hwnd)) {
+                const UINT dpi = GetDpiForWindow(w.hwnd);
+                const int edge = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) - 2;
+                const bool left = p.x < outer.left + edge, right = p.x >= outer.right - edge;
+                const bool top = p.y < outer.top + edge, bottom = p.y >= outer.bottom - edge;
+                if (top && left) return HTTOPLEFT;
+                if (top && right) return HTTOPRIGHT;
+                if (bottom && left) return HTBOTTOMLEFT;
+                if (bottom && right) return HTBOTTOMRIGHT;
+                if (left) return HTLEFT;
+                if (right) return HTRIGHT;
+                if (top) return HTTOP;
+                if (bottom) return HTBOTTOM;
+            }
+            ScreenToClient(w.hwnd, &p);
+            const float x = static_cast<float>(p.x) / scale, y = static_cast<float>(p.y) / scale;
+            if (y >= ui::kExplorerCaptionHDip) return HTCLIENT;
+            // The top strip drags the window, except where it holds something clickable.
+            const ui::ExplorerLayout l = Layout(w);
+            for (const D2D1_RECT_F* r : {&l.minimize, &l.maximize, &l.closeBtn}) {
+                if (Inside(*r, x, y)) return HTCLIENT;
+            }
+            for (const Chip& chip : TabChips(w, l)) {
+                if (Inside(chip.rect, x, y)) return HTCLIENT;
+            }
+            if (Inside(PlusButton(w, l), x, y)) return HTCLIENT;
+            return HTCAPTION;
+        }
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: return OnKeyDown(w, wParam);
         case WM_CHAR: OnChar(w, static_cast<wchar_t>(wParam)); return 0;
@@ -1722,9 +1810,13 @@ struct Explorer::Impl {
                 TrackMouseEvent(&track);
                 w.tracking = true;
             }
-            const int row = RowAt(w, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale);
-            if (row != w.hoverRow) {
+            const float mx = GET_X_LPARAM(lParam) / scale, my = GET_Y_LPARAM(lParam) / scale;
+            const int row = RowAt(w, mx, my);
+            const ui::ExplorerLayout hl = Layout(w);
+            const int caption = Inside(hl.minimize, mx, my) ? 1 : Inside(hl.maximize, mx, my) ? 2 : Inside(hl.closeBtn, mx, my) ? 3 : 0;
+            if (row != w.hoverRow || caption != w.captionHover) {
                 w.hoverRow = row;
+                w.captionHover = caption;
                 Paint(w);
             }
             return 0;
@@ -1739,8 +1831,9 @@ struct Explorer::Impl {
             return 0;
         case WM_MOUSELEAVE:
             w.tracking = false;
-            if (w.hoverRow != -1) {
+            if (w.hoverRow != -1 || w.captionHover != 0) {
                 w.hoverRow = -1;
+                w.captionHover = 0;
                 Paint(w);
             }
             return 0;

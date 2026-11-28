@@ -14,7 +14,11 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
     const float m = kExplorerMarginDip, g = kExplorerGapDip;
     const float right = w - m;
 
-    l.tabs = Rect(m, m, right, m + kExplorerTabHDip);
+    const float cw = kExplorerCaptionBtnWDip;
+    l.minimize = Rect(w - 3 * cw, 0, w - 2 * cw, kExplorerCaptionHDip);
+    l.maximize = Rect(w - 2 * cw, 0, w - cw, kExplorerCaptionHDip);
+    l.closeBtn = Rect(w - cw, 0, w, kExplorerCaptionHDip);
+    l.tabs = Rect(m, m, w - 3 * cw - 6.0f, m + kExplorerTabHDip);
 
     const float tbTop = l.tabs.bottom + g;
     const float tbBottom = tbTop + kExplorerToolbarHDip;

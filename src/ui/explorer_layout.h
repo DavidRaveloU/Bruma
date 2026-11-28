@@ -4,7 +4,7 @@
 namespace bruma::ui {
 
 // The explorer window as floating cards on a quiet background, in DIPs: a strip of tab chips on
-// top, a toolbar with a pill address field, a sidebar card on the left and the folder card beside
+// top (with the window buttons at its right end, since the frame is our own), a toolbar with a pill address field, a sidebar card on the left and the folder card beside
 // it, whose header row holds the column titles. The window passes its client size and gets every
 // rectangle back; painting and hit-testing both read these, so the two never disagree.
 inline constexpr float kExplorerMarginDip = 10.0f;     // window edge to the cards
@@ -19,9 +19,12 @@ inline constexpr float kExplorerStatusHDip = 26.0f;
 inline constexpr float kExplorerFilterWDip = 180.0f;
 inline constexpr float kExplorerFilterMinWindowDip = 480.0f; // narrower windows drop the filter field
 inline constexpr float kExplorerAddressMinWDip = 96.0f;
+inline constexpr float kExplorerCaptionBtnWDip = 46.0f; // minimize / maximize / close, flush with the top-right corner
+inline constexpr float kExplorerCaptionHDip = kExplorerMarginDip + kExplorerTabHDip;
 
 struct ExplorerLayout {
     D2D1_RECT_F tabs{};
+    D2D1_RECT_F minimize{}, maximize{}, closeBtn{}; // the window buttons: the window has no system title bar
     D2D1_RECT_F back{}, forward{}, up{};
     D2D1_RECT_F address{};
     D2D1_RECT_F filter{};     // empty (zero width) when the window is too narrow
