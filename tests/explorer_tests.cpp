@@ -5,6 +5,7 @@
 #include "core/fs_list.h"
 #include "core/nav_history.h"
 #include "core/selection.h"
+#include "core/text_edit.h"
 
 namespace {
 
@@ -267,6 +268,67 @@ void TypeAheadTests() {
     CHECK(t.Find({}, -1) == -1);
 }
 
+void TextEditTests() {
+    using bruma::core::TextEdit;
+
+    TextEdit e;
+    e.SetText(L"hello world");
+    CHECK(e.Caret() == 11 && !e.HasSelection());
+    e.Home(false);
+    CHECK(e.Caret() == 0);
+    e.Right(true, false); // Ctrl+Right: the start of the next word
+    CHECK(e.Caret() == 6);
+    e.Right(true, false);
+    CHECK(e.Caret() == 11);
+    e.Left(true, false);
+    CHECK(e.Caret() == 6);
+    e.End(true); // Shift+End selects to the end
+    CHECK(e.HasSelection() && e.Selected() == L"world");
+    e.Insert(L"there"); // typing replaces the selection
+    CHECK(e.Text() == L"hello there" && e.Caret() == 11 && !e.HasSelection());
+    e.Backspace(true);
+    CHECK(e.Text() == L"hello " && e.Caret() == 6);
+    e.Backspace(false);
+    CHECK(e.Text() == L"hello" && e.Caret() == 5);
+
+    e.SelectAll();
+    CHECK(e.Selected() == L"hello");
+    e.Left(false, false); // a selection collapses to its near edge
+    CHECK(e.Caret() == 0 && !e.HasSelection());
+    e.SelectAll();
+    e.Right(false, false);
+    CHECK(e.Caret() == 5 && !e.HasSelection());
+    e.Backspace(false);
+    e.SelectAll();
+    e.Backspace(false); // with a selection, only the selection goes
+    CHECK(e.Text().empty());
+
+    e.SetText(L"ab");
+    e.Home(false);
+    e.Delete(false);
+    CHECK(e.Text() == L"b");
+    e.End(false);
+    e.Delete(false); // at the end there is nothing to delete
+    CHECK(e.Text() == L"b");
+    e.Backspace(false);
+    e.Backspace(false); // nor before the start
+    CHECK(e.Text().empty() && e.Caret() == 0);
+
+    e.SetText(L"abc");
+    e.Left(false, true);
+    CHECK(e.HasSelection() && e.Selected() == L"c");
+    e.Left(false, false);
+    CHECK(e.Caret() == 2 && !e.HasSelection());
+    e.SetText(L"one two three");
+    e.Home(false);
+    e.Delete(true); // Ctrl+Delete removes the word and the gap after it
+    CHECK(e.Text() == L"two three");
+
+    e.SetText(L"");
+    e.Insert(L"a\r\nb"); // one line only
+    CHECK(e.Text() == L"ab" && e.Caret() == 2);
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -274,4 +336,5 @@ void RunExplorerTests() {
     NavigationTests();
     SelectionTests();
     TypeAheadTests();
+    TextEditTests();
 }

@@ -62,6 +62,7 @@ add_library(bruma_core STATIC
     src/core/fs_list.cpp
     src/core/nav_history.cpp
     src/core/selection.cpp
+    src/core/text_edit.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
     src/core/wifi_network.cpp
