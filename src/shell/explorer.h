@@ -21,6 +21,8 @@ public:
 
     bool Start(HINSTANCE instance);
     void Stop();
+    // True while a file operation (copy, delete, empty the bin ...) is running in any window. Safe from any thread.
+    bool Busy() const;
 
     // Opens a window on `path` (the user's home folder when empty). Safe from any thread.
     void Open(const std::wstring& path = L"");

@@ -2290,6 +2290,8 @@ void Explorer::Stop() {
     impl_->thread.join();
 }
 
+bool Explorer::Busy() const { return impl_->tasks.load() > 0; }
+
 void Explorer::Open(const std::wstring& path) {
     if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmOpen, 0, reinterpret_cast<LPARAM>(new std::wstring(path)));
 }

@@ -609,6 +609,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             ClickTrayIcon(gBarIconIds[static_cast<size_t>(trayIcon)], WM_RBUTTONUP);
             return 0;
         }
+        // Closing waits for a running file operation (cutting it short could lose files), and while it
+        // waits nothing else answers, so the question comes first.
+        if (gExplorer.Busy() &&
+            MessageBoxW(hwnd, L"The file explorer is still working on files.\n\nClosing Bruma now waits until it finishes. Close anyway?",
+                        L"Bruma", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+            return 0;
+        }
         DestroyWindow(hwnd);
         return 0;
     }
