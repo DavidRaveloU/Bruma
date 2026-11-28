@@ -71,6 +71,10 @@ struct PopupMenu::Impl {
     float RowH() const { return compact ? ui::kMenuCompactRowHDip : ui::kMenuRowHDip; }
     void ScrollTo(float dip) { scroll = std::clamp(dip, 0.0f, std::max(0.0f, layout.heightDip - viewDip)); }
     void KeepVisible(int row);
+    // The row under a point of the panel; the shadow around it is not a row, whatever the scroll.
+    int RowAtPoint(float xDip, float yDip) const {
+        return yDip < 0.0f || yDip >= viewDip ? -1 : layout.RowAt(xDip, yDip + scroll);
+    }
     void Paint();
     void Hide();
     void Choose(int row);
@@ -234,7 +238,7 @@ LRESULT CALLBACK PopupMenu::Impl::WndProc(HWND window, UINT message, WPARAM wPar
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
             self->tracking = TrackMouseEvent(&track) != FALSE;
         }
-        const int row = self->layout.RowAt(xDip, yDip + self->scroll);
+        const int row = self->RowAtPoint(xDip, yDip);
         if (row != self->hover) {
             self->hover = row;
             self->Paint();
@@ -252,12 +256,12 @@ LRESULT CALLBACK PopupMenu::Impl::WndProc(HWND window, UINT message, WPARAM wPar
         POINT at{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}; // screen coordinates, unlike the other mouse messages
         ScreenToClient(window, &at);
         self->ScrollTo(self->scroll - static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA * self->RowH() * 2.0f);
-        self->hover = self->layout.RowAt(at.x * scale - kShadowDip, at.y * scale - kShadowDip + self->scroll);
+        self->hover = self->RowAtPoint(at.x * scale - kShadowDip, at.y * scale - kShadowDip);
         self->Paint();
         return 0;
     }
     case WM_LBUTTONUP:
-        self->Choose(self->layout.RowAt(xDip, yDip + self->scroll));
+        self->Choose(self->RowAtPoint(xDip, yDip));
         return 0;
     case WM_DPICHANGED:
         self->Hide();
@@ -339,9 +343,11 @@ bool PopupMenu::Impl::Prepare(std::vector<MenuItem> newItems, std::function<void
 }
 
 void PopupMenu::ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RECT& monitor, std::function<void(int)> onChoose,
-                       bool preferAbove, bool alignRight) {
+                       bool preferAbove, bool alignRight, int maxRows) {
     Impl& m = *impl_;
     if (!m.Prepare(std::move(items), std::move(onChoose), monitor)) return;
+    // A long list stays a fixed height whatever the screen: past `maxRows` rows it scrolls.
+    if (maxRows > 0) m.viewDip = std::min(m.viewDip, maxRows * m.RowH() + 2.0f * (m.compact ? ui::kMenuCompactPadDip : ui::kMenuPadDip));
     const int width = m.Px(m.layout.widthDip + 2.0f * kShadowDip);
     const int shadow = m.Px(kShadowDip);
     const int margin = m.Px(8.0f);

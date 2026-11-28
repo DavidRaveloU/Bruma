@@ -2014,7 +2014,7 @@ struct Explorer::Impl {
             Tab(*target).focusName.clear();
             Rebuild(*target);
             Paint(*target);
-        }, true);
+        }, true, false, 10); // ten rows, then it scrolls: a long list never grows with the screen
     }
 
     // The footer: the name (or the folder being picked), the file type, Cancel and the accept button.

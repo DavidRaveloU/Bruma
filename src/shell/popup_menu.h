@@ -48,7 +48,7 @@ public:
     // `preferAbove` puts it over the control when it fits, for controls on a bottom bar.
     // `alignRight` lines the right edges up instead, for controls at the right end of a window.
     void ShowAt(std::vector<MenuItem> items, const RECT& anchor, const RECT& monitor, std::function<void(int)> onChoose,
-                bool preferAbove = false, bool alignRight = false);
+                bool preferAbove = false, bool alignRight = false, int maxRows = 0);
     void Hide();
     bool Visible() const;
 
