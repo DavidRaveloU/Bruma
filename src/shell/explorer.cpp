@@ -19,10 +19,12 @@
 #include <vector>
 
 #include "core/explorer_commands.h"
+#include "core/explorer_session.h"
 #include "core/explorer_tabs.h"
 #include "core/fs_list.h"
 #include "core/log.h"
 #include "core/nav_history.h"
+#include "core/paths.h"
 #include "core/selection.h"
 #include "core/text_edit.h"
 #include "gfx/device.h"
@@ -81,6 +83,33 @@ std::wstring LeafName(const std::wstring& path) {
     if (p.empty()) return L"This PC";
     const std::size_t cut = p.find_last_of(L'\\');
     return cut == std::wstring::npos ? p : p.substr(cut + 1);
+}
+
+std::wstring SessionPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-session.txt"); }
+
+std::wstring ReadSession() {
+    HANDLE file = CreateFileW(SessionPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return {};
+    std::string bytes(16 * 1024, '\0'); // a session is a few lines; anything bigger is not ours
+    DWORD read = 0;
+    const bool ok = ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr);
+    CloseHandle(file);
+    if (!ok || read == 0) return {};
+    std::wstring out(read, L'\0');
+    out.resize(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, bytes.data(), static_cast<int>(read), out.data(), static_cast<int>(read))));
+    return out;
+}
+
+void WriteSession(const std::wstring& text) {
+    core::EnsureDirectory(core::Join(core::RoamingAppData(), L"Bruma"));
+    const int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string bytes(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), bytes.data(), n, nullptr, nullptr);
+    HANDLE file = CreateFileW(SessionPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+    CloseHandle(file);
 }
 
 std::wstring JoinPath(const std::wstring& folder, const std::wstring& name) {
@@ -171,6 +200,11 @@ struct Explorer::Impl {
         core::TypeAhead ahead;
         core::TextEdit addressEdit, filterEdit;
         Focus focus = Focus::List;
+        enum class Drag { None, Band, Thumb, Tab } drag = Drag::None;
+        float bandX = 0, bandY = 0;  // where the rubber band started, in content coordinates
+        float bandNowX = 0, bandNowY = 0;
+        float thumbGrab = 0;         // where inside the thumb it was grabbed
+        std::size_t dragTab = 0;     // the tab being moved
         bool sidebarWanted = true;
         std::vector<SideItem> side;
         std::vector<core::FsEntry> raw, view;
@@ -278,7 +312,12 @@ struct Explorer::Impl {
         if (!font && !CreateFonts()) return;
 
         std::wstring start = requested.empty() ? platform::HomeFolder() : requested;
+        const bool first = windows.empty();
         auto win = std::make_unique<Win>(start);
+        if (first && requested.empty()) {
+            const core::SessionState saved = core::ParseSession(ReadSession());
+            if (!saved.tabs.empty()) win->tabs = core::RestoreSession(saved, start);
+        }
         win->owner = this;
         win->id = nextId++;
         BuildSidebar(*win);
@@ -361,6 +400,7 @@ struct Explorer::Impl {
         for (auto it = windows.begin(); it != windows.end(); ++it) {
             if ((*it)->hwnd != hwnd) continue;
             Win& w = **it;
+            WriteSession(core::SerializeSession(core::CaptureSession(w.tabs)));
             w.watcher.Stop();
             if (w.cancel) w.cancel->store(true);
             if (deviceReady) w.surface.Detach(device);
@@ -850,6 +890,17 @@ struct Explorer::Impl {
             DrawHeader(c, b, w, l, cols);
             DrawRows(c, b, w, l, cols);
         }
+        if (w.drag == Win::Drag::Band) {
+            const float inset = GridInset(w);
+            D2D1_RECT_F r = D2D1::RectF(l.list.left + inset + std::min(w.bandX, w.bandNowX), l.list.top - tab.scroll + std::min(w.bandY, w.bandNowY),
+                                        l.list.left + inset + std::max(w.bandX, w.bandNowX), l.list.top - tab.scroll + std::max(w.bandY, w.bandNowY));
+            c->PushAxisAlignedClip(l.list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            b->SetColor(Alpha(th::Accent, 0.16f));
+            c->FillRectangle(r, b);
+            b->SetColor(Alpha(th::Accent, 0.7f));
+            c->DrawRectangle(r, b, 1.0f);
+            c->PopAxisAlignedClip();
+        }
         DrawStatus(c, b, w, l);
     }
 
@@ -1184,10 +1235,49 @@ struct Explorer::Impl {
         Paint(w);
     }
 
+    float GridInset(Win& w) { return Tab(w).view == core::ViewMode::Grid ? 6.0f : 0.0f; }
+
+    // The scrollbar thumb in window DIPs, or an empty rect when the list fits.
+    D2D1_RECT_F ThumbRect(Win& w, const ui::ExplorerLayout& l) {
+        const ui::Thumb t = ui::ScrollThumb(Metrics(w), Tab(w).scroll);
+        if (t.height <= 0) return D2D1::RectF(0, 0, 0, 0);
+        return D2D1::RectF(l.list.right - 14.0f, l.list.top + t.top, l.list.right, l.list.top + t.top + t.height);
+    }
+
+    // The rubber band follows the pointer: the cells between its start and here are selected.
+    void DragTo(Win& w, float x, float y) {
+        const ui::ExplorerLayout l = Layout(w);
+        if (w.drag == Win::Drag::Thumb) {
+            core::ExplorerTab& tab = Tab(w);
+            tab.scroll = ui::ScrollFromThumb(Metrics(w), y - l.list.top - w.thumbGrab);
+            Paint(w);
+        } else if (w.drag == Win::Drag::Band) {
+            const float bottom = l.list.bottom - l.list.top;
+            core::ExplorerTab& tab = Tab(w);
+            // Near an edge the list scrolls under the pointer, so the band can reach what is off screen.
+            if (y < l.list.top + 8.0f) tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll - 16.0f);
+            else if (y > l.list.bottom - 8.0f) tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll + 16.0f);
+            w.bandNowX = x - l.list.left - GridInset(w);
+            w.bandNowY = std::clamp(y - l.list.top, 0.0f, bottom) + tab.scroll;
+            w.sel.BandRows(ui::CellsInRect(Metrics(w), w.bandX, w.bandY, w.bandNowX, w.bandNowY));
+            Paint(w);
+        } else if (w.drag == Win::Drag::Tab) {
+            const std::vector<Chip> chips = TabChips(w, l);
+            for (std::size_t i = 0; i < chips.size(); ++i) {
+                if (i != w.dragTab && x >= chips[i].rect.left && x < chips[i].rect.right) {
+                    w.tabs.Move(w.dragTab, i);
+                    w.dragTab = i;
+                    Paint(w);
+                    break;
+                }
+            }
+        }
+    }
+
     int RowAt(Win& w, float x, float y) {
         const ui::ExplorerLayout l = Layout(w);
         if (!Inside(l.list, x, y)) return -1;
-        return static_cast<int>(ui::HitCell(Metrics(w), x - l.list.left, y - l.list.top, Tab(w).scroll));
+        return static_cast<int>(ui::HitCell(Metrics(w), x - l.list.left - GridInset(w), y - l.list.top, Tab(w).scroll));
     }
 
     void OnMouseDown(Win& w, float x, float y, bool doubleClick, bool middle) {
@@ -1200,9 +1290,14 @@ struct Explorer::Impl {
                 if (!Inside(chips[i].rect, x, y)) continue;
                 if (middle || (w.tabs.Count() > 1 && Inside(chips[i].close, x, y))) {
                     if (w.tabs.Close(i)) SwitchedTab(w);
-                } else if (i != w.tabs.ActiveIndex()) {
-                    w.tabs.Activate(i);
-                    SwitchedTab(w);
+                } else {
+                    if (i != w.tabs.ActiveIndex()) {
+                        w.tabs.Activate(i);
+                        SwitchedTab(w);
+                    }
+                    w.drag = Win::Drag::Tab;
+                    w.dragTab = i;
+                    SetCapture(w.hwnd);
                 }
                 return;
             }
@@ -1239,9 +1334,30 @@ struct Explorer::Impl {
             return;
         }
         w.focus = Focus::List;
+        const D2D1_RECT_F thumb = ThumbRect(w, l);
+        if (thumb.bottom > thumb.top && x >= thumb.left && Inside(l.list, x, y)) {
+            if (y < thumb.top || y > thumb.bottom) { // the track: the thumb jumps to the click
+                core::ExplorerTab& tab = Tab(w);
+                tab.scroll = ui::ScrollFromThumb(Metrics(w), y - l.list.top - (thumb.bottom - thumb.top) * 0.5f);
+                w.thumbGrab = (thumb.bottom - thumb.top) * 0.5f;
+            } else {
+                w.thumbGrab = y - thumb.top;
+            }
+            w.drag = Win::Drag::Thumb;
+            SetCapture(w.hwnd);
+            return Paint(w);
+        }
         const int row = RowAt(w, x, y);
         if (row < 0) {
-            w.sel.Clear();
+            const bool additive = GetKeyState(VK_CONTROL) < 0;
+            if (!additive) w.sel.Clear();
+            if (Inside(l.list, x, y) && !doubleClick) {
+                w.sel.BeginBand(additive);
+                w.bandX = w.bandNowX = x - l.list.left - GridInset(w);
+                w.bandY = w.bandNowY = y - l.list.top + Tab(w).scroll;
+                w.drag = Win::Drag::Band;
+                SetCapture(w.hwnd);
+            }
         } else if (doubleClick) {
             return OpenEntry(w, static_cast<std::size_t>(row), false);
         } else if (GetKeyState(VK_SHIFT) < 0) {
@@ -1298,6 +1414,10 @@ struct Explorer::Impl {
             Execute(w, GET_XBUTTON_WPARAM(wParam) == XBUTTON1 ? ExplorerCommand::Back : ExplorerCommand::Forward);
             return TRUE;
         case WM_MOUSEMOVE: {
+            if (w.drag != Win::Drag::None) {
+                DragTo(w, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale);
+                return 0;
+            }
             if (!w.tracking) {
                 TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, w.hwnd, 0};
                 TrackMouseEvent(&track);
@@ -1310,6 +1430,14 @@ struct Explorer::Impl {
             }
             return 0;
         }
+        case WM_LBUTTONUP:
+        case WM_CAPTURECHANGED:
+            if (w.drag != Win::Drag::None) {
+                w.drag = Win::Drag::None;
+                if (message == WM_LBUTTONUP) ReleaseCapture();
+                Paint(w);
+            }
+            return 0;
         case WM_MOUSELEAVE:
             w.tracking = false;
             if (w.hoverRow != -1) {
