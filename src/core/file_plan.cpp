@@ -1,0 +1,147 @@
+#include "core/file_plan.h"
+
+#include <algorithm>
+#include <cwctype>
+
+namespace bruma::core {
+namespace {
+
+std::wstring Lower(std::wstring s) {
+    for (wchar_t& c : s) c = static_cast<wchar_t>(std::towlower(c));
+    return s;
+}
+
+bool EqualNoCase(const std::wstring& a, const std::wstring& b) { return Lower(a) == Lower(b); }
+
+std::wstring TrimSlashes(std::wstring path) {
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.pop_back();
+    return path;
+}
+
+std::wstring LeafOf(const std::wstring& path) {
+    const std::wstring p = TrimSlashes(path);
+    const std::size_t slash = p.find_last_of(L'\\');
+    return slash == std::wstring::npos ? p : p.substr(slash + 1);
+}
+
+std::wstring FolderOf(const std::wstring& path) {
+    const std::wstring p = TrimSlashes(path);
+    const std::size_t slash = p.find_last_of(L'\\');
+    return slash == std::wstring::npos ? std::wstring() : p.substr(0, slash);
+}
+
+std::wstring WithSlash(std::wstring folder) {
+    if (folder.empty() || folder.back() != L'\\') folder += L'\\';
+    return folder;
+}
+
+// True when `path` is `folder` or lies below it.
+bool IsInside(const std::wstring& path, const std::wstring& folder) {
+    const std::wstring p = Lower(WithSlash(TrimSlashes(path))), f = Lower(WithSlash(TrimSlashes(folder)));
+    return p.compare(0, f.size(), f) == 0;
+}
+
+bool IsDeviceName(const std::wstring& name) {
+    const std::size_t dot = name.find(L'.');
+    const std::wstring stem = Lower(name.substr(0, dot));
+    if (stem == L"con" || stem == L"prn" || stem == L"aux" || stem == L"nul") return true;
+    return stem.size() == 4 && (stem.rfind(L"com", 0) == 0 || stem.rfind(L"lpt", 0) == 0) && stem[3] >= L'1' && stem[3] <= L'9';
+}
+
+} // namespace
+
+std::wstring NameProblem(const std::wstring& name) {
+    if (std::all_of(name.begin(), name.end(), [](wchar_t c) { return c == L' '; })) return L"A name cannot be empty";
+    if (name.size() > 255) return L"That name is too long";
+    for (wchar_t c : name) {
+        if (c < 32 || std::wstring(L"<>:\"/\\|?*").find(c) != std::wstring::npos) {
+            return L"A name cannot contain any of these characters: \\ / : * ? \" < > |";
+        }
+    }
+    if (name.back() == L' ' || name.back() == L'.') return L"A name cannot end with a space or a dot";
+    if (IsDeviceName(name)) return L"Windows reserves that name";
+    return {};
+}
+
+std::size_t StemLength(const std::wstring& name, bool dir) {
+    if (dir) return name.size();
+    const std::size_t dot = name.rfind(L'.');
+    if (dot == std::wstring::npos || dot == 0 || dot + 1 == name.size()) return name.size();
+    return dot;
+}
+
+std::wstring UniqueName(const std::wstring& name, bool dir, const std::function<bool(const std::wstring&)>& taken) {
+    if (!taken(name)) return name;
+    const std::size_t stem = StemLength(name, dir);
+    const std::wstring base = name.substr(0, stem), ext = name.substr(stem);
+    for (int n = 2; n < 10000; ++n) {
+        const std::wstring candidate = base + L" (" + std::to_wstring(n) + L")" + ext;
+        if (!taken(candidate)) return candidate;
+    }
+    return name; // shortcut: ten thousand copies of one name in one folder is not a case worth a longer search
+}
+
+TransferPlan PlanTransfer(TransferKind kind, const std::vector<TransferSource>& sources, const std::wstring& destDir,
+                          Conflict policy, const std::function<bool(const std::wstring&)>& exists) {
+    TransferPlan plan;
+    if (destDir.empty()) {
+        plan.error = L"Choose a folder to put the items in";
+        return plan;
+    }
+    for (const TransferSource& s : sources) {
+        if (s.dir && IsInside(destDir, s.path)) {
+            plan.error = L"A folder cannot be put inside itself";
+            return plan;
+        }
+    }
+
+    const std::wstring folder = WithSlash(TrimSlashes(destDir));
+    std::vector<std::wstring> planned; // names this plan already gives out, lower case
+    const auto isTaken = [&](const std::wstring& name) {
+        return exists(folder + name) || std::find(planned.begin(), planned.end(), Lower(name)) != planned.end();
+    };
+
+    for (const TransferSource& s : sources) {
+        const std::wstring leaf = LeafOf(s.path);
+        const bool sameFolder = EqualNoCase(WithSlash(FolderOf(s.path)), folder); // "D:" and "D:\" are one folder
+        if (sameFolder && kind == TransferKind::Move) {
+            plan.skipped.push_back(s.path);
+            continue;
+        }
+        if (sameFolder) { // a copy next to its original: a duplicate, never an overwrite
+            const std::wstring name = UniqueName(leaf, s.dir, isTaken);
+            planned.push_back(Lower(name));
+            plan.items.push_back({s.path, name, false});
+            continue;
+        }
+        const bool onDisk = exists(folder + leaf);
+        const bool alsoPlanned = std::find(planned.begin(), planned.end(), Lower(leaf)) != planned.end();
+        if (!onDisk && !alsoPlanned) {
+            planned.push_back(Lower(leaf));
+            plan.items.push_back({s.path, leaf, false});
+            continue;
+        }
+        switch (policy) {
+        case Conflict::Ask: plan.conflicts.push_back(s.path); break;
+        case Conflict::Skip: plan.skipped.push_back(s.path); break;
+        case Conflict::KeepBoth: {
+            const std::wstring name = UniqueName(leaf, s.dir, isTaken);
+            planned.push_back(Lower(name));
+            plan.items.push_back({s.path, name, false});
+            break;
+        }
+        case Conflict::Replace:
+            // Overwriting what an earlier item of this same plan just put there would lose that item.
+            if (alsoPlanned) {
+                plan.skipped.push_back(s.path);
+            } else {
+                planned.push_back(Lower(leaf));
+                plan.items.push_back({s.path, leaf, true});
+            }
+            break;
+        }
+    }
+    return plan;
+}
+
+} // namespace bruma::core

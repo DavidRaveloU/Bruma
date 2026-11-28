@@ -12,6 +12,7 @@
 #include "check.h"
 #include "core/explorer_commands.h"
 #include "core/explorer_session.h"
+#include "core/file_plan.h"
 #include "core/explorer_tabs.h"
 #include "core/fs_list.h"
 #include "core/nav_history.h"
@@ -793,6 +794,112 @@ void BandTests() {
     CHECK(s.SelectedCount() == 1 && s.IsSelected(2) && !s.IsSelected(1));
 }
 
+
+void FilePlanTests() {
+    using namespace bruma::core;
+
+    // Names Windows accepts and rejects.
+    CHECK(NameProblem(L"report.txt").empty());
+    CHECK(NameProblem(L".gitignore").empty());
+    CHECK(NameProblem(L"a b (2).tar.gz").empty());
+    CHECK(!NameProblem(L"").empty());
+    CHECK(!NameProblem(L"   ").empty());
+    for (const wchar_t* bad : {L"a<b", L"a>b", L"a:b", L"a\"b", L"a/b", L"a\\b", L"a|b", L"a?b", L"a*b", L"a\tb"}) {
+        CHECK(!NameProblem(bad).empty());
+    }
+    CHECK(!NameProblem(L"name ").empty());  // trailing space
+    CHECK(!NameProblem(L"name.").empty());  // trailing dot
+    CHECK(!NameProblem(L".").empty() && !NameProblem(L"..").empty());
+    for (const wchar_t* device : {L"CON", L"con", L"NUL", L"aux.txt", L"COM1", L"lpt9.log", L"PRN"}) {
+        CHECK(!NameProblem(device).empty());
+    }
+    CHECK(NameProblem(L"console").empty() && NameProblem(L"com10").empty() && NameProblem(L"nulled.txt").empty());
+    CHECK(NameProblem(std::wstring(255, L'a')).empty());
+    CHECK(!NameProblem(std::wstring(256, L'a')).empty());
+
+    // What an inline rename selects at first.
+    CHECK(StemLength(L"report.final.txt", false) == 12);
+    CHECK(StemLength(L"report.final.txt", true) == 16); // a folder: all of it
+    CHECK(StemLength(L".gitignore", false) == 10);
+    CHECK(StemLength(L"README", false) == 6);
+    CHECK(StemLength(L"trailing.", false) == 9);
+    CHECK(StemLength(L"", false) == 0);
+
+    // Next free name.
+    const auto taken = [](std::vector<std::wstring> names) {
+        return [names](const std::wstring& n) {
+            for (const std::wstring& t : names) {
+                if (_wcsicmp(t.c_str(), n.c_str()) == 0) return true;
+            }
+            return false;
+        };
+    };
+    CHECK(UniqueName(L"a.txt", false, taken({})) == L"a.txt");
+    CHECK(UniqueName(L"a.txt", false, taken({L"a.txt"})) == L"a (2).txt");
+    CHECK(UniqueName(L"a.txt", false, taken({L"A.TXT", L"a (2).txt"})) == L"a (3).txt"); // ignoring case
+    CHECK(UniqueName(L"photos", true, taken({L"photos"})) == L"photos (2)");
+    CHECK(UniqueName(L"v1.2", true, taken({L"v1.2"})) == L"v1.2 (2)");                   // a folder has no extension
+    CHECK(UniqueName(L".env", false, taken({L".env"})) == L".env (2)");                  // a dot file is all stem
+    CHECK(UniqueName(L"noext", false, taken({L"noext"})) == L"noext (2)");
+    CHECK(UniqueName(L"a.tar.gz", false, taken({L"a.tar.gz"})) == L"a.tar (2).gz");
+
+    // Planning a transfer.
+    const auto none = [](const std::wstring&) { return false; };
+    const std::vector<TransferSource> two = {{L"C:\\src\\a.txt", false}, {L"C:\\src\\docs", true}};
+
+    TransferPlan p = PlanTransfer(TransferKind::Copy, two, L"C:\\dest", Conflict::Ask, none);
+    CHECK(p.error.empty() && p.items.size() == 2 && p.skipped.empty() && p.conflicts.empty());
+    CHECK(p.items.size() == 2 && p.items[0].source == L"C:\\src\\a.txt" && p.items[0].destName == L"a.txt" && !p.items[0].replace);
+    CHECK(p.items.size() == 2 && p.items[1].destName == L"docs");
+
+    // A name that is taken, under each policy.
+    const auto hasA = [](const std::wstring& path) { return _wcsicmp(path.c_str(), L"C:\\dest\\A.TXT") == 0; };
+    p = PlanTransfer(TransferKind::Copy, two, L"C:\\dest", Conflict::Ask, hasA);
+    CHECK(p.items.size() == 1 && p.items[0].destName == L"docs" && p.conflicts.size() == 1 && p.conflicts[0] == L"C:\\src\\a.txt");
+    p = PlanTransfer(TransferKind::Copy, two, L"C:\\dest", Conflict::Replace, hasA);
+    CHECK(p.items.size() == 2 && p.items[0].replace && p.items[0].destName == L"a.txt" && !p.items[1].replace && p.conflicts.empty());
+    p = PlanTransfer(TransferKind::Move, two, L"C:\\dest", Conflict::KeepBoth, hasA);
+    CHECK(p.items.size() == 2 && p.items[0].destName == L"a (2).txt" && !p.items[0].replace);
+    p = PlanTransfer(TransferKind::Copy, two, L"C:\\dest", Conflict::Skip, hasA);
+    CHECK(p.items.size() == 1 && p.items[0].destName == L"docs" && p.skipped.size() == 1 && p.skipped[0] == L"C:\\src\\a.txt");
+
+    // A folder never goes into itself or below itself, whatever the policy.
+    p = PlanTransfer(TransferKind::Move, {{L"C:\\src\\docs", true}}, L"C:\\src\\docs", Conflict::Replace, none);
+    CHECK(!p.error.empty() && p.items.empty());
+    p = PlanTransfer(TransferKind::Copy, {{L"C:\\src\\docs", true}}, L"C:\\src\\docs\\deep\\er", Conflict::KeepBoth, none);
+    CHECK(!p.error.empty() && p.items.empty());
+    p = PlanTransfer(TransferKind::Copy, {{L"C:\\src\\docs", true}}, L"c:\\SRC\\DOCS\\x", Conflict::Ask, none); // ignoring case
+    CHECK(!p.error.empty());
+    p = PlanTransfer(TransferKind::Copy, {{L"C:\\src\\docs", true}}, L"C:\\src\\docs2", Conflict::Ask, none); // a sibling that shares a prefix
+    CHECK(p.error.empty() && p.items.size() == 1);
+    p = PlanTransfer(TransferKind::Copy, {{L"C:\\src\\a.txt", false}}, L"C:\\src\\a.txt", Conflict::Ask, none); // a file is not a folder
+    CHECK(p.error.empty());
+
+    // The same folder: a move does nothing, a copy makes a duplicate under a free name.
+    const auto inSrc = [](const std::wstring& path) { return _wcsicmp(path.c_str(), L"C:\\src\\a.txt") == 0; };
+    p = PlanTransfer(TransferKind::Move, {{L"C:\\src\\a.txt", false}}, L"C:\\src", Conflict::Replace, inSrc);
+    CHECK(p.items.empty() && p.skipped.size() == 1 && p.error.empty());
+    p = PlanTransfer(TransferKind::Copy, {{L"C:\\src\\a.txt", false}}, L"C:\\src\\", Conflict::Replace, inSrc);
+    CHECK(p.items.size() == 1 && p.items[0].destName == L"a (2).txt" && !p.items[0].replace && p.conflicts.empty());
+
+    // Two sources with one name never land on each other.
+    const std::vector<TransferSource> same = {{L"C:\\one\\n.txt", false}, {L"C:\\two\\n.txt", false}};
+    p = PlanTransfer(TransferKind::Copy, same, L"C:\\dest", Conflict::KeepBoth, none);
+    CHECK(p.items.size() == 2 && p.items[0].destName == L"n.txt" && p.items[1].destName == L"n (2).txt");
+    p = PlanTransfer(TransferKind::Copy, same, L"C:\\dest", Conflict::Ask, none);
+    CHECK(p.items.size() == 1 && p.conflicts.size() == 1 && p.conflicts[0] == L"C:\\two\\n.txt");
+    p = PlanTransfer(TransferKind::Copy, same, L"C:\\dest", Conflict::Replace, none);
+    CHECK(p.items.size() == 1 && p.skipped.size() == 1); // replacing one pick with the other would lose data: the second is left out
+
+    // Nothing to do, and a drive root as destination.
+    p = PlanTransfer(TransferKind::Copy, {}, L"C:\\dest", Conflict::Ask, none);
+    CHECK(p.items.empty() && p.error.empty());
+    p = PlanTransfer(TransferKind::Copy, {{L"D:\\x.txt", false}}, L"C:\\", Conflict::Ask, none);
+    CHECK(p.items.size() == 1 && p.items[0].destName == L"x.txt");
+    p = PlanTransfer(TransferKind::Copy, {{L"D:\\x.txt", false}}, L"", Conflict::Ask, none); // "This PC" is not a folder
+    CHECK(!p.error.empty());
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -809,4 +916,5 @@ void RunExplorerTests() {
     FileIconTests();
     SessionTests();
     BandTests();
+    FilePlanTests();
 }
