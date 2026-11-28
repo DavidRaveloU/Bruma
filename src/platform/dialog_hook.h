@@ -1,0 +1,19 @@
+#pragma once
+#include <string>
+
+namespace bruma::platform {
+
+// Registers BrumaDialog.dll as the server of the system's Open and Save dialog classes, for the current
+// user only (HKCU, so no administrator and no other user is touched). Programs that create those
+// dialogs then load it, and it opens Bruma's explorer in its choose state instead. Undone by
+// DisableDialogHook, which only removes entries that still point at Bruma's DLL.
+//
+// `classesRoot` is the registry path under HKCU the CLSID keys live in; only the tests change it.
+// shortcut: 64-bit programs only; a 32-bit program reads HKCU\Software\Classes\WOW6432Node and keeps the
+// system dialog. Upgrade by building a 32-bit DLL and calling this again for that key.
+bool EnableDialogHook(const std::wstring& dllPath, const wchar_t* classesRoot = L"Software\\Classes");
+bool DisableDialogHook(const std::wstring& dllPath, const wchar_t* classesRoot = L"Software\\Classes");
+// True when both classes point at `dllPath`.
+bool DialogHookEnabled(const std::wstring& dllPath, const wchar_t* classesRoot = L"Software\\Classes");
+
+} // namespace bruma::platform

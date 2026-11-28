@@ -23,7 +23,7 @@ if ($Build) {
 }
 
 $release = Join-Path $root 'build\windows-x64\Release'
-$files = 'Bruma.exe', 'BrumaGuard.exe', 'BrumaSetup.exe'
+$files = 'Bruma.exe', 'BrumaGuard.exe', 'BrumaSetup.exe', 'BrumaDialog.dll'
 foreach ($f in $files) {
     if (-not (Test-Path (Join-Path $release $f))) { throw "$f is not built; run tools\package.ps1 -Build" }
 }

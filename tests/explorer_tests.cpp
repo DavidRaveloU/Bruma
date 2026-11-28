@@ -17,6 +17,7 @@
 #include "core/explorer_commands.h"
 #include "core/explorer_session.h"
 #include "core/tooltip_place.h"
+#include "platform/dialog_hook.h"
 #include "platform/text_file.h"
 #include "core/file_plan.h"
 #include "core/explorer_tabs.h"
@@ -604,6 +605,30 @@ void MoveTabsTest() {
             CHECK(a.defaultKeys.empty() || a.defaultKeys != b.defaultKeys);
         }
     }
+}
+
+// The dialog hook writes, reads and removes its registry entries, and leaves another program's alone.
+// Runs against a scratch key under HKCU, never the real CLSID keys.
+void DialogHookTests() {
+    const wchar_t* root = L"Software\\Bruma-test\\Classes";
+    wchar_t self[MAX_PATH];
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const std::wstring dll = self; // any file that exists
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Bruma-test");
+
+    CHECK(!bruma::platform::DialogHookEnabled(dll, root));
+    CHECK(!bruma::platform::EnableDialogHook(dll + L".missing", root)); // a dll that is not there is never registered
+    CHECK(!bruma::platform::DialogHookEnabled(dll, root));
+    CHECK(bruma::platform::EnableDialogHook(dll, root));
+    CHECK(bruma::platform::DialogHookEnabled(dll, root));
+    CHECK(!bruma::platform::DialogHookEnabled(dll + L".other", root));
+    CHECK(!bruma::platform::DisableDialogHook(dll + L".other", root)); // somebody else's entry stays
+    CHECK(bruma::platform::DialogHookEnabled(dll, root));
+    CHECK(bruma::platform::DisableDialogHook(dll, root));
+    CHECK(!bruma::platform::DialogHookEnabled(dll, root));
+    CHECK(bruma::platform::DisableDialogHook(dll, root)); // nothing left: still fine
+
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Bruma-test");
 }
 
 void ChooseTests() {
@@ -1330,6 +1355,7 @@ void RunExplorerTests() {
     ExplorerLayoutTests();
     TooltipPlaceTests();
     ChooseTests();
+    DialogHookTests();
     FileIconTests();
     SessionTests();
     BandTests();

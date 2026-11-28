@@ -4,6 +4,8 @@
 //   BrumaSetup.exe                 install the files that sit beside this exe
 //   BrumaSetup.exe --update        download the newest release from GitHub, check it, install it
 //   BrumaSetup.exe --uninstall     remove Bruma (settings under %APPDATA% are kept)
+//   BrumaSetup.exe --dialogs-on    Open/Save dialogs of the programs in %APPDATA%\Bruma\dialog-programs.txt
+//                                  use Bruma's explorer (HKCU only); --dialogs-off puts the system ones back
 //
 // Options: --silent (no window, no questions; the exit code says how it went), --dir <folder>
 // (install somewhere else), --no-system (no shortcut, autostart or uninstall entry),
@@ -31,6 +33,8 @@
 #include "core/paths.h"
 #include "core/release_info.h"
 #include "core/version.h"
+#include "platform/dialog_hook.h"
+#include "platform/text_file.h"
 #include "platform/package_fetch.h"
 
 // Visual styles for the progress bar and button.
@@ -47,9 +51,9 @@ constexpr wchar_t kAppName[] = L"Bruma";
 constexpr long long kMaxZip = 128LL * 1024 * 1024;
 
 // What a release carries. The installer copies exactly these, never what an archive happens to hold.
-const wchar_t* const kPayload[] = {L"Bruma.exe", L"BrumaGuard.exe", L"BrumaSetup.exe", L"version.txt"};
+const wchar_t* const kPayload[] = {L"Bruma.exe", L"BrumaGuard.exe", L"BrumaSetup.exe", L"BrumaDialog.dll", L"version.txt"};
 
-enum class Mode { Install, Update, Uninstall };
+enum class Mode { Install, Update, Uninstall, DialogsOn, DialogsOff };
 
 struct Options {
     Mode mode = Mode::Install;
@@ -438,11 +442,16 @@ bool DoUninstall(const Options& options, const std::wstring& dir, const Report& 
     CloseBruma(dir);
     report.Say(L"Removing Bruma...", 50);
     if (!options.noSystem) UnregisterSystem();
+    bruma::platform::DisableDialogHook(Combine(dir, L"BrumaDialog.dll")); // never leave the system pointing at a deleted dll
     bool ok = true;
     for (const wchar_t* name : kPayload) {
         const std::wstring path = Combine(dir, name);
         DeleteFileW((path + L".old").c_str());
         if (_wcsicmp(name, L"BrumaSetup.exe") == 0) continue; // this exe: removed once it has ended
+        if (_wcsicmp(name, L"BrumaDialog.dll") == 0) { // a program that opened a dialog still has it loaded: it goes with the folder later
+            DeleteFileW(path.c_str());
+            continue;
+        }
         if (Exists(path) && !DeleteFileW(path.c_str())) {
             error = std::wstring(L"Could not remove ") + name + L".";
             ok = false;
@@ -487,6 +496,8 @@ bool ParseArguments(Options& options) {
         std::wstring text;
         if (arg == L"--update") options.mode = Mode::Update;
         else if (arg == L"--uninstall") options.mode = Mode::Uninstall;
+        else if (arg == L"--dialogs-on") options.mode = Mode::DialogsOn;
+        else if (arg == L"--dialogs-off") options.mode = Mode::DialogsOff;
         else if (arg == L"--silent") options.silent = true;
         else if (arg == L"--no-system") options.noSystem = true;
         else if (arg == L"--no-launch") options.noLaunch = true;
@@ -602,9 +613,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                     L"Bruma Setup", MB_OK | MB_ICONINFORMATION);
         return 2;
     }
+    const std::wstring dir = options.dir.empty() ? DefaultDir() : options.dir;
+    if (options.mode == Mode::DialogsOn || options.mode == Mode::DialogsOff) {
+        const std::wstring dll = Combine(dir, L"BrumaDialog.dll");
+        if (options.mode == Mode::DialogsOff) return bruma::platform::DisableDialogHook(dll) ? 0 : 1;
+        // The list of programs: only a first run writes it, so a list the user edited stays.
+        const std::wstring list = Combine(Combine(bruma::core::RoamingAppData(), L"Bruma"), L"dialog-programs.txt");
+        if (!Exists(list)) {
+            CreateDirectoryW(Combine(bruma::core::RoamingAppData(), L"Bruma").c_str(), nullptr);
+            bruma::platform::WriteTextFile(list, L"# Programs whose Open and Save dialogs use Bruma's explorer, one per line.\n"
+                                                 L"# \"*\" is every program; \"-name.exe\" leaves one out. Hold Shift on a dialog for the system one.\n"
+                                                 L"notepad.exe\n");
+        }
+        return bruma::platform::EnableDialogHook(dll) ? 0 : 1;
+    }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    const std::wstring dir = options.dir.empty() ? DefaultDir() : options.dir;
     // An install from the folder this exe sits in; an update from the installed copy has no payload
     // beside it, and an uninstall needs none.
     const std::wstring source = options.source.empty() ? ExeFolder() : options.source;

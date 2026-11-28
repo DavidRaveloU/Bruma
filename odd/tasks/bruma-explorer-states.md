@@ -10,13 +10,16 @@ Branch: feat/explorer-ops. Delivery: ask-on-risk, no push. Test runner: `build/w
 - S4. The choose state is the normal explorer with a footer: file name (save), file type filter, accept and cancel. Compact like the rest.
 
 ## Tasks
-- T1. core: choose request, filter parsing and matching, default extension, argument/result protocol + tests (S1, inline)
-- T2. explorer choose state UI (S1, S4, inline)
-- T3. `Bruma.exe --choose` mode: runs only the explorer, writes the result file (S1, S2, inline)
-- T4. folders opened by other programs land in Bruma's explorer (S2, S3, inline)
-- T5. Open/Save dialog replacement: in-proc COM DLL, enable/disable scripts, setting (S2, S3, inline)
-- T6. installer payload, docs, ADR (S3, inline)
+- T1. [done 9aa371a] core: choose request, filter parsing and matching, default extension, argument/result protocol + tests (S1, inline)
+- T2. [done db00183] explorer choose state UI (S1, S4, inline)
+- T3. [done db00183] `Bruma.exe --choose` mode: runs only the explorer, writes the result file (S1, S2, inline)
+- T4. [done c1a9604] folders opened by other programs land in Bruma's explorer (S2, S3, inline)
+- T5. [done] Open/Save dialog replacement: in-proc COM DLL, enable/disable scripts, setting (S2, S3, inline)
+- T6. [done] installer payload, docs, ADR (S3, inline)
 
 ## Log
 - L1 (2026-11-28): "Ya tenemos el estado normal de explorador hecho, pero existe otro estado que es cuando se busca un archivo/carpeta, cuando se guarda un archivo, etc. Por otro lado. para eso se debe sustituir el file explorer que esté por defecto, el que toma windows; ya sea el propio de windows o cualquier otro como file pilot. Creo que eso lo maneja ya Wacos" then "Dale con todo".
 - Route: all tasks inline (no writer trigger: one coupled feature). Engram mirror pending.
+- T4 live: `explorer.exe /select,<file>` opened the folder in Bruma with the file selected, no Explorer window left.
+- T5 live: Notepad Ctrl+O showed Bruma's chooser above Notepad with the text filter; Esc cancelled and Notepad kept responding; `--dialogs-off` removed both HKCU keys. Not verified: Save, multi-select, 32-bit programs, programs other than Notepad, an uninstall with the DLL loaded.
+- Risk: items 2, 3, 5 (HKCU COM registration, code loaded into other programs, installer payload). Independent verifier not run.

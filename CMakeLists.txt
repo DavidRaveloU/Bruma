@@ -124,6 +124,7 @@ add_library(bruma_platform STATIC
     src/platform/file_ops.cpp
     src/platform/text_file.cpp
     src/platform/folder_handoff.cpp
+    src/platform/dialog_hook.cpp
     src/platform/file_clipboard.cpp
     src/platform/file_drag.cpp
     src/platform/shell_menu.cpp
@@ -213,10 +214,17 @@ add_executable(BrumaSetup WIN32
     src/setup/main.cpp
 )
 
+# Replaces the system's Open and Save dialogs with Bruma's explorer, for the programs the user lists
+# (see src/dialog/dialog.cpp). 64-bit only: a 32-bit program keeps the system dialog.
+add_library(BrumaDialog SHARED
+    src/dialog/dialog.cpp
+)
+add_dependencies(Bruma BrumaDialog)
+
 # The version, from project(Bruma VERSION ...), for every exe that reports or compares it.
 configure_file(cmake/bruma_version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/bruma_version.h" @ONLY)
 
-foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma BrumaGuard BrumaSetup)
+foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma BrumaGuard BrumaSetup BrumaDialog)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -231,6 +239,7 @@ target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32 dwmapi)
 target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_ui bruma_core
                                       user32 shell32 winmm)
+target_link_libraries(BrumaDialog PRIVATE bruma_platform bruma_core user32 shell32 ole32 shlwapi uuid)
 target_link_libraries(BrumaGuard PRIVATE bruma_platform bruma_core user32)
 target_link_libraries(BrumaSetup PRIVATE bruma_platform bruma_core user32 shell32 ole32 advapi32 comctl32 uuid)
 

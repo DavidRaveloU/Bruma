@@ -1,0 +1,20 @@
+# 0023. Explorer choose state and replacing the system dialogs
+
+## Status
+Accepted.
+
+## Context
+The explorer only browses. Other programs still show Windows' Open/Save dialogs and open folders in Windows Explorer ("Show in folder", `explorer.exe /select`).
+
+## Decision
+- **Choose state.** The same explorer window with a footer (file name for Save, file type filter, accept, cancel). `core/explorer_choose` holds the pure rules (patterns, valid names, default extension, request/answer text) and is tested. `Bruma.exe --choose <request> <answer>` runs only the explorer in that state and exits 0 (chosen), 1 (cancelled) or 2 (bad call).
+- **Folders.** `platform/folder_handoff` watches new `CabinetWClass` windows (WinEvent hook, no registry), hides each, reads its folder and selection through IShellWindows, opens it in Bruma and closes it. Non file system folders (This PC, Recycle Bin, Control Panel) and windows that cannot be read within 3 seconds are shown again. Shift keeps Explorer. `explorer.take_folders=0` turns it off. "Open in Windows Explorer" lets one through.
+- **Dialogs.** `BrumaDialog.dll` is registered in HKCU as the server of the FileOpenDialog and FileSaveDialog classes (`platform/dialog_hook`). It wraps the original dialog, forwards every call and replaces only `Show`, which runs `Bruma.exe --choose` and answers `GetResult(s)` from the file. Only programs in `%APPDATA%\Bruma\dialog-programs.txt` get it (`*` for all, `-name.exe` to leave one out); everyone else receives the original straight. Shift on a dialog, or a missing or failing Bruma, shows the original.
+- **Switch.** `BrumaSetup.exe --dialogs-on` / `--dialogs-off`. Off removes only entries that still point at Bruma's DLL. Uninstall turns it off first so no program is left pointing at a deleted DLL.
+
+## Consequences
+- Current user only: no HKLM, no administrator, no other user.
+- 64-bit programs only. A 32-bit program reads `WOW6432Node` and keeps the system dialog.
+- The old `GetOpenFileName` API does not go through these classes and is not replaced.
+- A program that has the DLL loaded keeps it locked: an update renames it to `.old`, an uninstall leaves it for the folder removal.
+- The DLL is loaded into other programs: its failure modes are covered by always falling back to the original dialog.
