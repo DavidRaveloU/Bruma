@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -855,6 +856,8 @@ void FilePlanTests() {
     CHECK(!IsProtectedFolder(L"C:\\Windows2", keep) && !IsProtectedFolder(L"C:\\Users", keep) && !IsProtectedFolder(L"", keep));
     CHECK(IsProtectedFolder(L"\\\\srv\\share", keep) && IsProtectedFolder(L"\\\\srv\\share\\", keep));
     CHECK(!IsProtectedFolder(L"\\\\srv\\share\\docs", keep));
+    CHECK(IsProtectedFolder(L"\\\\srv\\share\\docs", {L"\\\\srv\\share\\docs"})); // below a share root, but listed
+    CHECK(IsInsideFolder(L"C:\\a\\b", L"c:\\A") && IsInsideFolder(L"C:\\a", L"C:\\a\\") && !IsInsideFolder(L"C:\\ab", L"C:\\a"));
     CHECK(!IsProtectedFolder(L"C:\\Windows", {})); // the list is what the platform says
 
     // Planning a transfer.
@@ -1017,6 +1020,54 @@ void FileOpsTests() {
         r = platform::TransferItems(core::TransferKind::Move, {item(guarded, L"guarded")}, dst.wstring(), quiet);
         CHECK(!r.ok && r.hr == E_ACCESSDENIED);
         CHECK(Slurp(guarded / L"inside.txt") == "IN" && !fs::exists(dst / L"guarded") && !fs::exists(s.dir / L"moved"));
+        // The same place spelled another way is the same place, for the planner and for the guard.
+        const std::wstring base = platform::CanonicalPath(dst.wstring());
+        const auto same = [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; };
+        std::wstring slashed = dst.wstring();
+        std::replace(slashed.begin(), slashed.end(), L'\\', L'/');
+        CHECK(same(platform::CanonicalPath(dst.wstring() + L"\\.\\x\\..\\y"), base + L"\\y"));
+        CHECK(same(platform::CanonicalPath(slashed + L"/sub/../z"), base + L"\\z"));
+        CHECK(same(platform::CanonicalPath(L"\\\\?\\" + dst.wstring()), base));
+        CHECK(same(platform::CanonicalPath(dst.wstring() + L"\\"), base));
+        CHECK(platform::CanonicalPath(L"").empty());
+        std::wstring guardedSlashed = guarded.wstring();
+        std::replace(guardedSlashed.begin(), guardedSlashed.end(), L'\\', L'/');
+        CHECK(!platform::RenameItem(guarded.wstring() + L"\\.", L"moved", quiet).ok);
+        CHECK(!platform::TrashItems({guarded.wstring() + L"\\..\\guarded"}, quiet).ok);
+        CHECK(!platform::DeleteItemsPermanently({guardedSlashed}, quiet).ok);
+        CHECK(!platform::RenameItem(L"\\\\?\\" + guarded.wstring(), L"moved", quiet).ok);
+        CHECK(Slurp(guarded / L"inside.txt") == "IN" && !fs::exists(s.dir / L"moved"));
+        // A junction to a protected folder is that folder.
+        const fs::path jnk = s.dir / L"jnk";
+        const std::wstring mklink = L"cmd /c mklink /J \"" + jnk.wstring() + L"\" \"" + guarded.wstring() + L"\" >nul 2>&1";
+        _wsystem(mklink.c_str());
+        if (fs::exists(jnk)) {
+            CHECK(!platform::RenameItem(jnk.wstring(), L"j2", quiet).ok);
+            CHECK(!platform::TrashItems({jnk.wstring()}, quiet).ok);
+            RemoveDirectoryW(jnk.c_str()); // only the link goes
+            CHECK(!fs::exists(jnk) && Slurp(guarded / L"inside.txt") == "IN");
+        }
+        // Replacing into a protected folder is refused, whatever else is in the job.
+        fs::create_directories(other / L"guarded");
+        Touch(other / L"guarded" / L"payload.txt", "PAY");
+        r = platform::TransferItems(core::TransferKind::Copy, {item(other / L"guarded", L"guarded", true)}, s.dir.wstring(), quiet);
+        CHECK(!r.ok && r.hr == E_ACCESSDENIED && !fs::exists(guarded / L"payload.txt"));
+        // An item never replaces itself, however its folder is spelled.
+        r = platform::TransferItems(core::TransferKind::Move, {item(src / L"a.txt", L"a.txt", true)}, (src / L".").wstring(), quiet);
+        CHECK(!r.ok && Slurp(src / L"a.txt") == "AAA");
+        // A folder never goes into itself, even through a ".." in the destination.
+        r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"tree", L"tree2")}, (src / L"tree" / L"inner").wstring() + L"\\..\\inner", quiet);
+        CHECK(!r.ok && !fs::exists(src / L"tree" / L"inner" / L"tree2"));
+        // A job that cannot be done in full is refused before any of it is.
+        r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"a.txt", L"extra.txt"), item(src / L"ghost", L"g", true)}, dst.wstring(), quiet);
+        CHECK(!r.ok && !fs::exists(dst / L"extra.txt"));
+        // A job reports how many items it did.
+        r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"a.txt", L"c1.txt"), item(src / L"a.txt", L"c2.txt")}, dst.wstring(), quiet);
+        CHECK(r.ok && r.done == 2);
+        // New items need a real folder to go in.
+        CHECK(!platform::CreateFolder(L"", L"x").ok && !platform::CreateEmptyFile(L"", L"x.txt").ok);
+        CHECK(!platform::CreateFolder((s.dir / L"nowhere").wstring(), L"x").ok);
+
         // What is inside a protected folder is the user's to change.
         CHECK(platform::DeleteItemsPermanently({(guarded / L"inside.txt").wstring()}, quiet).ok && !fs::exists(guarded / L"inside.txt"));
 

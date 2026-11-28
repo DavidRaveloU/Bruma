@@ -28,6 +28,10 @@ std::wstring UniqueName(const std::wstring& name, bool dir, const std::function<
 // a network share root, or one of `protectedFolders` (the Windows folder, Program Files, the user
 // profile and the folders that hold it; the platform supplies them). Only the folder itself counts:
 // what is inside it is the user's to change. Ignores case and a trailing backslash.
+// True when `path` is `folder` or lies below it (ignoring case and a trailing backslash). A plain
+// string comparison: give it canonical paths (platform::CanonicalPath) so aliases cannot slip by.
+bool IsInsideFolder(const std::wstring& path, const std::wstring& folder);
+
 bool IsProtectedFolder(const std::wstring& path, const std::vector<std::wstring>& protectedFolders);
 
 enum class TransferKind { Copy, Move };

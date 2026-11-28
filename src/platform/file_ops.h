@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,7 @@ struct OpResult {
     bool cancelled = false; // the user stopped it in the shell's dialog
     long hr = 0;            // the failing HRESULT, 0 when ok
     std::wstring error;     // a sentence for the user, empty when ok
+    std::size_t done = 0;   // items already changed when a later step failed (the error says so too)
 };
 
 // Copies or moves the planned items into `destDir`. Items with `replace` overwrite (a folder is
@@ -54,6 +56,13 @@ OpResult RenameItem(const std::wstring& path, const std::wstring& newName, const
 // name is an error, so the caller picks one with core::UniqueName first.
 OpResult CreateFolder(const std::wstring& parent, const std::wstring& name);
 OpResult CreateEmptyFile(const std::wstring& parent, const std::wstring& name);
+
+// The one spelling of a path every check should use: `.` and `..` resolved, forward slashes turned
+// into backslashes, the extended-length prefix dropped, short (8.3) names, junctions and symbolic
+// links resolved. A path that does not exist yet is resolved through its nearest existing folder.
+// Plan transfers with canonical paths, so "C:/a/./b" and the same place spelled with the extended
+// prefix are one place to the planner.
+std::wstring CanonicalPath(const std::wstring& path);
 
 // The folders the explorer refuses to touch, for core::IsProtectedFolder.
 std::vector<std::wstring> ProtectedFolders();

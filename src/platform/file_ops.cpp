@@ -96,14 +96,61 @@ ComPtr<IFileOperation> NewOperation(DWORD flags, const OpOptions& options) {
 }
 
 OpResult Protected(const std::vector<std::wstring>& paths) {
-    const std::vector<std::wstring> keep = ProtectedFolders();
+    std::vector<std::wstring> keep = ProtectedFolders();
+    const std::size_t listed = keep.size();
+    for (std::size_t i = 0; i < listed; ++i) keep.push_back(CanonicalPath(keep[i])); // a junction in the list counts too
     for (const std::wstring& p : paths) {
-        if (core::IsProtectedFolder(p, keep)) return Failed(E_ACCESSDENIED, L"That folder is protected: it cannot be moved, renamed or deleted");
+        // Both spellings: what was typed and where it really leads ("..", "C:/x", 8.3 names, junctions).
+        if (core::IsProtectedFolder(p, keep) || core::IsProtectedFolder(CanonicalPath(p), keep)) return Failed(E_ACCESSDENIED, L"That folder is protected: it cannot be moved, renamed or deleted");
     }
     return Succeeded();
 }
 
 } // namespace
+
+std::wstring StripExtendedPrefix(const std::wstring& p) {
+    if (p.rfind(L"\\\\?\\UNC\\", 0) == 0) return L"\\\\" + p.substr(8);
+    if (p.rfind(L"\\\\?\\", 0) == 0) return p.substr(4);
+    return p;
+}
+
+std::wstring TrimTrailingSlash(std::wstring p) {
+    while (p.size() > 3 && p.back() == L'\\') p.pop_back();
+    return p;
+}
+
+std::wstring CanonicalPath(const std::wstring& path) {
+    if (path.empty()) return path;
+    const std::wstring plain = StripExtendedPrefix(path);
+    DWORD n = GetFullPathNameW(plain.c_str(), 0, nullptr, nullptr);
+    if (n == 0) return TrimTrailingSlash(plain);
+    std::wstring full(n, L'\0');
+    n = GetFullPathNameW(plain.c_str(), n, full.data(), nullptr);
+    full.resize(n);
+    full = TrimTrailingSlash(full);
+    if (Exists(full)) {
+        // The file system's own answer: junctions, symbolic links and short names resolved.
+        HANDLE handle = CreateFileW(full.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                    FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (handle != INVALID_HANDLE_VALUE) {
+            std::wstring final(1024, L'\0');
+            DWORD length = GetFinalPathNameByHandleW(handle, final.data(), static_cast<DWORD>(final.size()), VOLUME_NAME_DOS);
+            if (length > final.size()) {
+                final.resize(length);
+                length = GetFinalPathNameByHandleW(handle, final.data(), static_cast<DWORD>(final.size()), VOLUME_NAME_DOS);
+            }
+            CloseHandle(handle);
+            if (length > 0 && length <= final.size()) {
+                final.resize(length);
+                return TrimTrailingSlash(StripExtendedPrefix(final));
+            }
+        }
+        return full;
+    }
+    const std::wstring parent = FolderOf(full);
+    if (parent.empty() || parent == full) return full;
+    return Join(CanonicalPath(parent), full.substr(full.find_last_of(L'\\') + 1));
+}
 
 std::vector<std::wstring> ProtectedFolders() {
     std::vector<std::wstring> out;
@@ -129,38 +176,68 @@ OpResult TransferItems(core::TransferKind kind, const std::vector<core::PlannedI
                        const OpOptions& options) {
     if (items.empty()) return Succeeded();
     if (!IsDirectory(destDir)) return Failed(HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND), L"The destination folder is not there any more");
-    std::vector<std::wstring> sources;
+    const std::wstring dest = CanonicalPath(destDir);
+
+    // Everything is checked before anything is touched, so a refusal never leaves half a job done.
+    std::vector<std::wstring> sources, overwritten;
     for (const core::PlannedItem& item : items) {
         if (!Exists(item.source)) return Failed(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), L"\"" + item.source.substr(item.source.find_last_of(L'\\') + 1) + L"\" is not there any more");
         sources.push_back(item.source);
+        const std::wstring from = CanonicalPath(item.source);
+        const std::wstring to = Join(dest, item.destName);
+        if (IsDirectory(item.source) && core::IsInsideFolder(dest, from)) {
+            return Failed(E_INVALIDARG, L"A folder cannot be put inside itself");
+        }
+        if (item.replace) {
+            // Replacing an item with itself would lose it, however the two paths are spelled.
+            if (_wcsicmp(from.c_str(), CanonicalPath(to).c_str()) == 0) return Failed(E_INVALIDARG, L"An item cannot replace itself");
+            overwritten.push_back(to);
+        }
     }
     if (kind == core::TransferKind::Move) {
         if (const OpResult guard = Protected(sources); !guard.ok) return guard;
     }
-    const ComPtr<IShellItem> dest = ItemAt(destDir);
-    if (!dest) return Failed(E_FAIL, L"The destination folder could not be opened");
+    // A replace merges into or overwrites the target: a protected folder is no more fair game there
+    // than as a source.
+    if (const OpResult guard = Protected(overwritten); !guard.ok) return guard;
+    const ComPtr<IShellItem> target = ItemAt(destDir);
+    if (!target) return Failed(E_FAIL, L"The destination folder could not be opened");
 
     // Two runs: what may overwrite (so Windows asks nothing) and what must not (so, if a name was
-    // taken since the plan was made, Windows keeps both instead of replacing).
+    // taken since the plan was made, Windows keeps both instead of replacing). Both are built, and
+    // so checked, before the first one runs.
+    struct Batch {
+        ComPtr<IFileOperation> op;
+        std::size_t count = 0;
+    } batches[2];
     for (const bool replace : {false, true}) {
-        const ComPtr<IFileOperation> op =
-            NewOperation(replace ? FOF_NOCONFIRMATION : FOF_RENAMEONCOLLISION | FOF_NOCONFIRMMKDIR, options);
-        if (!op) return Failed(E_FAIL, L"Windows could not start the file operation");
-        bool any = false;
+        Batch& batch = batches[replace ? 1 : 0];
+        batch.op = NewOperation(replace ? FOF_NOCONFIRMATION : FOF_RENAMEONCOLLISION | FOF_NOCONFIRMMKDIR, options);
+        if (!batch.op) return Failed(E_FAIL, L"Windows could not start the file operation");
         for (const core::PlannedItem& item : items) {
             if (item.replace != replace) continue;
             const ComPtr<IShellItem> source = ItemAt(item.source);
             if (!source) return Failed(E_FAIL, L"\"" + item.destName + L"\" could not be opened");
-            const HRESULT hr = kind == core::TransferKind::Copy ? op->CopyItem(source.Get(), dest.Get(), item.destName.c_str(), nullptr)
-                                                                : op->MoveItem(source.Get(), dest.Get(), item.destName.c_str(), nullptr);
+            const HRESULT hr = kind == core::TransferKind::Copy ? batch.op->CopyItem(source.Get(), target.Get(), item.destName.c_str(), nullptr)
+                                                                : batch.op->MoveItem(source.Get(), target.Get(), item.destName.c_str(), nullptr);
             if (FAILED(hr)) return Failed(hr, Describe(hr));
-            any = true;
+            ++batch.count;
         }
-        if (!any) continue;
-        const OpResult result = Perform(op.Get());
-        if (!result.ok) return result;
     }
-    return Succeeded();
+    std::size_t done = 0;
+    for (Batch& batch : batches) {
+        if (batch.count == 0) continue;
+        OpResult result = Perform(batch.op.Get());
+        if (!result.ok) {
+            result.done = done;
+            if (done > 0) result.error += L" (" + std::to_wstring(done) + (done == 1 ? L" item was" : L" items were") + L" already done)";
+            return result;
+        }
+        done += batch.count;
+    }
+    OpResult ok = Succeeded();
+    ok.done = done;
+    return ok;
 }
 
 OpResult TrashItems(const std::vector<std::wstring>& paths, const OpOptions& options) {
@@ -213,6 +290,7 @@ OpResult RenameItem(const std::wstring& path, const std::wstring& newName, const
 }
 
 OpResult CreateFolder(const std::wstring& parent, const std::wstring& name) {
+    if (!IsDirectory(parent)) return Failed(HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND), L"That folder is not there any more");
     if (const std::wstring problem = core::NameProblem(name); !problem.empty()) return Failed(E_INVALIDARG, problem);
     if (!CreateDirectoryW(Join(parent, name).c_str(), nullptr)) {
         const DWORD error = GetLastError();
@@ -222,6 +300,7 @@ OpResult CreateFolder(const std::wstring& parent, const std::wstring& name) {
 }
 
 OpResult CreateEmptyFile(const std::wstring& parent, const std::wstring& name) {
+    if (!IsDirectory(parent)) return Failed(HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND), L"That folder is not there any more");
     if (const std::wstring problem = core::NameProblem(name); !problem.empty()) return Failed(E_INVALIDARG, problem);
     // CREATE_NEW: an existing file is never opened, let alone truncated.
     HANDLE file = CreateFileW(Join(parent, name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
