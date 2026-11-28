@@ -56,6 +56,19 @@ tapping Win again. Apps you open often rise in the list; the counts live in
 `%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.win_key=0` in the settings leaves the Win
 key alone.
 
+## File explorer
+
+Win+E opens a file explorer (`explorer.win_e=0` in the settings leaves Win+E to Windows). It is
+read-only for now: browsing, no copy, move or delete. Behavior follows Filey; the look is Bruma's own.
+
+- Tabs (`Ctrl+T` duplicates, `Ctrl+W` closes, drag to reorder, middle click closes), back/forward/up,
+  a breadcrumb address bar (`Ctrl+L`, type or paste a path; `~` and `%VAR%` work).
+- Details list (click a header to sort) or an icon grid with thumbnails (`Ctrl+1` / `Ctrl+2`).
+- Keyboard first: arrows, Home/End, PgUp/PgDn, Shift range, Ctrl toggle, `Ctrl+A`, type to jump to a
+  name, `Ctrl+F` fuzzy filter for the folder, Enter opens. Rubber band and draggable scrollbar with the mouse.
+- The list follows the folder on disk. Tabs, sort, view and hidden-files choice come back after a
+  restart (`%APPDATA%\Bruma\explorer-session.txt`). See ADR 0021.
+
 ## Windows taskbar
 
 While Bruma runs, Explorer's taskbar is hidden and kept hidden: it does not come back with the
