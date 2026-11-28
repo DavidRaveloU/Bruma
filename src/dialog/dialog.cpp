@@ -161,7 +161,10 @@ public:
     // IModalWindow
     STDMETHODIMP Show(HWND owner) override {
         const std::wstring exe = SelfDir() + L"\\Bruma.exe";
-        if ((GetKeyState(VK_SHIFT) & 0x8000) || GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return inner->Show(owner);
+        // Bruma not running means the user closed it: the system dialog stays, like the folder handoff.
+        HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\Bruma.Bar.Singleton");
+        if (running) CloseHandle(running);
+        if ((GetKeyState(VK_SHIFT) & 0x8000) || !running || GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return inner->Show(owner);
 
         chosen = false;
         results.clear();
