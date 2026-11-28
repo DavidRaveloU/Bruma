@@ -137,15 +137,20 @@ bool ParseRequest(const std::wstring& text, ChooseRequest& r) {
     return kind;
 }
 
-std::wstring SerializeResult(const std::vector<std::wstring>& paths) {
+std::wstring SerializeResult(const std::vector<std::wstring>& paths, int filterIndex) {
     std::wstring out;
+    if (filterIndex >= 0) out += L"filter\t" + std::to_wstring(filterIndex) + L"\n";
     for (const std::wstring& p : paths) out += Escape(p) + L"\n";
     return out;
 }
 
-std::vector<std::wstring> ParseResult(const std::wstring& text) {
+std::vector<std::wstring> ParseResult(const std::wstring& text, int* filterIndex) {
     std::vector<std::wstring> paths;
     for (const std::wstring& line : Split(text, L'\n')) {
+        if (line.rfind(L"filter\t", 0) == 0) { // a path never holds a tab
+            if (filterIndex) *filterIndex = _wtoi(line.c_str() + 7);
+            continue;
+        }
         if (!line.empty()) paths.push_back(Unescape(line));
     }
     return paths;

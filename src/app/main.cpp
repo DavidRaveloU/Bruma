@@ -686,8 +686,9 @@ int RunChooser(HINSTANCE instance) {
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (!gExplorer.Start(instance)) return 2;
-    const std::vector<std::wstring> chosen = gExplorer.Choose(request);
-    platform::WriteTextFile(answerPath, core::SerializeResult(chosen));
+    int filter = -1;
+    const std::vector<std::wstring> chosen = gExplorer.Choose(request, &filter);
+    platform::WriteTextFile(answerPath, core::SerializeResult(chosen, filter));
     gFolders.Stop();
     gExplorer.Stop();
     return chosen.empty() ? 1 : 0;

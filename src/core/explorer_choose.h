@@ -40,7 +40,8 @@ std::wstring WithDefaultExt(const std::wstring& name, const std::wstring& ext);
 // backslashes inside a value are escaped. The answer is one path per line, empty when cancelled.
 std::wstring SerializeRequest(const ChooseRequest& request);
 bool ParseRequest(const std::wstring& text, ChooseRequest& request);
-std::wstring SerializeResult(const std::vector<std::wstring>& paths);
-std::vector<std::wstring> ParseResult(const std::wstring& text);
+// `filterIndex` (when 0 or more) is the file type the user ended on; the program is told which.
+std::wstring SerializeResult(const std::vector<std::wstring>& paths, int filterIndex = -1);
+std::vector<std::wstring> ParseResult(const std::wstring& text, int* filterIndex = nullptr);
 
 } // namespace bruma::core

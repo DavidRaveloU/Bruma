@@ -34,7 +34,8 @@ public:
     // The choose state: a window that asks for a file, several, a folder or a name to save. Blocks the
     // caller (never the UI thread) until the window closes; empty when cancelled. The window is
     // owned by `request.owner` when that is a window.
-    std::vector<std::wstring> Choose(const core::ChooseRequest& request);
+    // `filterIndex`, when given, receives the file type the user ended on.
+    std::vector<std::wstring> Choose(const core::ChooseRequest& request, int* filterIndex = nullptr);
 
 private:
     struct Impl;

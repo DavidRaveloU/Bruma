@@ -679,6 +679,11 @@ void ChooseTests() {
     CHECK(ParseRequest(L"kind\topen\nindex\t9\nfilter\tA\t*.a\n", odd) && odd.filterIndex == 0);
     // The answer: one path per line, nothing when cancelled.
     const std::vector<std::wstring> paths = {L"C:\\a b.txt", L"D:\\x\\y.md"};
+    {
+        int filter = -1;
+        CHECK(ParseResult(SerializeResult(paths, 2), &filter) == paths && filter == 2); // the picked file type travels with the paths
+        CHECK(ParseResult(SerializeResult({}, 1)).empty());
+    }
     CHECK(ParseResult(SerializeResult(paths)) == paths && ParseResult(L"").empty() && ParseResult(SerializeResult({})).empty());
     // The text file the DLL and Bruma hand each other: UTF-8, any script, and it can be rewritten.
     const std::wstring file = (std::filesystem::temp_directory_path() / L"bruma-choose-test.txt").wstring();

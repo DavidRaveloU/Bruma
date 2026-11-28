@@ -245,7 +245,9 @@ public:
         }
         if (code == 0) {
             std::wstring answer;
-            if (bruma::platform::ReadTextFile(answerFile, answer)) results = bruma::core::ParseResult(answer);
+            int filter = -1;
+            if (bruma::platform::ReadTextFile(answerFile, answer)) results = bruma::core::ParseResult(answer, &filter);
+            if (filter >= 0) typeIndex = static_cast<UINT>(filter) + 1; // the program asks which type was picked
         }
         DeleteFileW(requestFile.c_str());
         DeleteFileW(answerFile.c_str());
@@ -257,6 +259,7 @@ public:
         chosen = true;
         // The original stays coherent for whoever asks it (extra controls ...).
         inner->SetFileName(PathFindFileNameW(results[0].c_str()));
+        inner->SetFileTypeIndex(typeIndex);
         if (events && events->OnFileOk(Self()) == S_FALSE) { // the program vetoed the choice: ask again
             chosen = false;
             results.clear();

@@ -232,6 +232,7 @@ struct Explorer::Impl {
     struct Chooser {
         core::ChooseRequest request;
         std::shared_ptr<std::promise<std::vector<std::wstring>>> promise;
+        std::shared_ptr<int> filterOut; // read by Choose once the promise is set
         std::size_t filter = 0; // the file type filter in use
         core::TextEdit nameEdit;
         std::wstring named;     // the selected file the name field was last filled from
@@ -243,6 +244,7 @@ struct Explorer::Impl {
     struct ChooseJob {
         core::ChooseRequest request;
         std::shared_ptr<std::promise<std::vector<std::wstring>>> promise;
+        std::shared_ptr<int> filterOut;
     };
 
     struct Win {
@@ -372,6 +374,7 @@ struct Explorer::Impl {
             auto chooser = std::make_unique<Chooser>();
             chooser->request = job->request;
             chooser->promise = job->promise;
+            chooser->filterOut = job->filterOut;
             self->OpenWindow(job->request.startDir, std::move(chooser));
             return 0;
         }
@@ -1922,6 +1925,7 @@ struct Explorer::Impl {
     void ChooseFinish(Win& w, std::vector<std::wstring> paths) {
         Chooser& c = *w.choose;
         c.done = true;
+        if (c.filterOut) *c.filterOut = static_cast<int>(c.filter);
         c.promise->set_value(std::move(paths));
         CloseChooser(w);
     }
@@ -3048,16 +3052,19 @@ void Explorer::Stop() {
 
 bool Explorer::Busy() const { return impl_->tasks.load() > 0; }
 
-std::vector<std::wstring> Explorer::Choose(const core::ChooseRequest& request) {
+std::vector<std::wstring> Explorer::Choose(const core::ChooseRequest& request, int* filterIndex) {
     if (!impl_->messageWindow) return {};
     auto promise = std::make_shared<std::promise<std::vector<std::wstring>>>();
     std::future<std::vector<std::wstring>> answer = promise->get_future();
-    auto* job = new Impl::ChooseJob{request, promise};
+    auto filterOut = std::make_shared<int>(-1);
+    auto* job = new Impl::ChooseJob{request, promise, filterOut};
     if (!PostMessageW(impl_->messageWindow, kWmChoose, 0, reinterpret_cast<LPARAM>(job))) {
         delete job;
         return {};
     }
-    return answer.get();
+    std::vector<std::wstring> chosen = answer.get();
+    if (filterIndex) *filterIndex = *filterOut;
+    return chosen;
 }
 
 void Explorer::Open(const std::wstring& path, const std::wstring& select) {
