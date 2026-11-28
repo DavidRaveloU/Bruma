@@ -1,0 +1,2 @@
+// The icon of Bruma.exe: the file explorer windows, the dock and Alt+Tab show it. Drawn by tools/make_icon.py.
+1 ICON "../../assets/bruma.ico"
