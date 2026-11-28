@@ -17,6 +17,7 @@
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
 #include "platform/known_folders.h"
+#include "ui/list_layout.h"
 
 namespace {
 
@@ -411,6 +412,96 @@ void PlatformTests() {
     CHECK(!Environment(L"SystemRoot").empty());
 }
 
+
+void ListLayoutTests() {
+    using namespace bruma::ui;
+
+    ListMetrics m;
+    m.count = 100;
+    m.cellHeight = 20;
+    m.viewportWidth = 300;
+    m.viewportHeight = 100;
+    CHECK_NEAR(ContentHeight(m), 2000.0f, 0.001f);
+    CHECK_NEAR(MaxScroll(m), 1900.0f, 0.001f);
+    CHECK_NEAR(ClampScroll(m, -5), 0.0f, 0.001f);
+    CHECK_NEAR(ClampScroll(m, 99999), 1900.0f, 0.001f);
+
+    Range r = VisibleRange(m, 0);
+    CHECK(r.first == 0 && r.last == 5);
+    r = VisibleRange(m, 30); // row 1 is cut at the top, row 6 at the bottom
+    CHECK(r.first == 1 && r.last == 7);
+    r = VisibleRange(m, 99999);
+    CHECK(r.first == 95 && r.last == 100);
+    ListMetrics empty = m;
+    empty.count = 0;
+    CHECK(VisibleRange(empty, 0).last == 0 && MaxScroll(empty) == 0);
+
+    CHECK_NEAR(CellTop(m, 3, 30), 30.0f, 0.001f);
+    CHECK(HitCell(m, 10, 5, 0) == 0);
+    CHECK(HitCell(m, 10, 45, 30) == 3); // (45 + 30) / 20
+    CHECK(HitCell(m, -1, 5, 0) == -1 && HitCell(m, 10, 100, 0) == -1);
+    ListMetrics few = m;
+    few.count = 2;
+    CHECK(HitCell(few, 10, 50, 0) == -1); // past the last row
+
+    CHECK_NEAR(ScrollToReveal(m, 2, 0), 0.0f, 0.001f);     // already in view
+    CHECK_NEAR(ScrollToReveal(m, 10, 0), 120.0f, 0.001f);  // just enough to show it at the bottom
+    CHECK_NEAR(ScrollToReveal(m, 1, 400), 20.0f, 0.001f);  // just enough to show it at the top
+    CHECK_NEAR(ScrollToReveal(m, 5000, 40), 40.0f, 0.001f);
+    CHECK(PageStep(m) == 5);
+
+    Thumb t = ScrollThumb(m, 0);
+    CHECK_NEAR(t.top, 0.0f, 0.001f);
+    CHECK_NEAR(t.height, 24.0f, 0.001f); // 100*100/2000 = 5, held at the minimum
+    t = ScrollThumb(m, MaxScroll(m));
+    CHECK_NEAR(t.top + t.height, 100.0f, 0.001f);
+    CHECK_NEAR(ScrollFromThumb(m, t.top), MaxScroll(m), 0.01f);
+    CHECK_NEAR(ScrollFromThumb(m, 0), 0.0f, 0.001f);
+    CHECK(ScrollThumb(few, 0).height == 0); // everything fits: no scrollbar
+
+    // An icon grid: cells fill rows left to right.
+    ListMetrics g;
+    g.count = 10;
+    g.cellWidth = 100;
+    g.cellHeight = 80;
+    g.viewportWidth = 350;
+    g.viewportHeight = 160;
+    g.columns = ColumnsFor(g.viewportWidth, g.cellWidth);
+    CHECK(g.columns == 3 && RowCount(g) == 4);
+    CHECK_NEAR(ContentHeight(g), 320.0f, 0.001f);
+    CHECK_NEAR(CellLeft(g, 4), 100.0f, 0.001f);
+    CHECK(HitCell(g, 150, 90, 0) == 4);
+    CHECK(HitCell(g, 320, 10, 0) == -1); // the gap at the right
+    CHECK(HitCell(g, 150, 100, 80) == 7); // row (100+80)/80 = 2, column 1
+    CHECK(PageStep(g) == 6);
+    r = VisibleRange(g, 0);
+    CHECK(r.first == 0 && r.last == 6);
+    CHECK(ColumnsFor(10, 100) == 1);
+
+    // Sweep: whatever the size and scroll, the range stays inside the list and hits agree with it.
+    for (std::size_t count : {0u, 1u, 7u, 1000u}) {
+        for (int cols : {1, 3, 8}) {
+            for (float height : {1.0f, 37.0f, 500.0f, 4096.0f}) {
+                for (float scroll : {-10.0f, 0.0f, 123.0f, 1e6f}) {
+                    ListMetrics s;
+                    s.count = count;
+                    s.columns = cols;
+                    s.cellWidth = 64;
+                    s.cellHeight = 22;
+                    s.viewportWidth = 64.0f * cols;
+                    s.viewportHeight = height;
+                    const Range v = VisibleRange(s, scroll);
+                    CHECK(v.first <= v.last && v.last <= count);
+                    const float clamped = ClampScroll(s, scroll);
+                    CHECK(clamped >= 0 && clamped <= MaxScroll(s) + 0.001f);
+                    const long hit = HitCell(s, 1, 1, scroll);
+                    CHECK(hit == -1 || (static_cast<std::size_t>(hit) >= v.first && static_cast<std::size_t>(hit) < v.last));
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -420,4 +511,5 @@ void RunExplorerTests() {
     TypeAheadTests();
     TextEditTests();
     PlatformTests();
+    ListLayoutTests();
 }

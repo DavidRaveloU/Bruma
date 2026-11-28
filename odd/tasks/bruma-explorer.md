@@ -13,7 +13,7 @@ S6. Layers `core <- platform <- gfx <- ui <- shell <- app`; pure logic in `core`
 ## Tasks
 | ID | Spec | Route | Status | Evidence |
 |----|------|-------|--------|----------|
-| T0 | S6 | inline | pending | ui/text, ui/list_layout + tests, glyphs |
+| T0 | S6 | inline | partial | ui/list_layout + sweep test done (this commit); ui/text and glyphs move to T4, where the window first needs them |
 | T1 | S4 | inline | done | fs_list (7c58682), nav_history + selection (1d4e3cf), text_edit (this commit); 274021 checks, 0 failures; text_edit written before its test (no RED observed) |
 | T2 | S4 | inline | partial | fs_enumerate, fs_watch, known_folders done with scratch-dir tests (this commit); file_icons deferred to T5 where the grid needs it |
 | T3 | S4, S6 | inline | pending | ui/explorer_layout, explorer_tabs, explorer_commands + tests |

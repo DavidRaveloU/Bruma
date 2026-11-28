@@ -124,6 +124,7 @@ add_library(bruma_gfx STATIC
 
 add_library(bruma_ui STATIC
     src/ui/bluetooth_panel_layout.cpp
+    src/ui/list_layout.cpp
     src/ui/control_center_layout.cpp
     src/ui/layout.cpp
     src/ui/notification_list_layout.cpp
