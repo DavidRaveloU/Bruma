@@ -111,6 +111,9 @@ add_library(bruma_platform STATIC
     src/platform/open_windows.cpp
     src/platform/work_area.cpp
     src/platform/radio.cpp
+    src/platform/fs_enumerate.cpp
+    src/platform/fs_watch.cpp
+    src/platform/known_folders.cpp
 )
 
 add_library(bruma_gfx STATIC
@@ -279,7 +282,7 @@ add_executable(bruma_tests
     tests/wifi_connection_tests.cpp
     tests/wifi_order_tests.cpp
 )
-target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_warnings)
+target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_platform bruma_warnings)
 add_test(NAME layout COMMAND bruma_tests)
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Bruma)

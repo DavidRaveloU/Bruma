@@ -1,4 +1,12 @@
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "check.h"
@@ -6,6 +14,9 @@
 #include "core/nav_history.h"
 #include "core/selection.h"
 #include "core/text_edit.h"
+#include "platform/fs_enumerate.h"
+#include "platform/fs_watch.h"
+#include "platform/known_folders.h"
 
 namespace {
 
@@ -329,6 +340,77 @@ void TextEditTests() {
     CHECK(e.Text() == L"ab" && e.Caret() == 2);
 }
 
+
+// A scratch folder outside the repo, removed when the test ends.
+struct Scratch {
+    std::filesystem::path dir;
+    Scratch() {
+        dir = std::filesystem::temp_directory_path() / (L"bruma-explorer-test-" + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir);
+    }
+    ~Scratch() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+};
+
+void Touch(const std::filesystem::path& p, const char* text = "") { std::ofstream(p) << text; }
+
+void PlatformTests() {
+    using namespace bruma::platform;
+
+    Scratch scratch;
+    std::filesystem::create_directories(scratch.dir / L"sub");
+    Touch(scratch.dir / L"a.txt", "12345");
+    Touch(scratch.dir / L"b.md");
+    SetFileAttributesW((scratch.dir / L"b.md").c_str(), FILE_ATTRIBUTE_HIDDEN);
+
+    DirListing list = ListDirectory(scratch.dir.wstring());
+    CHECK(list.ok && list.entries.size() == 3); // no "." or ".."
+    auto find = [&](const wchar_t* name) -> const bruma::core::FsEntry* {
+        for (const auto& e : list.entries) {
+            if (e.name == name) return &e;
+        }
+        return nullptr;
+    };
+    const auto* a = find(L"a.txt");
+    const auto* b = find(L"b.md");
+    const auto* sub = find(L"sub");
+    CHECK(a && !a->dir && a->size == 5 && !a->hidden && a->modified > 0);
+    CHECK(b && b->hidden);
+    CHECK(sub && sub->dir && sub->size == 0);
+
+    DirListing missing = ListDirectory((scratch.dir / L"nope").wstring());
+    CHECK(!missing.ok && (missing.error == ERROR_FILE_NOT_FOUND || missing.error == ERROR_PATH_NOT_FOUND));
+    std::atomic<bool> cancel{true};
+    CHECK(!ListDirectory(scratch.dir.wstring(), &cancel).ok);
+
+    // Watcher: a burst of changes is one callback, after things settle.
+    DirWatcher watcher;
+    std::atomic<int> calls{0};
+    CHECK(watcher.Watch(scratch.dir.wstring(), [&] { ++calls; }, 100));
+    for (int i = 0; i < 5; ++i) Touch(scratch.dir / (L"burst" + std::to_wstring(i)));
+    for (int i = 0; i < 40 && calls == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(calls == 1);
+    Touch(scratch.dir / L"later.txt");
+    for (int i = 0; i < 40 && calls == 1; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(calls == 2);
+    watcher.Stop();
+    watcher.Stop(); // twice is fine
+    CHECK(!watcher.Watch((scratch.dir / L"nope").wstring(), [] {}));
+
+    // Places.
+    std::vector<Place> places = KnownFolders();
+    CHECK(!places.empty());
+    CHECK(!HomeFolder().empty());
+    std::vector<Drive> drives = Drives();
+    CHECK(!drives.empty());
+    CHECK(Environment(L"BRUMA_SURELY_UNSET_VARIABLE").empty());
+    CHECK(!Environment(L"SystemRoot").empty());
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -337,4 +419,5 @@ void RunExplorerTests() {
     SelectionTests();
     TypeAheadTests();
     TextEditTests();
+    PlatformTests();
 }
