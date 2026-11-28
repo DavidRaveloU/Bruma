@@ -166,6 +166,12 @@ public:
         chosen = false;
         results.clear();
         HWND root = owner ? GetAncestor(owner, GA_ROOT) : nullptr;
+        if (!root) { // some programs (Notepad++) pass no owner: their active window is the one to give back
+            HWND active = GetForegroundWindow();
+            DWORD pid = 0;
+            if (active) GetWindowThreadProcessId(active, &pid);
+            if (pid == GetCurrentProcessId()) root = GetAncestor(active, GA_ROOT);
+        }
         bruma::core::ChooseRequest request;
         request.kind = (opts & FOS_PICKFOLDERS)       ? bruma::core::ChooseKind::Folder
                        : save                         ? bruma::core::ChooseKind::Save

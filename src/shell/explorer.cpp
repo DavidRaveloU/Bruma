@@ -838,7 +838,7 @@ struct Explorer::Impl {
                 w.focus = Focus::List;
                 Rebuild(w);
             } else {
-                if (w.choose && w.focus == Focus::List) return void(DestroyWindow(w.hwnd)); // Esc cancels
+                if (w.choose && w.focus == Focus::List) return void(CloseChooser(w)); // Esc cancels
                 w.focus = Focus::List;
             }
             Paint(w);
@@ -1895,11 +1895,26 @@ struct Explorer::Impl {
     static bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
     // Hands the answer back and closes the window. `w` is gone afterwards.
+    // Closes a choose window. The program's window goes back in front while this one still holds the
+    // foreground: once it is gone Windows picks whatever is next in the z-order, and the program ends up
+    // behind or minimized.
+    void CloseChooser(Win& w) {
+        if (w.choose) {
+            const HWND owner = reinterpret_cast<HWND>(static_cast<UINT_PTR>(w.choose->request.owner));
+            if (w.choose->request.owner && IsWindow(owner)) {
+                EnableWindow(owner, TRUE); // the dialog DLL disabled it for the duration
+                if (IsIconic(owner)) ShowWindow(owner, SW_RESTORE);
+                SetForegroundWindow(owner);
+            }
+        }
+        DestroyWindow(w.hwnd);
+    }
+
     void ChooseFinish(Win& w, std::vector<std::wstring> paths) {
         Chooser& c = *w.choose;
         c.done = true;
         c.promise->set_value(std::move(paths));
-        DestroyWindow(w.hwnd);
+        CloseChooser(w);
     }
 
     // The accept button, Enter in the name field, a double click on a file.
@@ -2631,7 +2646,7 @@ struct Explorer::Impl {
         SetFocus(w.hwnd);
 
         if (w.choose && !middle && Inside(l.footer, x, y)) {
-            if (Inside(l.chooseCancel, x, y)) return void(DestroyWindow(w.hwnd));
+            if (Inside(l.chooseCancel, x, y)) return void(CloseChooser(w));
             if (Inside(l.chooseOk, x, y)) return ChooseAccept(w);
             if (l.chooseType.right > l.chooseType.left && Inside(l.chooseType, x, y)) return ShowTypeMenu(w);
             if (w.choose->request.kind != core::ChooseKind::Folder && Inside(l.chooseName, x, y)) {
@@ -2823,6 +2838,10 @@ struct Explorer::Impl {
         }
         case WM_CLOSE:
             if (w.busy || w.dragging) return 0; // an operation or a drag is still running
+            if (w.choose) { // the title bar's close button, Alt+F4: a cancel like the others
+                CloseChooser(w);
+                return 0;
+            }
             break;
         case WM_NCCALCSIZE:
             if (wParam) {
