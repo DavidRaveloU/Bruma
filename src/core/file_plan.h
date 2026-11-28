@@ -32,6 +32,16 @@ std::wstring UniqueName(const std::wstring& name, bool dir, const std::function<
 // string comparison: give it canonical paths (platform::CanonicalPath) so aliases cannot slip by.
 bool IsInsideFolder(const std::wstring& path, const std::wstring& folder);
 
+// True when both paths are on the same drive (or the same network share): a move there is a rename,
+// anywhere else it is a copy plus a delete. Case is ignored; a path with no drive says false.
+bool SameVolume(const std::wstring& a, const std::wstring& b);
+
+// What a drop does. Ctrl forces a copy, Shift forces a move, otherwise the same volume moves and
+// another copies (as Explorer does). What the source does not allow is never chosen; None when
+// nothing it allows fits.
+enum class DropOp { None, Copy, Move };
+DropOp ChooseDropOp(bool ctrl, bool shift, bool sameVolume, bool canCopy, bool canMove);
+
 bool IsProtectedFolder(const std::wstring& path, const std::vector<std::wstring>& protectedFolders);
 
 enum class TransferKind { Copy, Move };

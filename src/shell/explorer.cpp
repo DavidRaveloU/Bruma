@@ -33,6 +33,7 @@
 #include "gfx/device.h"
 #include "gfx/surface.h"
 #include "platform/file_clipboard.h"
+#include "platform/file_drag.h"
 #include "platform/file_icons.h"
 #include "platform/file_ops.h"
 #include "platform/focus.h"
@@ -57,6 +58,7 @@ constexpr UINT kWmOpen = WM_APP + 1;    // lParam: new std::wstring*
 constexpr UINT kWmListed = WM_APP + 2;  // lParam: new Listed*
 constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed on disk)
 constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
+constexpr UINT kWmDrop = WM_APP + 6;    // lParam: new DropJob* (files dropped on a window)
 constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
 constexpr float kIconDip = 20.0f;
 constexpr float kGridCellW = 116.0f;
@@ -226,6 +228,15 @@ struct Explorer::Impl {
         std::shared_ptr<std::atomic<bool>> cancel;
         platform::DirWatcher watcher;
         int hoverRow = -1;
+        struct Press {
+            bool active = false;
+            bool clickOnUp = false; // a plain click on one of several selected rows narrows the selection on release
+            int row = -1;
+            float x = 0, y = 0;
+        } press; // a press on a row that may turn into a drag
+        bool dragging = false;     // files are being dragged out of this window
+        int dropRow = -1;          // the folder row files are being dragged over
+        ULONGLONG dropSince = 0;   // since when the pointer rests on it
         int captionHover = 0;  // 1 minimize, 2 maximize, 3 close: the window buttons are drawn here, not by the system
         bool tracking = false;
 
@@ -236,7 +247,7 @@ struct Explorer::Impl {
 
     // ================================================================ thread
     void Run(std::atomic<bool>& ready) {
-        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const HRESULT com = OleInitialize(nullptr); // drag and drop needs OLE, not just COM
         DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                             reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()));
         const auto registerClass = [&](const wchar_t* name, WNDPROC proc, UINT style) {
@@ -281,7 +292,7 @@ struct Explorer::Impl {
         iconFont.Reset();
         iconFontSmall.Reset();
         dwrite.Reset();
-        if (SUCCEEDED(com)) CoUninitialize();
+        if (SUCCEEDED(com)) OleUninitialize();
     }
 
     static LRESULT CALLBACK MessageProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -377,6 +388,18 @@ struct Explorer::Impl {
         const int round = 2; // DWMWCP_ROUND
         DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
         raw->dpi = static_cast<float>(GetDpiForWindow(hwnd));
+        {
+            platform::DropCallbacks drop;
+            const unsigned id = raw->id;
+            drop.over = [this, id](const std::vector<std::wstring>& p, platform::DropPoint at, unsigned long keys, unsigned long allowed) {
+                return OnDropOver(id, p, at, keys, allowed);
+            };
+            drop.drop = [this, id](const std::vector<std::wstring>& p, platform::DropPoint at, unsigned long, unsigned long effect) {
+                OnDropped(id, p, at, effect);
+            };
+            drop.leave = [this, id] { OnDropLeave(id); };
+            platform::RegisterFileDrop(hwnd, std::move(drop));
+        }
         ShowWindow(hwnd, SW_SHOW);
         platform::BringToFront(hwnd);
         Reload(*raw, false);
@@ -1080,6 +1103,10 @@ struct Explorer::Impl {
                 b->SetColor(selected ? th::AccentSoft : th::HoverBg);
                 c->FillRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b);
             }
+            if (static_cast<int>(i) == w.dropRow) {
+                b->SetColor(th::Accent);
+                c->DrawRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b, 2.0f);
+            }
             if (static_cast<long>(i) == w.sel.Focus() && w.focus == Focus::List) {
                 b->SetColor(th::Accent);
                 c->DrawRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b, 1.5f);
@@ -1148,6 +1175,10 @@ struct Explorer::Impl {
             if (selected || static_cast<int>(i) == w.hoverRow) {
                 b->SetColor(selected ? th::AccentSoft : th::HoverBg);
                 c->FillRoundedRectangle(D2D1::RoundedRect(row, 8.0f, 8.0f), b);
+            }
+            if (static_cast<int>(i) == w.dropRow) { // a folder files are being dragged over
+                b->SetColor(th::Accent);
+                c->DrawRoundedRectangle(D2D1::RoundedRect(row, 8.0f, 8.0f), b, 2.0f);
             }
             if (static_cast<long>(i) == w.sel.Focus() && w.focus == Focus::List) {
                 b->SetColor(th::Accent);
@@ -1301,14 +1332,20 @@ struct Explorer::Impl {
     }
 
     void Paste(Win& w) {
-        const std::wstring folder = Path(w);
-        if (folder.empty()) return Note(w, L"Open a folder to paste into");
+        if (Path(w).empty()) return Note(w, L"Open a folder to paste into");
         const platform::ClipFiles clip = platform::GetFileClipboard(w.hwnd);
         if (clip.paths.empty()) return Note(w, L"There are no files to paste");
-        const core::TransferKind kind = clip.cut ? core::TransferKind::Move : core::TransferKind::Copy;
+        Transfer(w, clip.paths, clip.cut, Path(w), true);
+    }
+
+    // Copies or moves `paths` into `folder`: the plan, the conflict question, the operation and the undo
+    // entry. Paste and drop both come here.
+    void Transfer(Win& w, const std::vector<std::wstring>& paths, bool cut, const std::wstring& folder, bool fromClipboard) {
+        if (folder.empty()) return;
+        const core::TransferKind kind = cut ? core::TransferKind::Move : core::TransferKind::Copy;
         const std::wstring dest = platform::CanonicalPath(folder);
         std::vector<core::TransferSource> sources;
-        for (const std::wstring& p : clip.paths) {
+        for (const std::wstring& p : paths) {
             if (PathExists(p)) sources.push_back({platform::CanonicalPath(p), IsFolderPath(p)});
         }
         if (sources.empty()) return Note(w, L"Those files are not there any more");
@@ -1330,16 +1367,16 @@ struct Explorer::Impl {
         Busy(w, [&] { result = platform::TransferItems(kind, plan.items, dest, OwnedBy(w)); });
         if (result.ok) {
             core::UndoEntry entry;
-            entry.kind = clip.cut ? core::UndoKind::Move : core::UndoKind::Copy;
-            entry.label = std::wstring(clip.cut ? L"Move " : L"Copy ") + Count(plan.items.size(), L" item", L" items");
+            entry.kind = cut ? core::UndoKind::Move : core::UndoKind::Copy;
+            entry.label = std::wstring(cut ? L"Move " : L"Copy ") + Count(plan.items.size(), L" item", L" items");
             for (const core::PlannedItem& item : plan.items) {
                 entry.replacedSomething = entry.replacedSomething || item.replace;
                 entry.pairs.push_back({item.source, JoinPath(dest, item.destName)});
             }
             w.undo.Push(std::move(entry));
-            if (clip.cut) platform::ClearClipboard(w.hwnd); // what was cut is no longer where it was
+            if (cut && fromClipboard) platform::ClearClipboard(w.hwnd); // what was cut is no longer where it was
         }
-        Finish(w, result, L"Pasted " + Count(plan.items.size(), L" item", L" items"));
+        Finish(w, result, std::wstring(cut ? L"Moved " : L"Copied ") + Count(plan.items.size(), L" item", L" items"));
     }
 
     void DeleteSelection(Win& w, bool permanent) {
@@ -1438,6 +1475,105 @@ struct Explorer::Impl {
         Busy(w, [&] { result = platform::RenameItem(from, name, OwnedBy(w)); });
         if (result.ok) w.undo.Push({core::UndoKind::Rename, {{from, to}}, false, L"Rename " + w.renameFrom});
         Finish(w, result, L"Renamed to " + name, name);
+    }
+
+    // ================================================================ drag and drop
+    struct DropAim {
+        std::wstring folder; // where dropped files would go
+        int row = -1;        // the folder row under the pointer, -1 when it is the open folder
+    };
+
+    // A folder row under the pointer takes the files, else the open folder does. A row that is itself
+    // being dragged cannot take its own contents.
+    DropAim DropAimAt(Win& w, platform::DropPoint at, const std::vector<std::wstring>& dragged) {
+        DropAim aim{Path(w), -1};
+        POINT p{at.x, at.y};
+        ScreenToClient(w.hwnd, &p);
+        const float scale = w.dpi / 96.0f;
+        const int row = RowAt(w, static_cast<float>(p.x) / scale, static_cast<float>(p.y) / scale);
+        if (row >= 0 && static_cast<std::size_t>(row) < w.view.size() && w.view[row].dir && !aim.folder.empty()) {
+            const std::wstring candidate = JoinPath(aim.folder, w.view[row].name);
+            const bool isDragged = std::any_of(dragged.begin(), dragged.end(),
+                                               [&](const std::wstring& d) { return _wcsicmp(d.c_str(), candidate.c_str()) == 0; });
+            if (!isDragged) {
+                aim.folder = candidate;
+                aim.row = row;
+            }
+        }
+        return aim;
+    }
+
+    unsigned long OnDropOver(unsigned id, const std::vector<std::wstring>& paths, platform::DropPoint at, unsigned long keys,
+                             unsigned long allowed) {
+        Win* w = Find(id);
+        if (!w || w->busy || Path(*w).empty() || paths.empty()) return 0; // "This PC" takes nothing
+        const DropAim aim = DropAimAt(*w, at, paths);
+        const float scale = w->dpi / 96.0f;
+        POINT p{at.x, at.y};
+        ScreenToClient(w->hwnd, &p);
+        const ui::ExplorerLayout l = Layout(*w);
+        const float px = static_cast<float>(p.x) / scale, py = static_cast<float>(p.y) / scale;
+        if (Inside(l.list, px, py)) { // near an edge the list scrolls, so a folder out of sight can be reached
+            core::ExplorerTab& tab = Tab(*w);
+            if (py < l.list.top + 24.0f) tab.scroll = ui::ClampScroll(Metrics(*w), tab.scroll - 16.0f);
+            else if (py > l.list.bottom - 24.0f) tab.scroll = ui::ClampScroll(Metrics(*w), tab.scroll + 16.0f);
+        }
+        const ULONGLONG now = GetTickCount64();
+        if (aim.row != w->dropRow) {
+            w->dropRow = aim.row;
+            w->dropSince = now;
+        } else if (aim.row >= 0 && now - w->dropSince > 800) { // resting on a folder opens it
+            w->dropRow = -1;
+            GoTo(*w, aim.folder);
+        }
+        Paint(*w);
+
+        const core::DropOp op = core::ChooseDropOp((keys & platform::kKeyCtrl) != 0, (keys & platform::kKeyShift) != 0,
+                                                   core::SameVolume(paths.front(), aim.folder), (allowed & platform::kDropCopy) != 0,
+                                                   (allowed & platform::kDropMove) != 0);
+        if (op == core::DropOp::None) return 0;
+        if (op == core::DropOp::Move) { // moving into the folder they are already in does nothing: say no
+            const bool allHere = std::all_of(paths.begin(), paths.end(), [&](const std::wstring& s) {
+                return _wcsicmp(core::ParentPath(s).c_str(), aim.folder.c_str()) == 0;
+            });
+            if (allHere) return 0;
+        }
+        return op == core::DropOp::Move ? platform::kDropMove : platform::kDropCopy;
+    }
+
+    struct DropJob {
+        std::vector<std::wstring> paths;
+        bool cut = false;
+        std::wstring folder;
+    };
+
+    void OnDropped(unsigned id, const std::vector<std::wstring>& paths, platform::DropPoint at, unsigned long effect) {
+        Win* w = Find(id);
+        if (!w) return;
+        const DropAim aim = DropAimAt(*w, at, paths);
+        w->dropRow = -1;
+        // The work starts after the drop returns: the data object is gone by then, and a conflict
+        // question must not run inside the drag loop.
+        auto* job = new DropJob{paths, effect == platform::kDropMove, aim.folder};
+        if (!PostMessageW(w->hwnd, kWmDrop, 0, reinterpret_cast<LPARAM>(job))) delete job;
+        Paint(*w);
+    }
+
+    void OnDropLeave(unsigned id) {
+        Win* w = Find(id);
+        if (!w || w->dropRow < 0) return;
+        w->dropRow = -1;
+        Paint(*w);
+    }
+
+    void StartDrag(Win& w) {
+        const std::vector<std::wstring> paths = SelectedPaths(w);
+        if (paths.empty()) return;
+        w.dragging = true;
+        platform::StartFileDrag(w.hwnd, paths);
+        w.dragging = false; // closing was refused meanwhile, so `w` is still here
+        w.dropRow = -1;
+        Reload(w, true); // whatever a target did to the files shows now
     }
 
     // ================================================================ input
@@ -1611,6 +1747,7 @@ struct Explorer::Impl {
     void OnMouseDown(Win& w, float x, float y, bool doubleClick, bool middle) {
         if (w.busy) return;
         w.note.clear();
+        w.press = Win::Press{};
         if (w.focus == Focus::Rename) CommitRename(w); // a click elsewhere finishes the edit, as in Explorer
         if (w.busy) return;
         if (!middle) {
@@ -1702,8 +1839,16 @@ struct Explorer::Impl {
             w.sel.Extend(static_cast<std::size_t>(row));
         } else if (GetKeyState(VK_CONTROL) < 0) {
             w.sel.Toggle(static_cast<std::size_t>(row));
+        } else if (w.sel.IsSelected(static_cast<std::size_t>(row)) && w.sel.SelectedCount() > 1) {
+            w.press.clickOnUp = true; // the selection stays so it can be dragged; a click without a drag narrows it
         } else {
             w.sel.Click(static_cast<std::size_t>(row));
+        }
+        if (row >= 0 && !doubleClick) {
+            w.press.active = true;
+            w.press.row = row;
+            w.press.x = x;
+            w.press.y = y;
         }
         Paint(w);
     }
@@ -1740,8 +1885,14 @@ struct Explorer::Impl {
             info->ptMinTrackSize.y = static_cast<LONG>(320 * scale);
             return 0;
         }
+        case WM_DESTROY: platform::RevokeFileDrop(w.hwnd); break;
+        case kWmDrop: {
+            std::unique_ptr<DropJob> job(reinterpret_cast<DropJob*>(lParam));
+            if (!w.busy) Transfer(w, job->paths, job->cut, job->folder, false);
+            return 0;
+        }
         case WM_CLOSE:
-            if (w.busy) return 0; // an operation is still running
+            if (w.busy || w.dragging) return 0; // an operation or a drag is still running
             break;
         case WM_NCCALCSIZE:
             if (wParam) {
@@ -1801,6 +1952,18 @@ struct Explorer::Impl {
             Execute(w, GET_XBUTTON_WPARAM(wParam) == XBUTTON1 ? ExplorerCommand::Back : ExplorerCommand::Forward);
             return TRUE;
         case WM_MOUSEMOVE: {
+            if (w.press.active) {
+                if (!(wParam & MK_LBUTTON)) {
+                    w.press.active = false;
+                } else {
+                    const float dx = GET_X_LPARAM(lParam) / scale - w.press.x, dy = GET_Y_LPARAM(lParam) / scale - w.press.y;
+                    if (std::hypot(dx, dy) * scale > static_cast<float>(GetSystemMetrics(SM_CXDRAG))) {
+                        w.press.active = false;
+                        StartDrag(w); // modal: returns when the drop ends
+                        return 0;
+                    }
+                }
+            }
             if (w.drag != Win::Drag::None) {
                 DragTo(w, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale);
                 return 0;
@@ -1823,6 +1986,13 @@ struct Explorer::Impl {
         }
         case WM_LBUTTONUP:
         case WM_CAPTURECHANGED:
+            if (message == WM_LBUTTONUP && w.press.active) {
+                if (w.press.clickOnUp && w.press.row >= 0 && static_cast<std::size_t>(w.press.row) < w.view.size()) {
+                    w.sel.Click(static_cast<std::size_t>(w.press.row));
+                    Paint(w);
+                }
+                w.press.active = false;
+            }
             if (w.drag != Win::Drag::None) {
                 w.drag = Win::Drag::None;
                 if (message == WM_LBUTTONUP) ReleaseCapture();

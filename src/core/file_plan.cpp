@@ -79,6 +79,33 @@ bool IsProtectedFolder(const std::wstring& path, const std::vector<std::wstring>
 
 bool IsInsideFolder(const std::wstring& path, const std::wstring& folder) { return IsInside(path, folder); }
 
+bool SameVolume(const std::wstring& a, const std::wstring& b) {
+    const auto volumeOf = [](const std::wstring& p) {
+        std::wstring v = Lower(p);
+        if (v.size() >= 2 && v[1] == L':') return v.substr(0, 2);
+        if (v.rfind(L"\\\\", 0) == 0) { // \\server\share
+            const std::size_t server = v.find(L'\\', 2);
+            if (server == std::wstring::npos) return std::wstring();
+            const std::size_t share = v.find(L'\\', server + 1);
+            return v.substr(0, share == std::wstring::npos ? v.size() : share);
+        }
+        return std::wstring();
+    };
+    const std::wstring va = volumeOf(a), vb = volumeOf(b);
+    return !va.empty() && va == vb;
+}
+
+DropOp ChooseDropOp(bool ctrl, bool shift, bool sameVolume, bool canCopy, bool canMove) {
+    DropOp wanted = sameVolume ? DropOp::Move : DropOp::Copy;
+    if (ctrl) wanted = DropOp::Copy;
+    else if (shift) wanted = DropOp::Move;
+    if (wanted == DropOp::Move && canMove) return DropOp::Move;
+    if (wanted == DropOp::Copy && canCopy) return DropOp::Copy;
+    if (canCopy) return DropOp::Copy; // the source does not allow what was asked: take what it does
+    if (canMove) return DropOp::Move;
+    return DropOp::None;
+}
+
 std::size_t StemLength(const std::wstring& name, bool dir) {
     if (dir) return name.size();
     const std::size_t dot = name.rfind(L'.');

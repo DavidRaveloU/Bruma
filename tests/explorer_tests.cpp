@@ -816,6 +816,19 @@ void BandTests() {
 
 void FilePlanTests() {
     using namespace bruma::core;
+    // Same volume, and what a drop does with it.
+    CHECK(SameVolume(L"C:\\a", L"c:\\b\\c") && !SameVolume(L"C:\\a", L"D:\\a"));
+    CHECK(SameVolume(L"\\\\srv\\share\\a", L"\\\\SRV\\Share\\b\\c") && !SameVolume(L"\\\\srv\\share\\a", L"\\\\srv\\other\\a"));
+    CHECK(!SameVolume(L"C:\\a", L"\\\\srv\\share\\a") && !SameVolume(L"", L"") && !SameVolume(L"relative", L"relative"));
+    CHECK(ChooseDropOp(false, false, true, true, true) == DropOp::Move);   // same drive: move
+    CHECK(ChooseDropOp(false, false, false, true, true) == DropOp::Copy);  // another drive: copy
+    CHECK(ChooseDropOp(true, false, true, true, true) == DropOp::Copy);    // Ctrl forces a copy
+    CHECK(ChooseDropOp(false, true, false, true, true) == DropOp::Move);   // Shift forces a move
+    CHECK(ChooseDropOp(true, true, true, true, true) == DropOp::Copy);     // both: Ctrl wins
+    CHECK(ChooseDropOp(false, false, true, true, false) == DropOp::Copy);  // the source allows only a copy
+    CHECK(ChooseDropOp(false, false, false, false, true) == DropOp::Move); // the source allows only a move
+    CHECK(ChooseDropOp(false, false, true, false, false) == DropOp::None);
+    using namespace bruma::core;
 
     // Names Windows accepts and rejects.
     CHECK(NameProblem(L"report.txt").empty());
