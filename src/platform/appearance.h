@@ -14,4 +14,7 @@ bool SetDarkTheme(bool dark);
 // motion is respected.
 bool AnimationsEnabled();
 
+// Asks every visible window of this process to paint again (a theme change, for one). Works from any thread.
+void InvalidateOwnWindows();
+
 } // namespace bruma::platform

@@ -725,6 +725,10 @@ bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStor
     return true;
 }
 
+void Dock::Repaint() {
+    if (impl_->running) impl_->Paint();
+}
+
 void Dock::Stop() {
     if (!impl_->running) return;
     impl_->running = false;

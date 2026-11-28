@@ -10,6 +10,8 @@
 
 #include "core/i18n.h"
 #include "core/log.h"
+#include "core/theme_mode.h"
+#include "platform/appearance.h"
 #include "core/tray_choice.h"
 #include "gfx/device.h"
 #include "platform/appbar.h"
@@ -208,6 +210,20 @@ RECT IconRectPx(HWND hwnd, UINT dpi, Slot slot) {
     };
     return RECT{bar.left + px(icon.left), bar.top + px(icon.top), bar.left + px(icon.right),
                 bar.top + px(icon.bottom)};
+}
+
+void Paint(HWND hwnd);
+
+// Picks the dark or light palette from the user's choice (and Windows' own setting when it is "system"),
+// then has every window draw again. Cheap when nothing changed.
+void ApplyTheme(HWND bar) {
+    const bool light = bruma::core::UseLightTheme(
+        bruma::core::ParseThemeMode(gSettings.Text("appearance.theme")), !bruma::platform::AppsUseDarkTheme());
+    if (light == bruma::ui::theme::IsLight() && bar) return;
+    bruma::ui::theme::Apply(light);
+    if (bar) Paint(bar);
+    gDock.Repaint();
+    bruma::platform::InvalidateOwnWindows();
 }
 
 void Paint(HWND hwnd) {
@@ -618,6 +634,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case WM_SETTINGCHANGE:
         // Explorer takes back the space of its hidden taskbar when the work area is recomputed.
         if (wParam == SPI_SETWORKAREA) gWindowsTaskbar.ReclaimWorkArea();
+        // Windows switched its light/dark setting.
+        if (lParam && wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") == 0) ApplyTheme(hwnd);
         break;
     case WM_DPICHANGED: {
         const auto* target = reinterpret_cast<const RECT*>(lParam);
@@ -692,6 +710,7 @@ int RunChooser(HINSTANCE instance) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     gSettings.Load();
     platform::ApplyLanguage(gSettings.Text("language"));
+    ApplyTheme(nullptr);
     if (!gExplorer.Start(instance)) return 2;
     int filter = -1;
     const std::vector<std::wstring> chosen = gExplorer.Choose(request, &filter);
@@ -750,6 +769,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     gSettings.Load();
     platform::ApplyLanguage(gSettings.Text("language"));
+    ApplyTheme(nullptr);
     gAudio.Init();
     gAudio.InitCapture();
     gNetwork.Init();
@@ -979,6 +999,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
 
     gBarWindow = hwnd;
+    gSettings.Subscribe([hwnd](const std::string& key) {
+        if (key == "appearance.theme") ApplyTheme(hwnd);
+    });
     if (!platform::RegisterAppBar(hwnd)) core::Log(L"app: appbar registration failed");
     platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
 

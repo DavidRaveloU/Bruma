@@ -53,6 +53,7 @@ add_library(bruma_core STATIC
     src/core/power_action.cpp
     src/core/settings.cpp
     src/core/settings_schema.cpp
+    src/core/theme_mode.cpp
     src/core/i18n.cpp
     src/core/lang/registry.cpp
     src/core/tray_registry.cpp
@@ -158,6 +159,7 @@ add_library(bruma_ui STATIC
     src/ui/dock_layout.cpp
     src/ui/preview_layout.cpp
     src/ui/glass.cpp
+    src/ui/theme.cpp
     src/ui/menu_layout.cpp
     src/ui/clipboard_layout.cpp
     src/ui/wallpaper_layout.cpp
@@ -292,6 +294,7 @@ add_executable(bruma_tests
     tests/explorer_tests.cpp
     tests/i18n_tests.cpp
     tests/settings_schema_tests.cpp
+    tests/theme_mode_tests.cpp
     tests/i18n_source_tests.cpp
     tests/update_tests.cpp
     tests/calendar_layout_tests.cpp
