@@ -37,6 +37,8 @@ public:
     // `Band` then selects rows [first, last] on top of that, however often the band changes.
     void BeginBand(bool additive);
     void Band(std::size_t first, std::size_t last);
+    // The same for a set of rows that is not one run (the cells a rectangle touches in a grid).
+    void BandRows(const std::vector<std::size_t>& rows);
 
 private:
     void SetSpan(std::size_t a, std::size_t b);

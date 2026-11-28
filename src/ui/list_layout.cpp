@@ -56,6 +56,30 @@ long HitCell(const ListMetrics& m, float x, float y, float scroll) {
     return index < m.count ? static_cast<long>(index) : -1;
 }
 
+std::vector<std::size_t> CellsInRect(const ListMetrics& m, float x0, float y0, float x1, float y1) {
+    std::vector<std::size_t> out;
+    if (m.count == 0 || m.cellHeight <= 0) return out;
+    if (x0 > x1) std::swap(x0, x1);
+    if (y0 > y1) std::swap(y0, y1);
+    const std::size_t cols = static_cast<std::size_t>(Cols(m));
+    const float width = cols == 1 ? m.viewportWidth : m.cellWidth * static_cast<float>(cols);
+    if (x1 < 0 || x0 >= width || y1 < 0) return out;
+    const std::size_t firstRow = static_cast<std::size_t>(std::max(0.0f, y0) / m.cellHeight);
+    const std::size_t lastRow = static_cast<std::size_t>(y1 / m.cellHeight);
+    std::size_t firstCol = 0, lastCol = 0;
+    if (cols > 1) {
+        firstCol = static_cast<std::size_t>(std::max(0.0f, x0) / m.cellWidth);
+        lastCol = std::min(cols - 1, static_cast<std::size_t>(x1 / m.cellWidth));
+    }
+    for (std::size_t row = firstRow; row <= lastRow && row * cols < m.count; ++row) {
+        for (std::size_t col = firstCol; col <= lastCol; ++col) {
+            const std::size_t index = row * cols + col;
+            if (index < m.count) out.push_back(index);
+        }
+    }
+    return out;
+}
+
 float ScrollToReveal(const ListMetrics& m, std::size_t index, float scroll) {
     scroll = ClampScroll(m, scroll);
     if (index >= m.count) return scroll;

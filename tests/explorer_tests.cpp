@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "core/explorer_commands.h"
+#include "core/explorer_session.h"
 #include "core/explorer_tabs.h"
 #include "core/fs_list.h"
 #include "core/nav_history.h"
@@ -668,6 +669,102 @@ void FileIconTests() {
     icons.Stop(); // twice is fine
 }
 
+
+void SessionTests() {
+    using namespace bruma::core;
+
+    SessionState s;
+    s.active = 1;
+    s.tabs.push_back({L"C:\\Users\\Ada", SortSpec{}, ViewMode::Details, false});
+    SortSpec bySize;
+    bySize.key = SortKey::Size;
+    bySize.ascending = false;
+    s.tabs.push_back({L"D:\\Photos", bySize, ViewMode::Grid, true});
+    s.tabs.push_back({L"", SortSpec{}, ViewMode::Details, false}); // This PC
+
+    const SessionState back = ParseSession(SerializeSession(s));
+    CHECK(back.tabs.size() == 3 && back.active == 1);
+    if (back.tabs.size() == 3) {
+        CHECK(back.tabs[0].path == L"C:\\Users\\Ada" && back.tabs[0].view == ViewMode::Details && !back.tabs[0].showHidden);
+        CHECK(back.tabs[1].path == L"D:\\Photos" && back.tabs[1].sort.key == SortKey::Size && !back.tabs[1].sort.ascending);
+        CHECK(back.tabs[1].view == ViewMode::Grid && back.tabs[1].showHidden);
+        CHECK(back.tabs[2].path.empty());
+    }
+
+    CHECK(ParseSession(L"").tabs.empty());
+    CHECK(ParseSession(L"garbage\nnot a line\n=\n").tabs.empty());
+    // Bad lines are skipped, the good ones kept; a missing field takes its default.
+    SessionState mixed = ParseSession(L"active=0\ntab=C:\\a\nbogus=1\ntab=C:\\b\t99\t1\t0\t0\ntab\n");
+    CHECK(mixed.tabs.size() == 2 && mixed.tabs[0].path == L"C:\\a" && mixed.tabs[0].sort.key == SortKey::Name);
+    CHECK(mixed.tabs.size() == 2 && mixed.tabs[1].sort.key == SortKey::Name); // an unknown sort key falls back
+    // active is brought inside the list.
+    CHECK(ParseSession(L"active=7\ntab=C:\\a\ntab=C:\\b\n").active == 1);
+    CHECK(ParseSession(L"active=-3\ntab=C:\\a\n").active == 0);
+    // Line endings of either kind, and a cap on the number of tabs.
+    CHECK(ParseSession(L"active=0\r\ntab=C:\\a\r\ntab=C:\\b\r\n").tabs.size() == 2);
+    std::wstring many;
+    for (int i = 0; i < 100; ++i) many += L"tab=C:\\" + std::to_wstring(i) + L"\n";
+    CHECK(ParseSession(many).tabs.size() == kMaxSessionTabs);
+
+    // From live tabs and back.
+    ExplorerTabs tabs(L"C:\\one");
+    tabs.Active().sort.key = SortKey::Modified;
+    tabs.Active().showHidden = true;
+    tabs.Open(L"C:\\two");
+    tabs.Active().view = ViewMode::Grid;
+    const SessionState captured = CaptureSession(tabs);
+    CHECK(captured.tabs.size() == 2 && captured.active == 1 && captured.tabs[0].sort.key == SortKey::Modified);
+    ExplorerTabs restored = RestoreSession(captured, L"C:\\home");
+    CHECK(restored.Count() == 2 && restored.ActiveIndex() == 1);
+    CHECK(restored.At(0).history.Current() == L"C:\\one" && restored.At(0).showHidden && restored.At(0).sort.key == SortKey::Modified);
+    CHECK(restored.At(1).history.Current() == L"C:\\two" && restored.At(1).view == ViewMode::Grid);
+    CHECK(!restored.At(1).history.CanBack()); // a restored tab starts with a clean history
+    ExplorerTabs empty = RestoreSession(SessionState{}, L"C:\\home");
+    CHECK(empty.Count() == 1 && empty.Active().history.Current() == L"C:\\home");
+}
+
+void BandTests() {
+    using namespace bruma::ui;
+
+    ListMetrics m;
+    m.count = 100;
+    m.cellHeight = 20;
+    m.viewportWidth = 300;
+    m.viewportHeight = 100;
+    std::vector<std::size_t> hit = CellsInRect(m, 10, 25, 50, 65);
+    CHECK(hit.size() == 3 && hit[0] == 1 && hit[2] == 3);
+    CHECK(CellsInRect(m, 50, 65, 10, 25).size() == 3); // corners in any order
+    CHECK(CellsInRect(m, 400, 0, 500, 100).empty());    // right of the list
+    CHECK(CellsInRect(m, 0, 5000, 10, 6000).empty());   // below the last row
+    CHECK(CellsInRect(m, -50, -50, 5, 5).size() == 1);  // dragged from outside the top-left
+
+    ListMetrics g;
+    g.count = 4;
+    g.columns = 3;
+    g.cellWidth = 100;
+    g.cellHeight = 80;
+    g.viewportWidth = 350;
+    g.viewportHeight = 200;
+    CHECK(CellsInRect(g, 90, 70, 210, 90).size() == 4); // cells 0..3: the grid has only four
+    hit = CellsInRect(g, 110, 0, 190, 10);
+    CHECK(hit.size() == 1 && hit[0] == 1);
+    CHECK(CellsInRect(g, 310, 0, 340, 100).empty());    // the gap right of the columns
+    hit = CellsInRect(g, 10, 90, 20, 100);
+    CHECK(hit.size() == 1 && hit[0] == 3);
+
+    bruma::core::Selection s;
+    s.Reset(10);
+    s.Click(1);
+    s.BeginBand(true);
+    s.BandRows({4, 6, 7});
+    CHECK(s.SelectedCount() == 4 && s.IsSelected(1) && s.IsSelected(4) && s.IsSelected(7));
+    s.BandRows({5});
+    CHECK(s.SelectedCount() == 2 && s.IsSelected(1) && s.IsSelected(5) && !s.IsSelected(4));
+    s.BeginBand(false);
+    s.BandRows({2, 99}); // a row that does not exist is ignored
+    CHECK(s.SelectedCount() == 1 && s.IsSelected(2) && !s.IsSelected(1));
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -682,4 +779,6 @@ void RunExplorerTests() {
     MoveTabsTest();
     ExplorerLayoutTests();
     FileIconTests();
+    SessionTests();
+    BandTests();
 }

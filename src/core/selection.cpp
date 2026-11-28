@@ -102,6 +102,15 @@ void Selection::Band(std::size_t first, std::size_t last) {
     Count_();
 }
 
+void Selection::BandRows(const std::vector<std::size_t>& rows) {
+    if (selected_.empty()) return;
+    selected_ = base_.size() == selected_.size() ? base_ : std::vector<bool>(selected_.size(), false);
+    for (std::size_t row : rows) {
+        if (row < selected_.size()) selected_[row] = true;
+    }
+    Count_();
+}
+
 const std::wstring& TypeAhead::Type(wchar_t c, unsigned long long nowMs) {
     if (!prefix_.empty() && nowMs - lastMs_ > timeoutMs_) prefix_.clear();
     prefix_ += c;

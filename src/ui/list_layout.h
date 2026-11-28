@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <vector>
 
 namespace bruma::ui {
 
@@ -37,6 +38,11 @@ float CellLeft(const ListMetrics& m, std::size_t index);
 
 // The cell under (x, y) in viewport DIPs, or -1 for the gap, past the last cell, or outside.
 long HitCell(const ListMetrics& m, float x, float y, float scroll);
+
+// The cells a rubber band touches. The rectangle is in content coordinates (x from the left of
+// the viewport, y from the top of the whole list, so it does not move when the list scrolls);
+// its corners may come in any order. Cells that do not exist are not returned.
+std::vector<std::size_t> CellsInRect(const ListMetrics& m, float x0, float y0, float x1, float y1);
 
 // The scroll that brings `index` fully into view with the least movement; `scroll` itself when it
 // already is.
