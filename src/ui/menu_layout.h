@@ -13,6 +13,15 @@ inline constexpr float kMenuInsetDip = 12.0f; // between a row's edge and its te
 inline constexpr float kMenuRadiusDip = 16.0f;
 inline constexpr float kMenuRowRadiusDip = 9.0f;
 
+// The compact density (the explorer's menus): tighter rows, padding and corners, as File Pilot's.
+inline constexpr float kMenuCompactPadDip = 4.0f;
+inline constexpr float kMenuCompactRowHDip = 24.0f;
+inline constexpr float kMenuCompactSeparatorHDip = 7.0f;
+inline constexpr float kMenuCompactMinWDip = 150.0f;
+inline constexpr float kMenuCompactInsetDip = 8.0f;
+inline constexpr float kMenuCompactRadiusDip = 10.0f;
+inline constexpr float kMenuCompactRowRadiusDip = 6.0f;
+
 struct MenuRowSpec {
     bool separator = false;
     bool enabled = true;
@@ -32,7 +41,7 @@ struct MenuLayout {
 };
 
 // `textWidthDip` is the widest label; the menu is never narrower than kMenuMinWDip.
-MenuLayout ComputeMenuLayout(const std::vector<MenuRowSpec>& rows, float textWidthDip);
+MenuLayout ComputeMenuLayout(const std::vector<MenuRowSpec>& rows, float textWidthDip, bool compact = false);
 
 // The row an arrow key moves to from `current` (-1 for none): the next selectable one in the
 // direction (+1 down, -1 up), wrapping round; -1 when no row can be selected.

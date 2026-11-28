@@ -35,7 +35,8 @@ public:
     PopupMenu(const PopupMenu&) = delete;
     PopupMenu& operator=(const PopupMenu&) = delete;
 
-    bool Create(HINSTANCE instance, gfx::Device& device);
+    // `compact` is the tight density (smaller type, rows and padding) the explorer uses.
+    bool Create(HINSTANCE instance, gfx::Device& device, bool compact = false);
     void Destroy();
 
     // Opens the menu above a point: its bottom edge is at `bottomY` and it is centred on

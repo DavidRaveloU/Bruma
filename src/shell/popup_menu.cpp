@@ -43,6 +43,12 @@ struct PopupMenu::Impl {
     ComPtr<IDWriteTextFormat> iconFormat;
     bool hasIcons = false;
     bool hasTicks = false;
+    bool compact = false;
+
+    float Inset() const { return compact ? ui::kMenuCompactInsetDip : ui::kMenuInsetDip; }
+    float PanelRadius() const { return compact ? ui::kMenuCompactRadiusDip : ui::kMenuRadiusDip; }
+    float RowRadius() const { return compact ? ui::kMenuCompactRowRadiusDip : ui::kMenuRowRadiusDip; }
+    float IconCol() const { return compact ? 22.0f : kIconColDip; }
 
     std::vector<MenuItem> items;
     std::vector<ui::MenuRowSpec> specs;
@@ -70,11 +76,11 @@ bool PopupMenu::Impl::Create(HINSTANCE instance) {
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()))) ||
         FAILED(dwrite->CreateTextFormat(th::UiFont, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                        DWRITE_FONT_STRETCH_NORMAL, 13.5f, L"en-us", format.GetAddressOf())) ||
+                                        DWRITE_FONT_STRETCH_NORMAL, compact ? 12.0f : 13.5f, L"en-us", format.GetAddressOf())) ||
         FAILED(format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) ||
         FAILED(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)) ||
         FAILED(dwrite->CreateTextFormat(th::IconFont, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                        DWRITE_FONT_STRETCH_NORMAL, 15.0f, L"en-us", iconFormat.GetAddressOf())) ||
+                                        DWRITE_FONT_STRETCH_NORMAL, compact ? 13.0f : 15.0f, L"en-us", iconFormat.GetAddressOf())) ||
         FAILED(iconFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)) ||
         FAILED(iconFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER))) {
         return false;
@@ -122,8 +128,8 @@ void PopupMenu::Impl::Paint() {
     surface.Draw(*device, [&](ID2D1DeviceContext* context, float width, float height) {
         const float o = kShadowDip;
         const D2D1_RECT_F panel = D2D1::RectF(o, o, width - o, height - o);
-        ui::DrawGlassShadow(context, panel, ui::kMenuRadiusDip, 0.03f, 8.0f);
-        ui::DrawGlass(context, panel, ui::kMenuRadiusDip);
+        ui::DrawGlassShadow(context, panel, PanelRadius(), 0.03f, 8.0f);
+        ui::DrawGlass(context, panel, PanelRadius());
 
         ComPtr<ID2D1SolidColorBrush> text, dim, wash, line, danger, dangerWash, accent;
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
@@ -139,18 +145,18 @@ void PopupMenu::Impl::Paint() {
                                                 layout.rows[i].bottom + o);
             if (items[i].separator) {
                 const float y = (row.top + row.bottom) / 2.0f;
-                context->DrawLine(D2D1::Point2F(row.left + ui::kMenuInsetDip, y), D2D1::Point2F(row.right - ui::kMenuInsetDip, y),
+                context->DrawLine(D2D1::Point2F(row.left + Inset(), y), D2D1::Point2F(row.right - Inset(), y),
                                   line.Get(), 1.0f);
                 continue;
             }
             const bool hot = hover == static_cast<int>(i);
-            if (hot) ui::FillPill(context, items[i].danger ? dangerWash.Get() : wash.Get(), ui::RoundedRect(row, ui::kMenuRowRadiusDip));
+            if (hot) ui::FillPill(context, items[i].danger ? dangerWash.Get() : wash.Get(), ui::RoundedRect(row, RowRadius()));
             ID2D1Brush* ink = !items[i].enabled ? dim.Get() : items[i].danger ? static_cast<ID2D1Brush*>(danger.Get()) : text.Get();
-            const float inset = ui::kMenuInsetDip;
-            const float labelLeft = row.left + inset + (hasIcons ? kIconColDip : 0.0f);
+            const float inset = Inset();
+            const float labelLeft = row.left + inset + (hasIcons ? IconCol() : 0.0f);
             if (!items[i].glyph.empty()) {
                 context->DrawText(items[i].glyph.c_str(), static_cast<UINT32>(items[i].glyph.size()), iconFormat.Get(),
-                                  D2D1::RectF(row.left + inset - 2.0f, row.top, row.left + inset + 20.0f, row.bottom),
+                                  D2D1::RectF(row.left + inset - 2.0f, row.top, row.left + inset + IconCol() - 6.0f, row.bottom),
                                   items[i].checked ? static_cast<ID2D1Brush*>(accent.Get()) : ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
             const float right = row.right - inset - (hasTicks ? kTickColDip : 0.0f);
@@ -249,8 +255,9 @@ PopupMenu::PopupMenu() : impl_(std::make_unique<Impl>()) {}
 
 PopupMenu::~PopupMenu() { Destroy(); }
 
-bool PopupMenu::Create(HINSTANCE instance, gfx::Device& device) {
+bool PopupMenu::Create(HINSTANCE instance, gfx::Device& device, bool compact) {
     impl_->device = &device;
+    impl_->compact = compact;
     if (impl_->hwnd) return true;
     return impl_->Create(instance);
 }
@@ -295,9 +302,9 @@ bool PopupMenu::Impl::Prepare(std::vector<MenuItem> newItems, std::function<void
         labelWidth = std::max(labelWidth, measure(item.label));
         hintWidth = std::max(hintWidth, measure(item.hint));
     }
-    const float textWidth = labelWidth + (hintWidth > 0.0f ? kHintGapDip + hintWidth : 0.0f) + (m.hasIcons ? kIconColDip : 0.0f) +
-                            (m.hasTicks ? kTickColDip : 0.0f);
-    m.layout = ui::ComputeMenuLayout(m.specs, textWidth);
+    const float textWidth = labelWidth + (hintWidth > 0.0f ? (m.compact ? 16.0f : kHintGapDip) + hintWidth : 0.0f) +
+                            (m.hasIcons ? m.IconCol() : 0.0f) + (m.hasTicks ? (m.compact ? 16.0f : kTickColDip) : 0.0f);
+    m.layout = ui::ComputeMenuLayout(m.specs, textWidth, m.compact);
     m.hover = -1;
     return true;
 }

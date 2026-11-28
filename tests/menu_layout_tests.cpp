@@ -7,6 +7,15 @@ using namespace bruma::ui;
 void RunMenuLayoutTests() {
     // No rows, no menu.
     CHECK(ComputeMenuLayout({}, 100.0f).widthDip == 0.0f);
+    {
+        // The compact density is strictly tighter than the roomy one, row for row.
+        const std::vector<MenuRowSpec> specs = {{false, true}, {true, true}, {false, true}};
+        const MenuLayout roomy = ComputeMenuLayout(specs, 90.0f);
+        const MenuLayout tight = ComputeMenuLayout(specs, 90.0f, true);
+        CHECK(tight.heightDip < roomy.heightDip && tight.widthDip < roomy.widthDip);
+        CHECK(tight.rows[0].bottom - tight.rows[0].top == kMenuCompactRowHDip);
+        CHECK(tight.RowAt(20.0f, tight.rows[2].top + 2.0f) == 2 && tight.RowAt(20.0f, tight.rows[1].top + 2.0f) == -1);
+    }
 
     // Open / separator / Keep / separator / Close.
     std::vector<MenuRowSpec> specs(5);

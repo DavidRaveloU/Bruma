@@ -385,7 +385,7 @@ struct Explorer::Impl {
     void OpenWindow(const std::wstring& requested) {
         if (!deviceReady) deviceReady = device.Create();
         if (deviceReady && !tipReady) tipReady = tip.Create(device, instance);
-        if (deviceReady && !popupReady) popupReady = popup.Create(instance, device);
+        if (deviceReady && !popupReady) popupReady = popup.Create(instance, device, true);
         if (!deviceReady) {
             core::Log(L"explorer: no graphics device");
             return;
