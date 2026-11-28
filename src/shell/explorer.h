@@ -28,7 +28,8 @@ public:
     bool Busy() const;
 
     // Opens a window on `path` (the user's home folder when empty). Safe from any thread.
-    void Open(const std::wstring& path = L"");
+    // `select` is the name of an item in it to select.
+    void Open(const std::wstring& path = L"", const std::wstring& select = L"");
 
     // The choose state: a window that asks for a file, several, a folder or a name to save. Blocks the
     // caller (never the UI thread) until the window closes; empty when cancelled. The window is

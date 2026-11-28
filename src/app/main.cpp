@@ -28,6 +28,7 @@
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
 #include "core/explorer_choose.h"
+#include "platform/folder_handoff.h"
 #include "platform/text_file.h"
 #include "shell/tooltip.h"
 #include "shell/battery_panel.h"
@@ -129,6 +130,7 @@ bruma::shell::SnipTool gSnip;
 bruma::shell::ColorPicker gPicker;
 bruma::shell::Spotlight gSpotlight;
 bruma::shell::Explorer gExplorer;
+bruma::platform::FolderHandoff gFolders;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
@@ -685,6 +687,7 @@ int RunChooser(HINSTANCE instance) {
     if (!gExplorer.Start(instance)) return 2;
     const std::vector<std::wstring> chosen = gExplorer.Choose(request);
     platform::WriteTextFile(answerPath, core::SerializeResult(chosen));
+    gFolders.Stop();
     gExplorer.Stop();
     return chosen.empty() ? 1 : 0;
 }
@@ -976,6 +979,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSpotlight.SetUpdates(&gUpdates);
     gSpotlight.Start(instance);
     gExplorer.Start(instance);
+    // Folders other programs open in Windows Explorer ("Show in folder") open here instead;
+    // `explorer.take_folders=0` leaves them to Explorer.
+    if (gSettings.GetBool("explorer.take_folders", true)) {
+        gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
+    }
     if (gSettings.GetBool("updates.check", true)) gUpdates.Start();
     gSnip.SetOptions(gSettings.GetBool("snip.save", true), gSettings.GetBool("snip.thumbnail", true));
     const bool snipKey = gSnip.Start(instance) && gSettings.GetBool("snip.intercept", true);

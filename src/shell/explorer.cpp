@@ -39,6 +39,7 @@
 #include "platform/file_icons.h"
 #include "platform/file_ops.h"
 #include "platform/focus.h"
+#include "platform/folder_handoff.h"
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
 #include "platform/known_folders.h"
@@ -361,7 +362,8 @@ struct Explorer::Impl {
         auto* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (self && message == kWmOpen) {
             std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(lParam));
-            self->OpenWindow(*path);
+            const std::size_t split = path->find(L'\n'); // "folder", a new line, "name to select"
+            self->OpenWindow(path->substr(0, split), nullptr, split == std::wstring::npos ? L"" : path->substr(split + 1));
             return 0;
         }
         if (self && message == kWmChoose) {
@@ -411,7 +413,7 @@ struct Explorer::Impl {
     }
 
     // ================================================================ windows
-    void OpenWindow(const std::wstring& requested, std::unique_ptr<Chooser> choose = nullptr) {
+    void OpenWindow(const std::wstring& requested, std::unique_ptr<Chooser> choose = nullptr, const std::wstring& select = L"") {
         if (!deviceReady) deviceReady = device.Create();
         if (deviceReady && !tipReady) tipReady = tip.Create(device, instance);
         if (deviceReady && !popupReady) popupReady = popup.Create(instance, device, true);
@@ -475,6 +477,7 @@ struct Explorer::Impl {
             platform::RegisterFileDrop(hwnd, std::move(drop));
         }
         if (raw->choose) PrepareChooser(*raw);
+        else Tab(*raw).focusName = select;
         ShowWindow(hwnd, SW_SHOW);
         platform::BringToFront(hwnd);
         // The first window of a session can be the active one and still sit one window behind (seen
@@ -892,6 +895,7 @@ struct Explorer::Impl {
             break;
         }
         case ExplorerCommand::OpenInWindowsExplorer: {
+            platform::AllowExplorerFor(5000); // on purpose: the hand-over leaves this window alone
             const std::wstring args = InBin(w) ? std::wstring(L"shell:RecycleBinFolder") : L"\"" + Path(w) + L"\"";
             ShellExecuteW(w.hwnd, L"open", L"explorer.exe", Path(w).empty() && !InBin(w) ? nullptr : args.c_str(), nullptr, SW_SHOWNORMAL);
             break;
@@ -3023,8 +3027,10 @@ std::vector<std::wstring> Explorer::Choose(const core::ChooseRequest& request) {
     return answer.get();
 }
 
-void Explorer::Open(const std::wstring& path) {
-    if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmOpen, 0, reinterpret_cast<LPARAM>(new std::wstring(path)));
+void Explorer::Open(const std::wstring& path, const std::wstring& select) {
+    if (impl_->messageWindow) {
+        PostMessageW(impl_->messageWindow, kWmOpen, 0, reinterpret_cast<LPARAM>(new std::wstring(select.empty() ? path : path + L'\n' + select)));
+    }
 }
 
 } // namespace bruma::shell
