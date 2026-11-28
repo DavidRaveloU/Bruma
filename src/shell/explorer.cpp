@@ -1712,6 +1712,10 @@ struct Explorer::Impl {
         if (key != VK_CONTROL && key != VK_SHIFT && key != VK_MENU && key != VK_NUMLOCK && key != VK_CAPITAL && key != VK_SCROLL) w.note.clear();
         const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
 
+        if (w.focus == Focus::List && (key == VK_APPS || (key == VK_F10 && shift && !ctrl && !alt))) {
+            SendMessageW(w.hwnd, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(w.hwnd), MAKELPARAM(0xFFFF, 0xFFFF)); // (-1, -1): beside the focused row
+            return 0;
+        }
         if (w.focus != Focus::List) {
             core::TextEdit& edit = FieldEdit(w);
             bool changed = false;

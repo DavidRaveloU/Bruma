@@ -18,7 +18,7 @@ S5. Layers `core <- platform <- gfx <- ui <- shell <- app`; code, comments and U
 | P4 | S2 | inline | done (8925e85, 3aa8309, 19b803f; verified, advisories fixed) | shell: commands, file clipboard, delete/rename/new, inline rename editor |
 | P5 | S2 | inline | done (verified, advisories fixed) | drag and drop |
 | P6 | S2 | inline | done | shell context menu |
-| P7 | S2 | inline | code done, verifier pending | Recycle Bin view, docs (ADR 0022), independent verifier |
+| P7 | S2 | inline | done (verifier blockers fixed, 8f4a080) | Recycle Bin view, docs (ADR 0022), independent verifier |
 
 Risk: items 1 and 6 from P2 on (existing user data can be changed or deleted). P1 is pure logic: Risk none. Each unit is its own commit; P2, P4 and P5 get the independent verifier.
 
