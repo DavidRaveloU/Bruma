@@ -62,6 +62,7 @@ private:
     std::condition_variable wake_;
     std::deque<Job> queue_; // newest at the back, served from the back
     std::unordered_set<std::wstring> queued_;
+    std::unordered_map<std::wstring, int> failures_;
     std::unordered_map<std::wstring, std::shared_ptr<const FileImage>> cache_;
     bool stopping_ = false;
     std::atomic<std::uint64_t> nextId_{1};

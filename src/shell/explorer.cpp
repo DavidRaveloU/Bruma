@@ -51,6 +51,9 @@ constexpr UINT kWmListed = WM_APP + 2;  // lParam: new Listed*
 constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed on disk)
 constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
 constexpr float kIconDip = 20.0f;
+constexpr float kGridCellW = 116.0f;
+constexpr float kGridCellH = 120.0f;
+constexpr float kThumbDip = 76.0f;
 
 constexpr float kRowDip = 28.0f;
 constexpr float kSideRowDip = 30.0f;
@@ -152,7 +155,7 @@ struct Explorer::Impl {
     ComPtr<IDWriteFactory> dwrite;
     gfx::Device device;
     bool deviceReady = false;
-    ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, iconFont, iconFontSmall;
+    ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
     std::atomic<bool> iconsPosted{false};
     std::map<std::uint64_t, ComPtr<ID2D1Bitmap>> bitmaps; // GPU copies of icons, by FileImage::id
@@ -223,6 +226,7 @@ struct Explorer::Impl {
         font.Reset();
         fontBold.Reset();
         fontSmall.Reset();
+        fontGrid.Reset();
         iconFont.Reset();
         iconFontSmall.Reset();
         dwrite.Reset();
@@ -338,9 +342,15 @@ struct Explorer::Impl {
         make(th::UiFont, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, font);
         make(th::UiFont, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, fontBold);
         make(th::UiFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, fontSmall);
+        make(th::UiFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, fontGrid);
+        if (fontGrid) {
+            fontGrid->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            fontGrid->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            fontGrid->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
         make(th::IconFont, 16.0f, DWRITE_FONT_WEIGHT_NORMAL, iconFont);
         make(th::IconFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, iconFontSmall);
-        if (!(font && fontBold && fontSmall && iconFont && iconFontSmall)) {
+        if (!(font && fontBold && fontSmall && fontGrid && iconFont && iconFontSmall)) {
             core::Log(L"explorer: fonts could not be created");
             return false;
         }
@@ -458,9 +468,15 @@ struct Explorer::Impl {
         const ui::ExplorerLayout l = Layout(w);
         ui::ListMetrics m;
         m.count = w.view.size();
-        m.cellHeight = kRowDip;
         m.viewportWidth = l.list.right - l.list.left;
         m.viewportHeight = l.list.bottom - l.list.top;
+        if (Tab(w).view == core::ViewMode::Grid) {
+            m.cellWidth = kGridCellW;
+            m.cellHeight = kGridCellH;
+            m.columns = ui::ColumnsFor(m.viewportWidth - 12.0f, kGridCellW);
+        } else {
+            m.cellHeight = kRowDip;
+        }
         return m;
     }
 
@@ -617,7 +633,12 @@ struct Explorer::Impl {
             Paint(w);
             break;
         case ExplorerCommand::ViewDetails:
-        case ExplorerCommand::ViewGrid: break; // the icon grid arrives with the thumbnails
+        case ExplorerCommand::ViewGrid:
+            tab.view = command == ExplorerCommand::ViewGrid ? core::ViewMode::Grid : core::ViewMode::Details;
+            tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll);
+            Reveal(w);
+            Paint(w);
+            break;
         case ExplorerCommand::SortByName: SetSort(w, core::SortKey::Name); break;
         case ExplorerCommand::SortByDate: SetSort(w, core::SortKey::Modified); break;
         case ExplorerCommand::SortByType: SetSort(w, core::SortKey::Type); break;
@@ -823,8 +844,12 @@ struct Explorer::Impl {
         // The folder card.
         fill(l.content, kRadius, th::GroupBg);
         const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
-        DrawHeader(c, b, w, l, cols);
-        DrawRows(c, b, w, l, cols);
+        if (tab.view == core::ViewMode::Grid) {
+            DrawGrid(c, b, w, l);
+        } else {
+            DrawHeader(c, b, w, l, cols);
+            DrawRows(c, b, w, l, cols);
+        }
         DrawStatus(c, b, w, l);
     }
 
@@ -879,6 +904,77 @@ struct Explorer::Impl {
         column(L"Size", cols.size, core::SortKey::Size, true);
         b->SetColor(Alpha(th::TextDim, 0.25f));
         c->FillRectangle(D2D1::RectF(l.header.left + 10.0f, l.header.bottom - 1.0f, l.header.right - 10.0f, l.header.bottom), b);
+    }
+
+    void DrawGrid(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l) {
+        const ui::ListMetrics m = Metrics(w);
+        const float scroll = Tab(w).scroll;
+        const float scale = w.dpi / 96.0f;
+        const int thumbPx = static_cast<int>(std::ceil(kThumbDip * scale));
+        const core::SortSpec& sort = Tab(w).sort;
+        const wchar_t* keyName = sort.key == core::SortKey::Name       ? L"name"
+                                 : sort.key == core::SortKey::Modified ? L"date"
+                                 : sort.key == core::SortKey::Type     ? L"type"
+                                                                       : L"size";
+        const std::wstring hint = std::wstring(L"Sorted by ") + keyName + (sort.ascending ? L"  ↑" : L"  ↓");
+        b->SetColor(th::TextDim);
+        fontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        c->DrawText(hint.c_str(), static_cast<UINT32>(hint.size()), fontSmall.Get(),
+                    D2D1::RectF(l.header.left + 16.0f, l.header.top, l.header.right - 16.0f, l.header.bottom), b,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+        c->PushAxisAlignedClip(l.list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        const ui::Range range = ui::VisibleRange(m, scroll);
+        // Last cell first, so the icon queue (newest first) serves the first visible cell first.
+        for (std::size_t i = range.last; i-- > range.first;) {
+            const core::FsEntry& e = w.view[i];
+            const float top = l.list.top + ui::CellTop(m, i, scroll);
+            const float left = l.list.left + 6.0f + ui::CellLeft(m, i);
+            const D2D1_RECT_F cell = D2D1::RectF(left + 2.0f, top + 2.0f, left + kGridCellW - 4.0f, top + kGridCellH - 2.0f);
+            const bool selected = w.sel.IsSelected(i);
+            if (selected || static_cast<int>(i) == w.hoverRow) {
+                b->SetColor(selected ? th::AccentSoft : th::HoverBg);
+                c->FillRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b);
+            }
+            if (static_cast<long>(i) == w.sel.Focus() && w.focus == Focus::List) {
+                b->SetColor(th::Accent);
+                c->DrawRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b, 1.5f);
+            }
+            const float boxX = (cell.left + cell.right - kThumbDip) * 0.5f;
+            const D2D1_RECT_F box = D2D1::RectF(boxX, cell.top + 8.0f, boxX + kThumbDip, cell.top + 8.0f + kThumbDip);
+            const auto image = icons.Get(JoinPath(Path(w), e.name), e.dir, thumbPx, true, e.modified);
+            if (ID2D1Bitmap* bitmap = image ? BitmapFor(c, *image) : nullptr) {
+                const float fit = std::min(kThumbDip / static_cast<float>(image->width), kThumbDip / static_cast<float>(image->height));
+                const float dw = static_cast<float>(image->width) * fit, dh = static_cast<float>(image->height) * fit;
+                const float cx = (box.left + box.right) * 0.5f, cy = (box.top + box.bottom) * 0.5f;
+                c->DrawBitmap(bitmap, D2D1::RectF(cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f), 1.0f,
+                              D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            } else {
+                b->SetColor(Alpha(th::TextDim, 0.12f));
+                c->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(box.left + 14.0f, box.top + 14.0f, box.right - 14.0f, box.bottom - 14.0f), 10.0f, 10.0f), b);
+            }
+            b->SetColor(th::Text);
+            c->DrawText(e.name.c_str(), static_cast<UINT32>(e.name.size()), fontGrid.Get(),
+                        D2D1::RectF(cell.left + 4.0f, box.bottom + 4.0f, cell.right - 4.0f, cell.bottom - 2.0f), b,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+        const ui::Thumb thumb = ui::ScrollThumb(m, scroll);
+        if (thumb.height > 0) {
+            b->SetColor(Alpha(th::TextDim, 0.4f));
+            c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l.list.right - 8.0f, l.list.top + thumb.top + 2.0f, l.list.right - 4.0f,
+                                                                  l.list.top + thumb.top + thumb.height - 2.0f),
+                                                      2.0f, 2.0f),
+                                    b);
+        }
+        c->PopAxisAlignedClip();
+        if (w.view.empty() && !w.loading) {
+            const std::wstring message = w.error ? L"This folder can't be opened"
+                                                 : (!Tab(w).filter.empty() ? L"No matches" : L"This folder is empty");
+            b->SetColor(th::TextDim);
+            font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            c->DrawText(message.c_str(), static_cast<UINT32>(message.size()), font.Get(), l.list, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
     }
 
     void DrawRows(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l, const ui::DetailColumns& cols) {
@@ -973,10 +1069,18 @@ struct Explorer::Impl {
 
     // ================================================================ input
     void ListKey(Win& w, WPARAM key, bool shift) {
-        const long page = ui::PageStep(Metrics(w));
+        const ui::ListMetrics metrics = Metrics(w);
+        const long page = ui::PageStep(metrics);
+        const long step = metrics.columns; // a row in a grid, one cell in the list
         switch (key) {
-        case VK_DOWN: w.sel.Move(1, shift); break;
-        case VK_UP: w.sel.Move(-1, shift); break;
+        case VK_LEFT:
+            if (step > 1) w.sel.Move(-1, shift);
+            break;
+        case VK_RIGHT:
+            if (step > 1) w.sel.Move(1, shift);
+            break;
+        case VK_DOWN: w.sel.Move(step, shift); break;
+        case VK_UP: w.sel.Move(-step, shift); break;
         case VK_NEXT: w.sel.Move(page, shift); break;
         case VK_PRIOR: w.sel.Move(-page, shift); break;
         case VK_HOME: w.sel.MoveTo(0, shift); break;
@@ -1123,6 +1227,7 @@ struct Explorer::Impl {
             return;
         }
         if (Inside(l.header, x, y)) {
+            if (Tab(w).view == core::ViewMode::Grid) return;
             const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
             float edge = l.header.left + cols.name;
             if (x < edge) return SetSort(w, core::SortKey::Name);
@@ -1215,7 +1320,7 @@ struct Explorer::Impl {
         case WM_MOUSEWHEEL: {
             core::ExplorerTab& tab = Tab(w);
             const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
-            tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll - delta * 3.0f * kRowDip);
+            tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll - delta * 3.0f * Metrics(w).cellHeight);
             Paint(w);
             return 0;
         }

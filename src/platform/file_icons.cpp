@@ -15,6 +15,7 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
+constexpr int kRetries = 3;
 constexpr std::size_t kCacheMax = 4000; // shortcut: the whole cache is dropped when full, ok while folders stay under it
 
 std::wstring ExtensionOf(const std::wstring& path) {
@@ -153,6 +154,10 @@ void FileIcons::Work() {
         {
             std::lock_guard<std::mutex> guard(lock_);
             queued_.erase(job.key);
+            // The shell sometimes fails the first call of a kind; a key shared by every folder must not
+            // stay empty for good because of it, so a miss is asked again a few times before it is kept.
+            if (!image && ++failures_[job.key] < kRetries) continue;
+            failures_.erase(job.key);
             if (cache_.size() >= kCacheMax) cache_.clear();
             cache_[job.key] = image;
         }

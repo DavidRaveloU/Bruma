@@ -655,7 +655,9 @@ void FileIconTests() {
         a = icons.Get(file, false, 32, false, 1);
         b = icons.Get(folder, true, 32, false, 1);
     }
-    CHECK(a && b && ready > 0);
+    CHECK(a != nullptr); // the file type icon
+    CHECK(b != nullptr); // the folder icon
+    CHECK(ready > 0);
     if (a && b) {
         CHECK(a->width >= 16 && a->width == a->height && a->bgra.size() == static_cast<std::size_t>(a->width * a->height * 4));
         CHECK(a->id != b->id && a->id != 0);
