@@ -16,6 +16,7 @@
 #include "core/nav_history.h"
 #include "core/selection.h"
 #include "core/text_edit.h"
+#include "platform/file_icons.h"
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
 #include "platform/known_folders.h"
@@ -622,6 +623,49 @@ void ExplorerLayoutTests() {
     }
 }
 
+
+void FileIconTests() {
+    using namespace bruma::platform;
+
+    // Keys: plain types share by extension, programs and thumbnails do not.
+    CHECK(IconKey(L"C:\\a\\x.TXT", false, 20, false, 1) == IconKey(L"C:\\b\\y.txt", false, 20, false, 2));
+    CHECK(IconKey(L"C:\\a\\x.txt", false, 20, false, 1) != IconKey(L"C:\\a\\x.md", false, 20, false, 1));
+    CHECK(IconKey(L"C:\\a\\x.txt", false, 20, false, 1) != IconKey(L"C:\\a\\x.txt", false, 32, false, 1));
+    CHECK(IconKey(L"C:\\a\\x.exe", false, 20, false, 1) != IconKey(L"C:\\b\\x.exe", false, 20, false, 1));
+    CHECK(IconKey(L"C:\\a\\p.png", false, 20, true, 1) != IconKey(L"C:\\a\\p.png", false, 20, true, 2)); // changed file
+    CHECK(IconKey(L"C:\\a\\p.png", false, 20, false, 1) == IconKey(L"C:\\b\\q.png", false, 20, false, 9)); // plain icon: shared
+    CHECK(IconKey(L"C:\\a", true, 20, false, 1) == IconKey(L"C:\\b", true, 20, false, 2));
+    CHECK(IconKey(L"C:\\", true, 20, false, 1) != IconKey(L"D:\\", true, 20, false, 1));
+    CHECK(IconKey(L"C:\\a.b\\file", false, 20, false, 1) == IconKey(L"C:\\z\\other", false, 20, false, 1)); // no extension
+
+    // A live fetch from the shell, through the worker threads.
+    Scratch scratch;
+    Touch(scratch.dir / L"note.txt", "hi");
+    std::filesystem::create_directories(scratch.dir / L"folder");
+    FileIcons icons;
+    std::atomic<int> ready{0};
+    icons.Start([&] { ++ready; }, 2);
+    const std::wstring file = (scratch.dir / L"note.txt").wstring();
+    const std::wstring folder = (scratch.dir / L"folder").wstring();
+    CHECK(icons.Get(file, false, 32, false, 1) == nullptr); // first ask: queued, nothing yet
+    icons.Get(folder, true, 32, false, 1);
+    std::shared_ptr<const FileImage> a, b;
+    for (int i = 0; i < 100 && !(a && b); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        a = icons.Get(file, false, 32, false, 1);
+        b = icons.Get(folder, true, 32, false, 1);
+    }
+    CHECK(a && b && ready > 0);
+    if (a && b) {
+        CHECK(a->width >= 16 && a->width == a->height && a->bgra.size() == static_cast<std::size_t>(a->width * a->height * 4));
+        CHECK(a->id != b->id && a->id != 0);
+        CHECK(icons.Get(file, false, 32, false, 5) == a); // same type, same answer from the cache
+    }
+    icons.Cancel();
+    icons.Stop();
+    icons.Stop(); // twice is fine
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -635,4 +679,5 @@ void RunExplorerTests() {
     TabsAndCommandsTests();
     MoveTabsTest();
     ExplorerLayoutTests();
+    FileIconTests();
 }

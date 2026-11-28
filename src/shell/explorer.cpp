@@ -9,8 +9,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstdint>
 #include <cwchar>
 #include <cwctype>
+#include <map>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -24,6 +27,7 @@
 #include "core/text_edit.h"
 #include "gfx/device.h"
 #include "gfx/surface.h"
+#include "platform/file_icons.h"
 #include "platform/focus.h"
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
@@ -45,6 +49,8 @@ constexpr wchar_t kWindowClass[] = L"BrumaExplorerWindow";
 constexpr UINT kWmOpen = WM_APP + 1;    // lParam: new std::wstring*
 constexpr UINT kWmListed = WM_APP + 2;  // lParam: new Listed*
 constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed on disk)
+constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
+constexpr float kIconDip = 20.0f;
 
 constexpr float kRowDip = 28.0f;
 constexpr float kSideRowDip = 30.0f;
@@ -147,6 +153,9 @@ struct Explorer::Impl {
     gfx::Device device;
     bool deviceReady = false;
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, iconFont, iconFontSmall;
+    platform::FileIcons icons;
+    std::atomic<bool> iconsPosted{false};
+    std::map<std::uint64_t, ComPtr<ID2D1Bitmap>> bitmaps; // GPU copies of icons, by FileImage::id
 
     struct Win {
         Impl* owner = nullptr;
@@ -193,6 +202,9 @@ struct Explorer::Impl {
         registerClass(kMessageClass, MessageProc, 0);
         registerClass(kWindowClass, WindowProc, CS_DBLCLKS);
         messageWindow = CreateWindowExW(0, kMessageClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, this);
+        icons.Start([this] {
+            if (!iconsPosted.exchange(true)) PostMessageW(messageWindow, kWmIcons, 0, 0);
+        });
         threadId = GetCurrentThreadId();
         ready = true;
 
@@ -205,6 +217,8 @@ struct Explorer::Impl {
         for (const auto& w : windows) open.push_back(w->hwnd);
         for (HWND h : open) DestroyWindow(h);
         windows.clear();
+        icons.Stop();
+        bitmaps.clear();
         if (messageWindow) DestroyWindow(messageWindow);
         font.Reset();
         fontBold.Reset();
@@ -229,6 +243,11 @@ struct Explorer::Impl {
         if (self && message == kWmListed) {
             std::unique_ptr<Listed> listed(reinterpret_cast<Listed*>(lParam));
             self->OnListed(*listed);
+            return 0;
+        }
+        if (self && message == kWmIcons) {
+            self->iconsPosted = false;
+            for (auto& w : self->windows) self->Paint(*w);
             return 0;
         }
         if (self && message == kWmChanged) {
@@ -351,6 +370,7 @@ struct Explorer::Impl {
         if (keepFocus && w.sel.Focus() >= 0 && static_cast<std::size_t>(w.sel.Focus()) < w.view.size()) {
             tab.focusName = w.view[static_cast<std::size_t>(w.sel.Focus())].name;
         }
+        icons.Cancel();
         if (w.cancel) w.cancel->store(true);
         w.cancel = std::make_shared<std::atomic<bool>>(false);
         ++w.generation;
@@ -808,6 +828,17 @@ struct Explorer::Impl {
         DrawStatus(c, b, w, l);
     }
 
+    ID2D1Bitmap* BitmapFor(ID2D1DeviceContext* c, const platform::FileImage& image) {
+        const auto hit = bitmaps.find(image.id);
+        if (hit != bitmaps.end()) return hit->second.Get();
+        if (bitmaps.size() > 3000) bitmaps.clear(); // shortcut: dropped whole when large, recreated on demand
+        ComPtr<ID2D1Bitmap> bitmap;
+        c->CreateBitmap(D2D1::SizeU(image.width, image.height), image.bgra.data(), image.width * 4,
+                        D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                        bitmap.GetAddressOf());
+        return (bitmaps[image.id] = bitmap).Get();
+    }
+
     void DrawEdit(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, core::TextEdit& edit, const D2D1_RECT_F& area,
                   IDWriteTextFormat* format, bool focused) {
         const D2D1_RECT_F r = D2D1::RectF(area.left + 12.0f, area.top, area.right - 8.0f, area.bottom);
@@ -855,7 +886,10 @@ struct Explorer::Impl {
         const float scroll = Tab(w).scroll;
         c->PushAxisAlignedClip(l.list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const ui::Range range = ui::VisibleRange(m, scroll);
-        for (std::size_t i = range.first; i < range.last; ++i) {
+        const float scale = w.dpi / 96.0f;
+        const int iconPx = static_cast<int>(std::ceil(kIconDip * scale));
+        // Bottom row first: the icon queue serves the newest request first, so the top row arrives first.
+        for (std::size_t i = range.last; i-- > range.first;) {
             const core::FsEntry& e = w.view[i];
             const float top = l.list.top + ui::CellTop(m, i, scroll);
             const D2D1_RECT_F row = D2D1::RectF(l.list.left + 6.0f, top + 1.0f, l.list.right - 12.0f, top + kRowDip - 1.0f);
@@ -870,10 +904,17 @@ struct Explorer::Impl {
                     D2D1::RoundedRect(D2D1::RectF(row.left, row.top + 6.0f, row.left + 3.0f, row.bottom - 6.0f), 1.5f, 1.5f), b);
             }
             float x = l.list.left + 14.0f;
-            b->SetColor(e.dir ? th::Accent : th::TextDim);
-            iconFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            const wchar_t* g = e.dir ? (e.name.size() == 3 && e.name[1] == L':' ? L"" : L"") : L"";
-            c->DrawText(g, 1, iconFont.Get(), D2D1::RectF(x, row.top, x + 24.0f, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            const auto image = icons.Get(JoinPath(Path(w), e.name), e.dir, iconPx, false, e.modified);
+            if (ID2D1Bitmap* bitmap = image ? BitmapFor(c, *image) : nullptr) {
+                const float cy = (row.top + row.bottom) * 0.5f;
+                c->DrawBitmap(bitmap, D2D1::RectF(x + 2.0f, cy - kIconDip * 0.5f, x + 2.0f + kIconDip, cy + kIconDip * 0.5f),
+                              1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            } else {
+                b->SetColor(e.dir ? th::Accent : th::TextDim);
+                iconFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                const wchar_t* g = e.dir ? (e.name.size() == 3 && e.name[1] == L':' ? L"" : L"") : L"";
+                c->DrawText(g, 1, iconFont.Get(), D2D1::RectF(x, row.top, x + 24.0f, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
             const auto cell = [&](const std::wstring& s, float xLeft, float width, D2D1_COLOR_F color, bool right) {
                 if (width <= 0) return;
                 b->SetColor(color);

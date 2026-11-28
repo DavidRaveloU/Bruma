@@ -116,6 +116,7 @@ add_library(bruma_platform STATIC
     src/platform/fs_enumerate.cpp
     src/platform/fs_watch.cpp
     src/platform/known_folders.cpp
+    src/platform/file_icons.cpp
 )
 
 add_library(bruma_gfx STATIC
