@@ -13,12 +13,14 @@
 #include <cstdint>
 #include <cwchar>
 #include <cwctype>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
 #include <thread>
 #include <vector>
 
+#include "core/explorer_choose.h"
 #include "core/explorer_commands.h"
 #include "core/explorer_session.h"
 #include "core/explorer_tabs.h"
@@ -66,6 +68,7 @@ constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
 constexpr UINT kWmDrop = WM_APP + 6;    // lParam: new DropJob* (files dropped on a window)
 constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
 constexpr UINT_PTR kViewTimer = 1; // the pointer rested on the view button
+constexpr UINT kWmChoose = WM_APP + 8;  // lParam: new ChooseJob*
 constexpr UINT kWmTask = WM_APP + 7;    // lParam: new std::function<void()>* (a background operation finished: run its last step here)
 constexpr float kIconDip = 16.0f;
 // The three icon sizes: cell, and the picture inside it.
@@ -86,7 +89,7 @@ constexpr float kSideHeaderDip = 22.0f;
 constexpr float kRadius = 8.0f;
 constexpr float kPillRadius = 13.0f;
 
-enum class Focus { List, Address, Filter, Rename };
+enum class Focus { List, Address, Filter, Rename, Name };
 
 struct Listed {
     unsigned window = 0;
@@ -223,6 +226,23 @@ struct Explorer::Impl {
     std::vector<platform::Drive> drives; // read off the UI thread: an offline network drive can take a long time
     std::map<std::uint64_t, ComPtr<ID2D1Bitmap>> bitmaps; // GPU copies of icons, by FileImage::id
 
+    // The choose state of a window: what was asked and where the answer goes.
+    struct Chooser {
+        core::ChooseRequest request;
+        std::shared_ptr<std::promise<std::vector<std::wstring>>> promise;
+        std::size_t filter = 0; // the file type filter in use
+        core::TextEdit nameEdit;
+        std::wstring named;     // the selected file the name field was last filled from
+        bool done = false;
+        ~Chooser() {
+            if (!done) promise->set_value({}); // closed any other way: cancelled
+        }
+    };
+    struct ChooseJob {
+        core::ChooseRequest request;
+        std::shared_ptr<std::promise<std::vector<std::wstring>>> promise;
+    };
+
     struct Win {
         Impl* owner = nullptr;
         unsigned id = 0;
@@ -266,6 +286,7 @@ struct Explorer::Impl {
         bool viewHover = false; // the pointer is on the view button: it opens its menu after a short rest
         int captionHover = 0;  // 1 minimize, 2 maximize, 3 close: the window buttons are drawn here, not by the system
         bool tracking = false;
+        std::unique_ptr<Chooser> choose; // set in the choose state
 
         explicit Win(std::wstring start) : tabs(std::move(start)) {}
     };
@@ -343,6 +364,14 @@ struct Explorer::Impl {
             self->OpenWindow(*path);
             return 0;
         }
+        if (self && message == kWmChoose) {
+            std::unique_ptr<ChooseJob> job(reinterpret_cast<ChooseJob*>(lParam));
+            auto chooser = std::make_unique<Chooser>();
+            chooser->request = job->request;
+            chooser->promise = job->promise;
+            self->OpenWindow(job->request.startDir, std::move(chooser));
+            return 0;
+        }
         if (self && message == kWmListed) {
             std::unique_ptr<Listed> listed(reinterpret_cast<Listed*>(lParam));
             self->OnListed(*listed);
@@ -382,7 +411,7 @@ struct Explorer::Impl {
     }
 
     // ================================================================ windows
-    void OpenWindow(const std::wstring& requested) {
+    void OpenWindow(const std::wstring& requested, std::unique_ptr<Chooser> choose = nullptr) {
         if (!deviceReady) deviceReady = device.Create();
         if (deviceReady && !tipReady) tipReady = tip.Create(device, instance);
         if (deviceReady && !popupReady) popupReady = popup.Create(instance, device, true);
@@ -395,7 +424,8 @@ struct Explorer::Impl {
         std::wstring start = requested.empty() ? platform::HomeFolder() : requested;
         const bool first = windows.empty();
         auto win = std::make_unique<Win>(start);
-        if (first && requested.empty()) {
+        if (choose) win->choose = std::move(choose);
+        if (first && requested.empty() && !win->choose) {
             const core::SessionState saved = core::ParseSession(ReadSession());
             if (!saved.tabs.empty()) win->tabs = core::RestoreSession(saved, start);
         }
@@ -406,8 +436,8 @@ struct Explorer::Impl {
         windows.push_back(std::move(win));
 
         const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
-        const int offset = static_cast<int>((windows.size() - 1) % 8) * 28;
-        const int width = static_cast<int>(1100 * scale), height = static_cast<int>(700 * scale);
+        const int offset = raw->choose ? 0 : static_cast<int>((windows.size() - 1) % 8) * 28;
+        const int width = static_cast<int>((raw->choose ? 920 : 1100) * scale), height = static_cast<int>((raw->choose ? 580 : 700) * scale);
         // Our own frame: no system title bar, resizable by its edges, and no redirection bitmap, so the
         // only thing on screen is what we compose (a resize can no longer show an unpainted area).
         RECT work{};
@@ -444,6 +474,7 @@ struct Explorer::Impl {
             drop.leave = [this, id] { OnDropLeave(id); };
             platform::RegisterFileDrop(hwnd, std::move(drop));
         }
+        if (raw->choose) PrepareChooser(*raw);
         ShowWindow(hwnd, SW_SHOW);
         platform::BringToFront(hwnd);
         // The first window of a session can be the active one and still sit one window behind (seen
@@ -506,7 +537,7 @@ struct Explorer::Impl {
         for (auto it = windows.begin(); it != windows.end(); ++it) {
             if ((*it)->hwnd != hwnd) continue;
             Win& w = **it;
-            WriteSession(core::SerializeSession(core::CaptureSession(w.tabs)));
+            if (!w.choose) WriteSession(core::SerializeSession(core::CaptureSession(w.tabs)));
             w.watcher.Stop();
             if (w.cancel) w.cancel->store(true);
             if (deviceReady) w.surface.Detach(device);
@@ -594,13 +625,22 @@ struct Explorer::Impl {
         return ext.empty() ? e.name : e.name.substr(0, e.name.size() - ext.size() - 1);
     }
 
+    // In the choose state only what the program asked for is listed: folders always, files that match the
+    // file type (none when a folder is asked for).
+    bool Offered(Win& w, const core::FsEntry& e) {
+        if (!w.choose || e.dir) return true;
+        const core::ChooseRequest& r = w.choose->request;
+        if (r.kind == core::ChooseKind::Folder) return false;
+        return r.filters.empty() || core::MatchesPatterns(e.name, r.filters[w.choose->filter].patterns);
+    }
+
     // Applies hidden-files, filter and sort to the raw listing, then puts the focus back.
     void Rebuild(Win& w) {
         core::ExplorerTab& tab = Tab(w);
         std::vector<core::FsEntry> shown;
         shown.reserve(w.raw.size());
         for (const core::FsEntry& e : w.raw) {
-            if ((tab.showHidden || !e.hidden) && (showSystem || !e.system)) shown.push_back(e);
+            if ((tab.showHidden || !e.hidden) && (showSystem || !e.system) && Offered(w, e)) shown.push_back(e);
         }
         if (!tab.filter.empty()) {
             std::vector<core::FsEntry> ranked;
@@ -636,7 +676,8 @@ struct Explorer::Impl {
         RECT client{};
         GetClientRect(w.hwnd, &client);
         const float scale = w.dpi / 96.0f;
-        ui::ExplorerLayout l = ui::ComputeExplorerLayout(client.right / scale, client.bottom / scale, w.sidebarWanted);
+        ui::ExplorerLayout l = ui::ComputeExplorerLayout(client.right / scale, client.bottom / scale, w.sidebarWanted,
+                                                         w.choose ? ui::kExplorerFooterHDip : 0.0f);
         if (Tab(w).view == core::ViewMode::Carousel) ui::AddCarouselCovers(l);
         return l;
     }
@@ -696,6 +737,10 @@ struct Explorer::Impl {
         if (row >= w.view.size()) return;
         const core::FsEntry& e = w.view[row];
         if (InBin(w)) return Note(w, L"Restore it first (right click, Restore)");
+        if (w.choose && !e.dir) { // a file was picked
+            w.sel.Click(row);
+            return ChooseAccept(w);
+        }
         const std::wstring target = JoinPath(Path(w), e.name);
         if (e.dir) {
             if (newTab) {
@@ -744,6 +789,13 @@ struct Explorer::Impl {
     }
 
     void Execute(Win& w, ExplorerCommand command) {
+        if (w.choose) { // one folder view: no tabs, no more windows
+            switch (command) {
+            case ExplorerCommand::NewTab: case ExplorerCommand::DuplicateTab: case ExplorerCommand::CloseTab:
+            case ExplorerCommand::ReopenTab: case ExplorerCommand::NewWindow: case ExplorerCommand::OpenInNewTab: return;
+            default: break;
+            }
+        }
         core::ExplorerTab& tab = Tab(w);
         switch (command) {
         case ExplorerCommand::Back: GoBackOrForward(w, true); break;
@@ -783,6 +835,7 @@ struct Explorer::Impl {
                 w.focus = Focus::List;
                 Rebuild(w);
             } else {
+                if (w.choose && w.focus == Focus::List) return void(DestroyWindow(w.hwnd)); // Esc cancels
                 w.focus = Focus::List;
             }
             Paint(w);
@@ -969,6 +1022,7 @@ struct Explorer::Impl {
     // ================================================================ painting
     void Paint(Win& w) {
         if (!w.hwnd) return;
+        if (w.choose) SyncChooseName(w);
         RECT client{};
         GetClientRect(w.hwnd, &client);
         if (client.right <= 0 || client.bottom <= 0) return;
@@ -1020,7 +1074,7 @@ struct Explorer::Impl {
                  active ? th::Text : th::TextDim);
             if (w.tabs.Count() > 1) glyph(L"", chips[i].close, th::TextDim, true);
         }
-        glyph(L"", PlusButton(w, l), th::TextDim, true);
+        if (!w.choose) glyph(L"", PlusButton(w, l), th::TextDim, true);
 
         // The window buttons.
         {
@@ -1108,6 +1162,7 @@ struct Explorer::Impl {
             c->PopAxisAlignedClip();
         }
         DrawStatus(c, b, w, l);
+        if (w.choose) DrawFooter(c, b, w, l);
     }
 
     ID2D1Bitmap* BitmapFor(ID2D1DeviceContext* c, const platform::FileImage& image) {
@@ -1728,6 +1783,7 @@ struct Explorer::Impl {
     }
 
     core::TextEdit& FieldEdit(Win& w) {
+        if (w.focus == Focus::Name && w.choose) return w.choose->nameEdit;
         return w.focus == Focus::Address ? w.addressEdit : w.focus == Focus::Rename ? w.renameEdit : w.filterEdit;
     }
 
@@ -1797,6 +1853,185 @@ struct Explorer::Impl {
             Reload(win, true);
             Note(win, outcome->problem.empty() ? L"Restored " + Count(outcome->restored, L" item", L" items") : outcome->problem);
         });
+    }
+
+    // ================================================================ choose state
+    void PrepareChooser(Win& w) {
+        Chooser& c = *w.choose;
+        const core::ChooseRequest& r = c.request;
+        c.filter = r.filters.empty() ? 0 : std::min<std::size_t>(static_cast<std::size_t>(std::max(0, r.filterIndex)), r.filters.size() - 1);
+        const HWND owner = reinterpret_cast<HWND>(static_cast<UINT_PTR>(r.owner));
+        if (r.owner && IsWindow(owner)) SetWindowLongPtrW(w.hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+        if (!r.title.empty()) SetWindowTextW(w.hwnd, r.title.c_str());
+        if (r.kind == core::ChooseKind::Save) {
+            c.nameEdit.SetText(r.fileName);
+            c.nameEdit.SelectAll();
+            c.named = r.fileName;
+            w.focus = Focus::Name;
+        } else {
+            Tab(w).focusName = r.fileName;
+        }
+    }
+
+    // The name field follows the selected file, as in any file dialog.
+    void SyncChooseName(Win& w) {
+        Chooser& c = *w.choose;
+        if (c.request.kind == core::ChooseKind::Folder || w.focus == Focus::Name) return;
+        if (w.sel.SelectedCount() != 1 || w.sel.Focus() < 0 || static_cast<std::size_t>(w.sel.Focus()) >= w.view.size()) return;
+        const core::FsEntry& e = w.view[static_cast<std::size_t>(w.sel.Focus())];
+        if (e.dir || e.name == c.named) return;
+        c.named = e.name;
+        c.nameEdit.SetText(e.name);
+    }
+
+    static bool IsDirectory(const std::wstring& path) {
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
+    static bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+    // Hands the answer back and closes the window. `w` is gone afterwards.
+    void ChooseFinish(Win& w, std::vector<std::wstring> paths) {
+        Chooser& c = *w.choose;
+        c.done = true;
+        c.promise->set_value(std::move(paths));
+        DestroyWindow(w.hwnd);
+    }
+
+    // The accept button, Enter in the name field, a double click on a file.
+    void ChooseAccept(Win& w) {
+        SyncChooseName(w);
+        Chooser& c = *w.choose;
+        const core::ChooseRequest& r = c.request;
+        const std::wstring here = Path(w);
+        const auto fail = [&](const wchar_t* why) {
+            Note(w, why);
+            Paint(w);
+        };
+        std::wstring typed = c.nameEdit.Text();
+        while (!typed.empty() && typed.back() == L' ') typed.pop_back();
+        while (!typed.empty() && typed.front() == L' ') typed.erase(typed.begin());
+        const bool anywhere = typed.find_first_of(L"\\/:") != std::wstring::npos; // a path, not just a name
+        const auto place = [&](const std::wstring& name) { return anywhere ? name : JoinPath(here, name); };
+
+        std::vector<std::wstring> out;
+        if (r.kind == core::ChooseKind::Folder) {
+            const long focus = w.sel.Focus();
+            if (w.sel.SelectedCount() == 1 && focus >= 0 && static_cast<std::size_t>(focus) < w.view.size() && w.view[static_cast<std::size_t>(focus)].dir) {
+                out.push_back(JoinPath(here, w.view[static_cast<std::size_t>(focus)].name));
+            } else if (!here.empty() && !InBin(w)) {
+                out.push_back(here);
+            } else {
+                return fail(L"Pick a folder first");
+            }
+        } else if (r.kind == core::ChooseKind::Save) {
+            if (typed.empty()) return fail(L"Type a name for the file");
+            if (here.empty() && !anywhere) return fail(L"Open a folder first");
+            if (!anywhere && !core::ValidFileName(typed)) return fail(L"That is not a valid file name");
+            const std::wstring target = place(anywhere ? typed : core::WithDefaultExt(typed, r.defaultExt));
+            if (IsDirectory(target)) return GoTo(w, target);
+            if (Exists(target)) {
+                int answer = IDNO;
+                Busy(w, [&] {
+                    answer = MessageBoxW(w.hwnd, (target + L" already exists.\nDo you want to replace it?").c_str(), L"Save",
+                                         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+                });
+                if (answer != IDYES) return;
+            }
+            out.push_back(target);
+        } else {
+            for (std::size_t row : w.sel.Rows()) {
+                if (row < w.view.size() && !w.view[row].dir) out.push_back(JoinPath(here, w.view[row].name));
+            }
+            if (out.size() > 1 && r.kind == core::ChooseKind::Open) out.resize(1);
+            if (out.empty()) {
+                if (typed.empty()) return fail(L"Select a file");
+                const std::wstring target = place(typed);
+                if (IsDirectory(target)) return GoTo(w, target);
+                if (!Exists(target)) return fail(L"That file does not exist");
+                out.push_back(target);
+            }
+        }
+        ChooseFinish(w, std::move(out));
+    }
+
+    // The file type field: a menu of the types the program offered.
+    void ShowTypeMenu(Win& w) {
+        if (!popupReady || popup.Visible() || !w.choose || w.choose->request.filters.empty()) return;
+        if (tipReady) tip.Hide();
+        const ui::ExplorerLayout l = Layout(w);
+        const float scale = w.dpi / 96.0f;
+        POINT origin{0, 0};
+        ClientToScreen(w.hwnd, &origin);
+        const RECT anchor{origin.x + static_cast<LONG>(l.chooseType.left * scale), origin.y + static_cast<LONG>(l.chooseType.top * scale),
+                          origin.x + static_cast<LONG>(l.chooseType.right * scale), origin.y + static_cast<LONG>(l.chooseType.bottom * scale)};
+        std::vector<MenuItem> items;
+        const auto& filters = w.choose->request.filters;
+        for (std::size_t i = 0; i < filters.size(); ++i) {
+            MenuItem item;
+            item.id = static_cast<int>(i) + 1;
+            item.label = filters[i].label;
+            item.checked = i == w.choose->filter;
+            items.push_back(std::move(item));
+        }
+        const unsigned id = w.id;
+        popup.ShowAt(std::move(items), anchor, platform::MonitorRect(w.hwnd), [this, id](int chosen) {
+            Win* target = Find(id);
+            if (!target || !target->choose || chosen < 1) return;
+            target->choose->filter = static_cast<std::size_t>(chosen - 1);
+            Tab(*target).focusName.clear();
+            Rebuild(*target);
+            Paint(*target);
+        }, true);
+    }
+
+    // The footer: the name (or the folder being picked), the file type, Cancel and the accept button.
+    void DrawFooter(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, Win& w, const ui::ExplorerLayout& l) {
+        Chooser& ch = *w.choose;
+        const core::ChooseRequest& r = ch.request;
+        const auto fillRound = [&](const D2D1_RECT_F& rect, D2D1_COLOR_F color) {
+            b->SetColor(color);
+            c->FillRoundedRectangle(D2D1::RoundedRect(rect, 7.0f, 7.0f), b);
+        };
+        const auto textIn = [&](const std::wstring& t, const D2D1_RECT_F& rect, D2D1_COLOR_F color, DWRITE_TEXT_ALIGNMENT align) {
+            b->SetColor(color);
+            fontSmall->SetTextAlignment(align);
+            c->DrawText(t.c_str(), static_cast<UINT32>(t.size()), fontSmall.Get(), rect, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        };
+        const D2D1_COLOR_F field = Alpha(th::TextDim, 0.14f);
+        const auto grown = [](const D2D1_RECT_F& rect, float left, float right) {
+            return D2D1::RectF(rect.left + left, rect.top, rect.right - right, rect.bottom);
+        };
+
+        if (r.kind == core::ChooseKind::Folder) {
+            textIn(Path(w), grown(l.chooseName, 4.0f, 0.0f), th::TextDim, DWRITE_TEXT_ALIGNMENT_LEADING);
+        } else {
+            fillRound(l.chooseName, field);
+            const bool focused = w.focus == Focus::Name;
+            if (focused || !ch.nameEdit.Text().empty()) {
+                DrawEdit(c, b, ch.nameEdit, grown(l.chooseName, 10.0f, 6.0f), fontSmall.Get(), focused);
+            } else {
+                textIn(r.kind == core::ChooseKind::Save ? L"File name" : L"Select a file", grown(l.chooseName, 10.0f, 6.0f),
+                       Alpha(th::TextDim, 0.8f), DWRITE_TEXT_ALIGNMENT_LEADING);
+            }
+            if (focused) {
+                b->SetColor(th::Accent);
+                c->DrawRoundedRectangle(D2D1::RoundedRect(l.chooseName, 7.0f, 7.0f), b, 1.0f);
+            }
+        }
+        if (l.chooseType.right > l.chooseType.left && !r.filters.empty()) {
+            fillRound(l.chooseType, field);
+            textIn(r.filters[ch.filter].label, grown(l.chooseType, 10.0f, 22.0f), th::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+            b->SetColor(th::TextDim);
+            iconFontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            c->DrawText(L"\uE70D", 1, iconFontSmall.Get(), grown(l.chooseType, l.chooseType.right - l.chooseType.left - 22.0f, 4.0f), b,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+        fillRound(l.chooseCancel, field);
+        textIn(L"Cancel", l.chooseCancel, th::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        fillRound(l.chooseOk, Alpha(th::Accent, 0.85f));
+        textIn(r.kind == core::ChooseKind::Save ? L"Save" : r.kind == core::ChooseKind::Folder ? L"Select" : L"Open", l.chooseOk,
+               D2D1::ColorF(1, 1, 1, 1), DWRITE_TEXT_ALIGNMENT_CENTER);
     }
 
     // ================================================================ context menus
@@ -2279,6 +2514,8 @@ struct Explorer::Impl {
                     CommitAddress(w);
                 } else if (w.focus == Focus::Rename) {
                     CommitRename(w);
+                } else if (w.focus == Focus::Name) {
+                    ChooseAccept(w);
                 } else {
                     w.focus = Focus::List;
                     Paint(w);
@@ -2388,6 +2625,17 @@ struct Explorer::Impl {
         }
         const ui::ExplorerLayout l = Layout(w);
         SetFocus(w.hwnd);
+
+        if (w.choose && !middle && Inside(l.footer, x, y)) {
+            if (Inside(l.chooseCancel, x, y)) return void(DestroyWindow(w.hwnd));
+            if (Inside(l.chooseOk, x, y)) return ChooseAccept(w);
+            if (l.chooseType.right > l.chooseType.left && Inside(l.chooseType, x, y)) return ShowTypeMenu(w);
+            if (w.choose->request.kind != core::ChooseKind::Folder && Inside(l.chooseName, x, y)) {
+                w.focus = Focus::Name;
+                Paint(w);
+            }
+            return;
+        }
 
         if (Inside(l.tabs, x, y)) {
             const std::vector<Chip> chips = TabChips(w, l);
@@ -2762,6 +3010,18 @@ void Explorer::Stop() {
 }
 
 bool Explorer::Busy() const { return impl_->tasks.load() > 0; }
+
+std::vector<std::wstring> Explorer::Choose(const core::ChooseRequest& request) {
+    if (!impl_->messageWindow) return {};
+    auto promise = std::make_shared<std::promise<std::vector<std::wstring>>>();
+    std::future<std::vector<std::wstring>> answer = promise->get_future();
+    auto* job = new Impl::ChooseJob{request, promise};
+    if (!PostMessageW(impl_->messageWindow, kWmChoose, 0, reinterpret_cast<LPARAM>(job))) {
+        delete job;
+        return {};
+    }
+    return answer.get();
+}
 
 void Explorer::Open(const std::wstring& path) {
     if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmOpen, 0, reinterpret_cast<LPARAM>(new std::wstring(path)));

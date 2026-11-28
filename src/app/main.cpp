@@ -27,6 +27,8 @@
 #include "platform/notifications.h"
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
+#include "core/explorer_choose.h"
+#include "platform/text_file.h"
 #include "shell/tooltip.h"
 #include "shell/battery_panel.h"
 #include "shell/account_panel.h"
@@ -658,10 +660,41 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
+// `Bruma.exe --choose <request> <answer>`: only the explorer, in its choose state, for the file dialog
+// replacement of other programs. Reads the request, shows the window, writes the chosen paths (one per
+// line, nothing when cancelled) and exits: 0 when something was chosen, 1 when cancelled, 2 on a bad call.
+int RunChooser(HINSTANCE instance) {
+    using namespace bruma;
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return 2;
+    std::wstring requestPath, answerPath;
+    for (int i = 1; i + 2 < argc; ++i) {
+        if (wcscmp(argv[i], L"--choose") == 0) {
+            requestPath = argv[i + 1];
+            answerPath = argv[i + 2];
+            break;
+        }
+    }
+    LocalFree(argv);
+    std::wstring text;
+    core::ChooseRequest request;
+    if (requestPath.empty() || !platform::ReadTextFile(requestPath, text) || !core::ParseRequest(text, request)) return 2;
+
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (!gExplorer.Start(instance)) return 2;
+    const std::vector<std::wstring> chosen = gExplorer.Choose(request);
+    platform::WriteTextFile(answerPath, core::SerializeResult(chosen));
+    gExplorer.Stop();
+    return chosen.empty() ? 1 : 0;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     using namespace bruma;
+
+    if (commandLine && wcsstr(commandLine, L"--choose")) return RunChooser(instance); // no bar, no instance check
 
     core::Log(L"app: start, log at %s", core::LogPath());
 

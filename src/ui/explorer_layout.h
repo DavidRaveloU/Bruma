@@ -18,6 +18,11 @@ inline constexpr float kExplorerHeaderHDip = 24.0f;
 inline constexpr float kExplorerStatusHDip = 34.0f; // the bottom bar: filter, counts and the view button
 inline constexpr float kExplorerFilterWDip = 200.0f;
 inline constexpr float kExplorerCountsWDip = 150.0f;
+inline constexpr float kExplorerFooterHDip = 36.0f;      // the choose state: name, type and the buttons
+inline constexpr float kExplorerFooterTypeWDip = 170.0f;
+inline constexpr float kExplorerFooterOkWDip = 84.0f;
+inline constexpr float kExplorerFooterCancelWDip = 72.0f;
+inline constexpr float kExplorerFooterTypeMinWindowDip = 520.0f; // narrower windows drop the type field
 inline constexpr float kExplorerViewBtnWDip = 112.0f;
 inline constexpr float kExplorerViewBtnNarrowWDip = 32.0f; // icon only, when the bar is too narrow for the rest
 inline constexpr float kExplorerStatusFullMinWDip = 580.0f; // a narrower bar drops the filter and the counts
@@ -30,6 +35,11 @@ struct ExplorerLayout {
     D2D1_RECT_F minimize{}, maximize{}, closeBtn{}; // the window buttons: the window has no system title bar
     D2D1_RECT_F back{}, forward{}, up{};
     D2D1_RECT_F view{};       // bottom bar, right: the button that picks how the folder is shown
+    D2D1_RECT_F footer{};       // choose state only: under the cards
+    D2D1_RECT_F chooseName{};   // the file name, left
+    D2D1_RECT_F chooseType{};   // the file type filter; empty (zero width) when the window is narrow
+    D2D1_RECT_F chooseOk{};
+    D2D1_RECT_F chooseCancel{};
     D2D1_RECT_F menu{};       // the options button, at the right end of the toolbar
     D2D1_RECT_F address{};
     D2D1_RECT_F filter{};     // bottom bar, left: empty (zero width) when the bar is too narrow
@@ -45,7 +55,8 @@ struct ExplorerLayout {
     bool filterShown = false;
 };
 
-ExplorerLayout ComputeExplorerLayout(float widthDip, float heightDip, bool sidebarWanted);
+// `footerH` > 0 reserves a footer row under the cards (the choose state).
+ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted, float footerH = 0.0f);
 
 // The carousel view gives the whole folder card (above the bottom bar) to the covers: no header and no
 // rows, so `header` and `list` end up empty.

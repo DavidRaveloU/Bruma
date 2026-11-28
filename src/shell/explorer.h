@@ -3,6 +3,9 @@
 
 #include <memory>
 #include <string>
+#include <vector>
+
+#include "core/explorer_choose.h"
 
 namespace bruma::shell {
 
@@ -26,6 +29,11 @@ public:
 
     // Opens a window on `path` (the user's home folder when empty). Safe from any thread.
     void Open(const std::wstring& path = L"");
+
+    // The choose state: a window that asks for a file, several, a folder or a name to save. Blocks the
+    // caller (never the UI thread) until the window closes; empty when cancelled. The window is
+    // owned by `request.owner` when that is a window.
+    std::vector<std::wstring> Choose(const core::ChooseRequest& request);
 
 private:
     struct Impl;

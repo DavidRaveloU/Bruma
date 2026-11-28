@@ -9,7 +9,7 @@ D2D1_RECT_F Rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, 
 
 } // namespace
 
-ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
+ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted, float footerH) {
     ExplorerLayout l;
     const float m = kExplorerMarginDip, g = kExplorerGapDip;
     const float right = w - m;
@@ -35,7 +35,7 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
     l.address = Rect(x, by, l.menu.left - 2.0f, by + kExplorerButtonDip);
 
     const float bodyTop = tbBottom + g;
-    const float bodyBottom = h - m;
+    const float bodyBottom = h - m - (footerH > 0.0f ? footerH + g : 0.0f);
     l.sidebarShown = sidebarWanted && w >= kExplorerSidebarMinWindowDip;
     float contentLeft = m;
     if (l.sidebarShown) {
@@ -61,6 +61,19 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
         l.info = Rect(l.filter.right + gap, l.status.top, l.counts.left - gap, l.status.bottom);
     } else {
         l.info = Rect(l.status.left + gap, l.status.top, l.view.left - gap, l.status.bottom);
+    }
+
+    if (footerH > 0.0f) {
+        l.footer = Rect(m, h - m - footerH, right, h - m);
+        const float ft = l.footer.top + 3.0f, fb = l.footer.bottom - 3.0f;
+        l.chooseCancel = Rect(right - kExplorerFooterCancelWDip, ft, right, fb);
+        l.chooseOk = Rect(l.chooseCancel.left - 6.0f - kExplorerFooterOkWDip, ft, l.chooseCancel.left - 6.0f, fb);
+        float nameRight = l.chooseOk.left - 8.0f;
+        if (w >= kExplorerFooterTypeMinWindowDip) {
+            l.chooseType = Rect(nameRight - kExplorerFooterTypeWDip, ft, nameRight, fb);
+            nameRight = l.chooseType.left - 8.0f;
+        }
+        l.chooseName = Rect(m, ft, nameRight, fb);
     }
     return l;
 }

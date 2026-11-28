@@ -17,6 +17,7 @@
 #include "core/explorer_commands.h"
 #include "core/explorer_session.h"
 #include "core/tooltip_place.h"
+#include "platform/text_file.h"
 #include "core/file_plan.h"
 #include "core/explorer_tabs.h"
 #include "core/fs_list.h"
@@ -642,6 +643,15 @@ void ChooseTests() {
     // The answer: one path per line, nothing when cancelled.
     const std::vector<std::wstring> paths = {L"C:\\a b.txt", L"D:\\x\\y.md"};
     CHECK(ParseResult(SerializeResult(paths)) == paths && ParseResult(L"").empty() && ParseResult(SerializeResult({})).empty());
+    // The text file the DLL and Bruma hand each other: UTF-8, any script, and it can be rewritten.
+    const std::wstring file = (std::filesystem::temp_directory_path() / L"bruma-choose-test.txt").wstring();
+    std::wstring back;
+    const std::wstring unicode = L"C:\\dir\\\u00e1\u00f1\u4e2d.txt";
+    CHECK(bruma::platform::WriteTextFile(file, SerializeResult({unicode})));
+    CHECK(bruma::platform::ReadTextFile(file, back) && ParseResult(back) == std::vector<std::wstring>{unicode});
+    CHECK(bruma::platform::WriteTextFile(file, L"") && bruma::platform::ReadTextFile(file, back) && back.empty());
+    CHECK(!bruma::platform::ReadTextFile(file + L".missing", back));
+    std::filesystem::remove(file);
 }
 
 void TooltipPlaceTests() {
@@ -701,6 +711,22 @@ void ExplorerLayoutTests() {
                 CHECK(inside(c.cover, w, h) && inside(c.list, w, h) && inside(c.header, w, h));
                 CHECK(!overlap(c.cover, c.status) && c.list.bottom == c.list.top && c.cover.bottom == c.status.top);
             }
+        }
+    }
+    // The choose footer: everything inside the window and clear of the cards and of each other.
+    for (float w = 320; w <= 4096; w += 97) {
+        for (float h : {240.0f, 400.0f, 900.0f}) {
+            const ExplorerLayout l = ComputeExplorerLayout(w, h, true, kExplorerFooterHDip);
+            for (const D2D1_RECT_F* r : {&l.footer, &l.chooseName, &l.chooseOk, &l.chooseCancel}) CHECK(inside(*r, w, h));
+            CHECK(!overlap(l.chooseName, l.chooseOk) && !overlap(l.chooseOk, l.chooseCancel) && !overlap(l.chooseName, l.chooseCancel));
+            CHECK(l.chooseName.right - l.chooseName.left >= 100.0f);
+            CHECK(!overlap(l.footer, l.content) && !overlap(l.footer, l.sidebar));
+            if (l.chooseType.right > l.chooseType.left) {
+                CHECK(inside(l.chooseType, w, h) && !overlap(l.chooseType, l.chooseName) && !overlap(l.chooseType, l.chooseOk));
+            }
+            CHECK((l.chooseType.right > l.chooseType.left) == (w >= kExplorerFooterTypeMinWindowDip));
+            const ExplorerLayout plain = ComputeExplorerLayout(w, h, true);
+            CHECK(plain.footer.bottom == plain.footer.top && plain.content.bottom > l.content.bottom - 0.001f);
         }
     }
     const DetailColumns wide = ComputeDetailColumns(900);
