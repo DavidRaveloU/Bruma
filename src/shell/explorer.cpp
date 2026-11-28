@@ -62,6 +62,7 @@ constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed
 constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
 constexpr UINT kWmDrop = WM_APP + 6;    // lParam: new DropJob* (files dropped on a window)
 constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
+constexpr UINT kWmTask = WM_APP + 7;    // lParam: new std::function<void()>* (a background operation finished: run its last step here)
 constexpr float kIconDip = 20.0f;
 constexpr float kGridCellW = 116.0f;
 constexpr float kGridCellH = 120.0f;
@@ -198,6 +199,7 @@ struct Explorer::Impl {
     bool deviceReady = false;
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
+    std::atomic<int> tasks{0}; // background operations still running
     std::atomic<bool> iconsPosted{false};
     std::vector<platform::Drive> drives; // read off the UI thread: an offline network drive can take a long time
     std::map<std::uint64_t, ComPtr<ID2D1Bitmap>> bitmaps; // GPU copies of icons, by FileImage::id
@@ -291,6 +293,8 @@ struct Explorer::Impl {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        // An operation that is still running finishes first: leaving it half done would lose data.
+        for (int waited = 0; tasks.load() > 0 && waited < 600; ++waited) Sleep(100);
         std::vector<HWND> open;
         for (const auto& w : windows) open.push_back(w->hwnd);
         for (HWND h : open) DestroyWindow(h);
@@ -336,6 +340,11 @@ struct Explorer::Impl {
         if (self && message == kWmIcons) {
             self->iconsPosted = false;
             for (auto& w : self->windows) self->Paint(*w);
+            return 0;
+        }
+        if (self && message == kWmTask) {
+            std::unique_ptr<std::function<void()>> step(reinterpret_cast<std::function<void()>*>(lParam));
+            (*step)();
             return 0;
         }
         if (self && message == kWmChanged) {
@@ -1324,6 +1333,30 @@ struct Explorer::Impl {
         w.busy = false; // closing is refused while busy, so `w` is still there
     }
 
+    // Runs `work` on its own thread and then `then` back on the UI thread. The operations here can take
+    // minutes (emptying the bin, copying a big folder) and this one thread serves every explorer window,
+    // so they must not run on it. The window ignores input and refuses to close until `then` has run.
+    void Background(Win& w, std::function<void()> work, std::function<void(Win&)> then) {
+        w.busy = true;
+        Note(w, L"Working...");
+        const unsigned id = w.id;
+        const HWND notify = messageWindow;
+        ++tasks;
+        std::thread([this, id, notify, work = std::move(work), then = std::move(then)] {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            work();
+            if (SUCCEEDED(com)) CoUninitialize();
+            auto* last = new std::function<void()>([this, id, then] {
+                if (Win* target = Find(id)) {
+                    target->busy = false;
+                    then(*target);
+                }
+            });
+            if (!PostMessageW(notify, kWmTask, 0, reinterpret_cast<LPARAM>(last))) delete last;
+            --tasks; // `this` is not touched after this
+        }).detach();
+    }
+
     platform::OpOptions OwnedBy(Win& w) {
         platform::OpOptions options;
         options.owner = w.hwnd;
@@ -1388,37 +1421,42 @@ struct Explorer::Impl {
         }
         if (plan.items.empty()) return Note(w, plan.skipped.empty() ? L"Nothing to paste" : L"Nothing was pasted");
 
-        platform::OpResult result;
-        Busy(w, [&] { result = platform::TransferItems(kind, plan.items, dest, OwnedBy(w)); });
-        if (result.ok) {
-            core::UndoEntry entry;
-            entry.kind = cut ? core::UndoKind::Move : core::UndoKind::Copy;
-            entry.label = std::wstring(cut ? L"Move " : L"Copy ") + Count(plan.items.size(), L" item", L" items");
-            for (const core::PlannedItem& item : plan.items) {
-                entry.replacedSomething = entry.replacedSomething || item.replace;
-                entry.pairs.push_back({item.source, JoinPath(dest, item.destName)});
+        const auto result = std::make_shared<platform::OpResult>();
+        const platform::OpOptions options = OwnedBy(w);
+        const std::vector<core::PlannedItem> items = plan.items;
+        Background(w, [=] { *result = platform::TransferItems(kind, items, dest, options); }, [=](Win& win) {
+            if (result->ok) {
+                core::UndoEntry entry;
+                entry.kind = cut ? core::UndoKind::Move : core::UndoKind::Copy;
+                entry.label = std::wstring(cut ? L"Move " : L"Copy ") + Count(items.size(), L" item", L" items");
+                for (const core::PlannedItem& item : items) {
+                    entry.replacedSomething = entry.replacedSomething || item.replace;
+                    entry.pairs.push_back({item.source, JoinPath(dest, item.destName)});
+                }
+                win.undo.Push(std::move(entry));
+                if (cut && fromClipboard) platform::ClearClipboard(win.hwnd); // what was cut is no longer where it was
             }
-            w.undo.Push(std::move(entry));
-            if (cut && fromClipboard) platform::ClearClipboard(w.hwnd); // what was cut is no longer where it was
-        }
-        Finish(w, result, std::wstring(cut ? L"Moved " : L"Copied ") + Count(plan.items.size(), L" item", L" items"));
+            Finish(win, *result, std::wstring(cut ? L"Moved " : L"Copied ") + Count(items.size(), L" item", L" items"));
+        });
     }
 
     void DeleteSelection(Win& w, bool permanent) {
         const std::vector<std::wstring> paths = SelectedPaths(w);
         if (paths.empty()) return;
-        platform::OpResult result;
-        Busy(w, [&] {
-            result = permanent ? platform::DeleteItemsPermanently(paths, OwnedBy(w)) : platform::TrashItems(paths, OwnedBy(w));
+        const auto result = std::make_shared<platform::OpResult>();
+        const platform::OpOptions options = OwnedBy(w);
+        Background(w, [=] {
+            *result = permanent ? platform::DeleteItemsPermanently(paths, options) : platform::TrashItems(paths, options);
+        }, [=](Win& win) {
+            if (result->ok && !permanent) { // a delete to the bin can be undone: the entry names where each item was
+                core::UndoEntry entry;
+                entry.kind = core::UndoKind::Trash;
+                entry.label = L"Delete " + Count(paths.size(), L" item", L" items");
+                for (const std::wstring& p : paths) entry.pairs.push_back({p, L""});
+                win.undo.Push(std::move(entry));
+            }
+            Finish(win, *result, (permanent ? L"Deleted " : L"Moved to the Recycle Bin: ") + Count(paths.size(), L" item", L" items"));
         });
-        if (result.ok && !permanent) { // a delete to the bin can be undone: the entry names where each item was
-            core::UndoEntry entry;
-            entry.kind = core::UndoKind::Trash;
-            entry.label = L"Delete " + Count(paths.size(), L" item", L" items");
-            for (const std::wstring& p : paths) entry.pairs.push_back({p, L""});
-            w.undo.Push(std::move(entry));
-        }
-        Finish(w, result, (permanent ? L"Deleted " : L"Moved to the Recycle Bin: ") + Count(paths.size(), L" item", L" items"));
     }
 
     void NewItem(Win& w, bool folder) {
@@ -1436,29 +1474,33 @@ struct Explorer::Impl {
     void UndoLast(Win& w) {
         std::optional<core::UndoEntry> entry = w.undo.Pop();
         if (!entry) return Note(w, L"Nothing to undo");
-        platform::OpResult last;
-        last.ok = true;
-        Busy(w, [&] {
-            for (const core::UndoAction& action : core::PlanUndo(*entry)) {
+        const auto last = std::make_shared<platform::OpResult>();
+        last->ok = true;
+        const platform::OpOptions options = OwnedBy(w);
+        const HWND owner = w.hwnd;
+        const core::UndoEntry undone = *entry;
+        Background(w, [=] {
+            for (const core::UndoAction& action : core::PlanUndo(undone)) {
                 platform::OpResult result;
                 switch (action.step) {
-                case core::UndoStep::RenameBack: result = platform::RenameItem(action.path, LeafName(action.target), OwnedBy(w)); break;
+                case core::UndoStep::RenameBack: result = platform::RenameItem(action.path, LeafName(action.target), options); break;
                 case core::UndoStep::MoveBack: {
                     // Not a replace: if the old name has been taken since, the shell keeps both.
                     const core::PlannedItem item{action.path, LeafName(action.target), false};
-                    result = platform::TransferItems(core::TransferKind::Move, {item}, core::ParentPath(action.target), OwnedBy(w));
+                    result = platform::TransferItems(core::TransferKind::Move, {item}, core::ParentPath(action.target), options);
                     break;
                 }
-                case core::UndoStep::Trash: result = platform::TrashItems({action.path}, OwnedBy(w)); break;
-                case core::UndoStep::Restore: result = platform::RestoreFromRecycleBin(action.path, w.hwnd); break;
+                case core::UndoStep::Trash: result = platform::TrashItems({action.path}, options); break;
+                case core::UndoStep::Restore: result = platform::RestoreFromRecycleBin(action.path, owner); break;
                 }
                 if (!result.ok) {
-                    last = result;
+                    *last = result;
                     break;
                 }
             }
+        }, [=](Win& win) {
+            Finish(win, *last, L"Undid: " + undone.label + (undone.replacedSomething ? L" (what it replaced cannot be brought back)" : L""));
         });
-        Finish(w, last, L"Undid: " + entry->label + (entry->replacedSomething ? L" (what it replaced cannot be brought back)" : L""));
     }
 
     core::TextEdit& FieldEdit(Win& w) {
@@ -1519,16 +1561,18 @@ struct Explorer::Impl {
             if (row < w.view.size() && !w.view[row].origin.empty()) originals.push_back(JoinPath(w.view[row].origin, w.view[row].name));
         }
         if (originals.empty()) return Note(w, L"Select what to restore");
-        std::size_t restored = 0;
-        std::wstring problem;
-        Busy(w, [&] {
+        struct Outcome { std::size_t restored = 0; std::wstring problem; };
+        const auto outcome = std::make_shared<Outcome>();
+        const HWND owner = w.hwnd;
+        Background(w, [=] {
             for (const std::wstring& original : originals) {
-                const platform::OpResult r = platform::RestoreFromRecycleBin(original, w.hwnd);
-                if (r.ok) ++restored; else if (problem.empty()) problem = r.error;
+                const platform::OpResult r = platform::RestoreFromRecycleBin(original, owner);
+                if (r.ok) ++outcome->restored; else if (outcome->problem.empty()) outcome->problem = r.error;
             }
+        }, [=](Win& win) {
+            Reload(win, true);
+            Note(win, outcome->problem.empty() ? L"Restored " + Count(outcome->restored, L" item", L" items") : outcome->problem);
         });
-        Reload(w, true);
-        Note(w, problem.empty() ? L"Restored " + Count(restored, L" item", L" items") : problem);
     }
 
     void BinMenu(Win& w, POINT screen) {
@@ -1544,10 +1588,12 @@ struct Explorer::Impl {
         if (chosen == 1) {
             RestoreSelection(w);
         } else if (chosen == 2) {
-            platform::OpResult r;
-            Busy(w, [&] { r = platform::EmptyRecycleBin(w.hwnd); });
-            Reload(w, true);
-            if (!r.ok) Note(w, r.error);
+            const auto r = std::make_shared<platform::OpResult>();
+            const HWND owner = w.hwnd;
+            Background(w, [=] { *r = platform::EmptyRecycleBin(owner); }, [=](Win& win) {
+                Reload(win, true);
+                if (!r->ok) Note(win, r->error);
+            });
         } else if (chosen == 3) {
             Reload(w, true);
         }
