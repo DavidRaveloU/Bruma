@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cwctype>
 
+#include "core/i18n.h"
+
 namespace bruma::core {
+using i18n::Tr;
 namespace {
 
 std::wstring Lower(std::wstring s) {
@@ -51,15 +54,15 @@ bool IsDeviceName(const std::wstring& name) {
 } // namespace
 
 std::wstring NameProblem(const std::wstring& name) {
-    if (std::all_of(name.begin(), name.end(), [](wchar_t c) { return c == L' '; })) return L"A name cannot be empty";
-    if (name.size() > 255) return L"That name is too long";
+    if (std::all_of(name.begin(), name.end(), [](wchar_t c) { return c == L' '; })) return Tr(L"A name cannot be empty");
+    if (name.size() > 255) return Tr(L"That name is too long");
     for (wchar_t c : name) {
         if (c < 32 || std::wstring(L"<>:\"/\\|?*").find(c) != std::wstring::npos) {
-            return L"A name cannot contain any of these characters: \\ / : * ? \" < > |";
+            return Tr(L"A name cannot contain any of these characters: \\ / : * ? \" < > |");
         }
     }
-    if (name.back() == L' ' || name.back() == L'.') return L"A name cannot end with a space or a dot";
-    if (IsDeviceName(name)) return L"Windows reserves that name";
+    if (name.back() == L' ' || name.back() == L'.') return Tr(L"A name cannot end with a space or a dot");
+    if (IsDeviceName(name)) return Tr(L"Windows reserves that name");
     return {};
 }
 
@@ -128,12 +131,12 @@ TransferPlan PlanTransfer(TransferKind kind, const std::vector<TransferSource>& 
                           Conflict policy, const std::function<bool(const std::wstring&)>& exists) {
     TransferPlan plan;
     if (destDir.empty()) {
-        plan.error = L"Choose a folder to put the items in";
+        plan.error = Tr(L"Choose a folder to put the items in");
         return plan;
     }
     for (const TransferSource& s : sources) {
         if (s.dir && IsInside(destDir, s.path)) {
-            plan.error = L"A folder cannot be put inside itself";
+            plan.error = Tr(L"A folder cannot be put inside itself");
             return plan;
         }
     }

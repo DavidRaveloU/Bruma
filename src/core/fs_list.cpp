@@ -5,11 +5,14 @@
 #include <algorithm>
 #include <cwctype>
 
+#include "core/i18n.h"
 #include "core/ordinal.h"
 #include "core/spotlight_match.h"
 #include "core/wox_match.h"
 
 namespace bruma::core {
+using i18n::Tr;
+using i18n::TrMark;
 namespace {
 
 bool IsDigit(wchar_t c) { return c >= L'0' && c <= L'9'; }
@@ -95,8 +98,8 @@ std::vector<FilterHit> FilterEntries(const std::vector<FsEntry>& entries, const 
 }
 
 std::wstring FormatSize(unsigned long long bytes) {
-    if (bytes < 1024) return std::to_wstring(bytes) + L" B";
-    static const wchar_t* const units[] = {L"KB", L"MB", L"GB", L"TB"};
+    if (bytes < 1024) return std::to_wstring(bytes) + L" " + Tr(L"B");
+    static const wchar_t* const units[] = {TrMark(L"KB"), TrMark(L"MB"), TrMark(L"GB"), TrMark(L"TB")};
     double value = static_cast<double>(bytes) / 1024.0;
     int unit = 0;
     while (value >= 1024.0 && unit < 3) {
@@ -104,7 +107,7 @@ std::wstring FormatSize(unsigned long long bytes) {
         ++unit;
     }
     wchar_t text[32];
-    swprintf(text, 32, value < 10.0 ? L"%.1f %ls" : L"%.0f %ls", value, units[unit]);
+    swprintf(text, 32, value < 10.0 ? L"%.1f %ls" : L"%.0f %ls", value, Tr(units[unit]));
     return text;
 }
 

@@ -4,7 +4,10 @@
 #include <knownfolders.h>
 #include <shlobj.h>
 
+#include "core/i18n.h"
+
 namespace bruma::platform {
+using core::i18n::TrMark;
 
 std::vector<Place> KnownFolders() {
     struct Entry {
@@ -12,8 +15,8 @@ std::vector<Place> KnownFolders() {
         const wchar_t* label;
     };
     static const Entry kEntries[] = {
-        {&FOLDERID_Desktop, L"Desktop"},     {&FOLDERID_Documents, L"Documents"}, {&FOLDERID_Downloads, L"Downloads"},
-        {&FOLDERID_Music, L"Music"},         {&FOLDERID_Pictures, L"Pictures"},   {&FOLDERID_Videos, L"Videos"},
+        {&FOLDERID_Desktop, TrMark(L"Desktop")},     {&FOLDERID_Documents, TrMark(L"Documents")}, {&FOLDERID_Downloads, TrMark(L"Downloads")},
+        {&FOLDERID_Music, TrMark(L"Music")},         {&FOLDERID_Pictures, TrMark(L"Pictures")},   {&FOLDERID_Videos, TrMark(L"Videos")},
     };
     std::vector<Place> places;
     for (const Entry& e : kEntries) {

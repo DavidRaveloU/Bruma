@@ -9,7 +9,10 @@
 
 #include <cwctype>
 
+#include "core/i18n.h"
+
 namespace bruma::platform {
+using core::i18n::Tr;
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -108,13 +111,13 @@ OpResult EmptyRecycleBin(HWND owner) {
     OpResult r;
     r.hr = hr;
     r.ok = SUCCEEDED(hr);
-    if (!r.ok) r.error = L"The Recycle Bin could not be emptied";
+    if (!r.ok) r.error = Tr(L"The Recycle Bin could not be emptied");
     return r;
 }
 
 OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
     const std::size_t cut = originalPath.find_last_of(L'\\');
-    if (cut == std::wstring::npos) return Fail(E_INVALIDARG, L"That path cannot be restored");
+    if (cut == std::wstring::npos) return Fail(E_INVALIDARG, Tr(L"That path cannot be restored"));
     std::wstring folderText = originalPath.substr(0, cut);
     if (folderText.size() == 2 && folderText[1] == L':') folderText += L'\\'; // a drive root: the bin writes "C:\"
     const std::wstring folder = Lower(TrimSlashes(folderText));
@@ -122,11 +125,11 @@ OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
 
     ComPtr<IShellItem> bin;
     if (FAILED(SHGetKnownFolderItem(FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, nullptr, IID_PPV_ARGS(bin.GetAddressOf())))) {
-        return Fail(E_FAIL, L"The Recycle Bin could not be opened");
+        return Fail(E_FAIL, Tr(L"The Recycle Bin could not be opened"));
     }
     ComPtr<IEnumShellItems> items;
     if (FAILED(bin->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(items.GetAddressOf())))) {
-        return Fail(E_FAIL, L"The Recycle Bin could not be read");
+        return Fail(E_FAIL, Tr(L"The Recycle Bin could not be read"));
     }
 
     ComPtr<IShellItem> best;
@@ -145,14 +148,14 @@ OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
             bestDate = date;
         }
     }
-    if (!best) return Fail(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), L"It is no longer in the Recycle Bin");
+    if (!best) return Fail(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), Tr(L"It is no longer in the Recycle Bin"));
 
     ComPtr<IContextMenu> menu;
     if (FAILED(best->BindToHandler(nullptr, BHID_SFUIObject, IID_PPV_ARGS(menu.GetAddressOf())))) {
-        return Fail(E_FAIL, L"The item could not be restored");
+        return Fail(E_FAIL, Tr(L"The item could not be restored"));
     }
     HMENU hidden = CreatePopupMenu(); // the shell wants a menu to build its commands into; nothing is shown
-    if (!hidden) return Fail(E_FAIL, L"The item could not be restored");
+    if (!hidden) return Fail(E_FAIL, Tr(L"The item could not be restored"));
     OpResult result;
     result.ok = false;
     if (SUCCEEDED(menu->QueryContextMenu(hidden, 0, 1, 0x7FFF, CMF_NORMAL))) {
@@ -164,9 +167,9 @@ OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
         const HRESULT hr = menu->InvokeCommand(&invoke);
         result.hr = hr;
         result.ok = SUCCEEDED(hr);
-        if (!result.ok) result.error = L"Windows could not restore it";
+        if (!result.ok) result.error = Tr(L"Windows could not restore it");
     } else {
-        result.error = L"The item could not be restored";
+        result.error = Tr(L"The item could not be restored");
     }
     DestroyMenu(hidden);
     return result;

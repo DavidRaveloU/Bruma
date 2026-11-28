@@ -27,6 +27,7 @@
 #include "core/explorer_tabs.h"
 #include "core/file_plan.h"
 #include "core/fs_list.h"
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/nav_history.h"
 #include "core/paths.h"
@@ -54,6 +55,9 @@
 #include "ui/theme.h"
 
 namespace bruma::shell {
+using core::i18n::Tr;
+using core::i18n::TrN;
+using core::i18n::Format;
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
@@ -112,8 +116,8 @@ struct SideItem {
 std::wstring LeafName(const std::wstring& path) {
     std::wstring p = path;
     while (!p.empty() && p.back() == L'\\') p.pop_back();
-    if (p.empty()) return L"This PC";
-    if (p == platform::kRecycleBinView) return L"Recycle Bin";
+    if (p.empty()) return Tr(L"This PC");
+    if (p == platform::kRecycleBinView) return Tr(L"Recycle Bin");
     const std::size_t cut = p.find_last_of(L'\\');
     return cut == std::wstring::npos ? p : p.substr(cut + 1);
 }
@@ -204,11 +208,11 @@ std::wstring FormatDate(long long ticks) {
 }
 
 std::wstring TypeName(const core::FsEntry& e) {
-    if (e.dir) return L"Folder";
+    if (e.dir) return Tr(L"Folder");
     std::wstring ext = core::Extension(e.name);
-    if (ext.empty()) return L"File";
+    if (ext.empty()) return Tr(L"File");
     for (wchar_t& c : ext) c = static_cast<wchar_t>(towupper(c));
-    return ext + L" file";
+    return Format(Tr(L"{0} file"), {ext});
 }
 
 // The name of a key as the command table spells it, or empty.
@@ -514,7 +518,7 @@ struct Explorer::Impl {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         const int x = work.left + std::max(0, (static_cast<int>(work.right - work.left) - width) / 2) + offset;
         const int y = work.top + std::max(0, (static_cast<int>(work.bottom - work.top) - height) / 2) + offset;
-        HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, kWindowClass, L"Files",
+        HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, kWindowClass, Tr(L"Files"),
                                     WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU,
                                     x, y, width, height, nullptr, nullptr, instance, raw);
         if (!hwnd) {
@@ -596,12 +600,12 @@ struct Explorer::Impl {
     void BuildSidebar(Win& w) {
         w.side.clear();
         // Always there, so there is a place to drop a folder; it says so while it is empty.
-        SideItem header{L"Pinned", L"", nullptr};
+        SideItem header{Tr(L"Pinned"), L"", nullptr};
         header.fold = true;
         w.side.push_back(std::move(header));
         if (!pinsFolded) {
             if (pins.empty()) {
-                SideItem hint{L"Drop folders here", L"", nullptr};
+                SideItem hint{Tr(L"Drop folders here"), L"", nullptr};
                 hint.hint = true;
                 w.side.push_back(std::move(hint));
             }
@@ -611,8 +615,8 @@ struct Explorer::Impl {
                 w.side.push_back(std::move(item));
             }
         }
-        w.side.push_back({L"Places", L"", nullptr});
-        w.side.push_back({L"Home", platform::HomeFolder(), L""});
+        w.side.push_back({Tr(L"Places"), L"", nullptr});
+        w.side.push_back({Tr(L"Home"), platform::HomeFolder(), L""});
         for (const platform::Place& p : platform::KnownFolders()) {
             const wchar_t* glyph = L"";
             if (p.label == L"Desktop") glyph = L"";
@@ -621,10 +625,10 @@ struct Explorer::Impl {
             else if (p.label == L"Music") glyph = L"";
             else if (p.label == L"Pictures") glyph = L"";
             else if (p.label == L"Videos") glyph = L"";
-            w.side.push_back({p.label, p.path, glyph});
+            w.side.push_back({Tr(p.label.c_str()), p.path, glyph});
         }
-        w.side.push_back({L"Recycle Bin", platform::kRecycleBinView, L""});
-        w.side.push_back({L"This PC", L"", nullptr});
+        w.side.push_back({Tr(L"Recycle Bin"), platform::kRecycleBinView, L""});
+        w.side.push_back({Tr(L"This PC"), L"", nullptr});
         for (const platform::Drive& d : drives) {
             std::wstring label = d.root.substr(0, 2);
             if (!d.label.empty()) label += L"  " + d.label;
@@ -702,7 +706,7 @@ struct Explorer::Impl {
         w.error = 0;
 
         const std::wstring path = Path(w);
-        SetWindowTextW(w.hwnd, (LeafName(path) + L" - Files").c_str());
+        SetWindowTextW(w.hwnd, Format(Tr(L"{0} - Files"), {LeafName(path)}).c_str());
         w.watcher.Stop();
         const unsigned id = w.id;
         const HWND notify = messageWindow;
@@ -862,7 +866,7 @@ struct Explorer::Impl {
     void OpenEntry(Win& w, std::size_t row, bool newTab) {
         if (row >= w.view.size()) return;
         const core::FsEntry& e = w.view[row];
-        if (InBin(w)) return Note(w, L"Restore it first (right click, Restore)");
+        if (InBin(w)) return Note(w, Tr(L"Restore it first (right click, Restore)"));
         if (w.choose && !e.dir) { // a file was picked
             // Enter on a selection of several files takes all of them; a click on a single one selects just it.
             const std::vector<std::size_t> rows = w.sel.Rows();
@@ -1128,8 +1132,8 @@ struct Explorer::Impl {
     std::vector<Crumb> Crumbs(Win& w, const D2D1_RECT_F& pill) {
         std::vector<Crumb> out;
         std::vector<core::Crumb> all = core::Breadcrumbs(Path(w));
-        if (InBin(w)) all = {{L"This PC", L""}, {L"Recycle Bin", platform::kRecycleBinView}};
-        if (all.empty()) all.push_back({L"This PC", L""});
+        if (InBin(w)) all = {{Tr(L"This PC"), L""}, {Tr(L"Recycle Bin"), platform::kRecycleBinView}};
+        if (all.empty()) all.push_back({Tr(L"This PC"), L""});
         const float avail = (pill.right - pill.left) - 28.0f - 8.0f;
         std::vector<float> widths;
         for (const core::Crumb& c : all) widths.push_back(TextWidth(c.label, font.Get()) + 14.0f);
@@ -1397,7 +1401,7 @@ struct Explorer::Impl {
         c->DrawText(coverName.c_str(), static_cast<UINT32>(coverName.size()), fontBold.Get(),
                     D2D1::RectF(l.cover.left + 24.0f, labelTop, l.cover.right - 24.0f, labelTop + 20.0f), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         std::wstring detail = e.dir ? TypeName(e) : TypeName(e) + L"  ·  " + core::FormatSize(e.size);
-        detail += L"  ·  " + std::to_wstring(covers.front().index + 1) + L" of " + std::to_wstring(w.view.size());
+        detail += L"  ·  " + Format(Tr(L"{0} of {1}"), {std::to_wstring(covers.front().index + 1), std::to_wstring(w.view.size())});
         b->SetColor(th::TextDim);
         c->DrawText(detail.c_str(), static_cast<UINT32>(detail.size()), fontSmall.Get(),
                     D2D1::RectF(l.cover.left + 24.0f, labelTop + 20.0f, l.cover.right - 24.0f, labelTop + 38.0f), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -1440,10 +1444,10 @@ struct Explorer::Impl {
                         D2D1::RectF(x, l.header.top, x + width - 12.0f, l.header.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             x += width;
         };
-        column(L"Name", cols.name - 14.0f - 32.0f, core::SortKey::Name, false);
-        column(L"Modified", cols.modified, core::SortKey::Modified, false);
-        column(L"Type", cols.type, core::SortKey::Type, false);
-        column(L"Size", cols.size, core::SortKey::Size, true);
+        column(Tr(L"Name"), cols.name - 14.0f - 32.0f, core::SortKey::Name, false);
+        column(Tr(L"Modified"), cols.modified, core::SortKey::Modified, false);
+        column(Tr(L"Type"), cols.type, core::SortKey::Type, false);
+        column(Tr(L"Size"), cols.size, core::SortKey::Size, true);
         b->SetColor(Alpha(th::TextDim, 0.25f));
         c->FillRectangle(D2D1::RectF(l.header.left + 10.0f, l.header.bottom - 1.0f, l.header.right - 10.0f, l.header.bottom), b);
     }
@@ -1457,11 +1461,11 @@ struct Explorer::Impl {
         const int thumbPx = static_cast<int>(std::ceil(kThumbDip * scale));
         const long renaming = RenameRow(w);
         const core::SortSpec& sort = Tab(w).sort;
-        const wchar_t* keyName = sort.key == core::SortKey::Name       ? L"name"
-                                 : sort.key == core::SortKey::Modified ? L"date"
-                                 : sort.key == core::SortKey::Type     ? L"type"
-                                                                       : L"size";
-        const std::wstring hint = std::wstring(L"Sorted by ") + keyName + (sort.ascending ? L"  ↑" : L"  ↓");
+        const wchar_t* sortedBy = sort.key == core::SortKey::Name       ? Tr(L"Sorted by name")
+                                  : sort.key == core::SortKey::Modified ? Tr(L"Sorted by date")
+                                  : sort.key == core::SortKey::Type     ? Tr(L"Sorted by type")
+                                                                        : Tr(L"Sorted by size");
+        const std::wstring hint = std::wstring(sortedBy) + (sort.ascending ? L"  ↑" : L"  ↓");
         b->SetColor(th::TextDim);
         fontSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         c->DrawText(hint.c_str(), static_cast<UINT32>(hint.size()), fontSmall.Get(),
@@ -1529,8 +1533,8 @@ struct Explorer::Impl {
         }
         c->PopAxisAlignedClip();
         if (w.view.empty() && !w.loading) {
-            const std::wstring message = w.error ? L"This folder can't be opened"
-                                                 : (!Tab(w).filter.empty() ? L"No matches" : L"This folder is empty");
+            const std::wstring message = w.error ? Tr(L"This folder can't be opened")
+                                                 : (!Tab(w).filter.empty() ? Tr(L"No matches") : Tr(L"This folder is empty"));
             b->SetColor(th::TextDim);
             font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             c->DrawText(message.c_str(), static_cast<UINT32>(message.size()), font.Get(), l.list, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -1614,8 +1618,8 @@ struct Explorer::Impl {
         }
         c->PopAxisAlignedClip();
         if (w.view.empty() && !w.loading) {
-            const std::wstring message = w.error ? L"This folder can't be opened"
-                                                 : (!Tab(w).filter.empty() ? L"No matches" : L"This folder is empty");
+            const std::wstring message = w.error ? Tr(L"This folder can't be opened")
+                                                 : (!Tab(w).filter.empty() ? Tr(L"No matches") : Tr(L"This folder is empty"));
             b->SetColor(th::TextDim);
             font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             c->DrawText(message.c_str(), static_cast<UINT32>(message.size()), font.Get(), l.list, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -1633,11 +1637,11 @@ struct Explorer::Impl {
     }
     static const wchar_t* ViewName(core::ViewMode mode) {
         switch (mode) {
-        case core::ViewMode::Grid: return L"Icons";
-        case core::ViewMode::GridLarge: return L"Large icons";
-        case core::ViewMode::GridXL: return L"Extra large";
-        case core::ViewMode::Carousel: return L"Carousel";
-        default: return L"Details";
+        case core::ViewMode::Grid: return Tr(L"Icons");
+        case core::ViewMode::GridLarge: return Tr(L"Large icons");
+        case core::ViewMode::GridXL: return Tr(L"Extra large");
+        case core::ViewMode::Carousel: return Tr(L"Carousel");
+        default: return Tr(L"Details");
         }
     }
 
@@ -1677,7 +1681,7 @@ struct Explorer::Impl {
             if (w.focus == Focus::Filter || !tab.filter.empty()) {
                 DrawEdit(c, b, w.filterEdit, inner, fontSmall.Get(), w.focus == Focus::Filter);
             } else {
-                const std::wstring hint = L"Filter " + std::to_wstring(w.view.size()) + (w.view.size() == 1 ? L" item..." : L" items...");
+                const std::wstring hint = TrN(static_cast<long long>(w.view.size()), L"Filter {0} item...|Filter {0} items...");
                 textIn(hint, D2D1::RectF(inner.left + 12.0f, inner.top, inner.right, inner.bottom), Alpha(th::TextDim, 0.8f),
                        DWRITE_TEXT_ALIGNMENT_LEADING);
             }
@@ -1687,12 +1691,12 @@ struct Explorer::Impl {
         if (!w.note.empty()) {
             info = w.note;
         } else if (w.loading) {
-            info = L"Loading...";
+            info = Tr(L"Loading...");
         } else if (w.sel.SelectedCount() > 0) {
-            info = std::to_wstring(w.sel.SelectedCount()) + L" selected";
+            info = TrN(static_cast<long long>(w.sel.SelectedCount()), L"{0} selected|{0} selected");
             if (bytes > 0) info += L" (" + core::FormatSize(bytes) + L")";
             if (InBin(w) && w.sel.SelectedCount() == 1 && w.sel.Focus() >= 0 && static_cast<std::size_t>(w.sel.Focus()) < w.view.size()) {
-                info += L"   ·   deleted from " + w.view[static_cast<std::size_t>(w.sel.Focus())].origin;
+                info += L"   ·   " + Format(Tr(L"deleted from {0}"), {w.view[static_cast<std::size_t>(w.sel.Focus())].origin});
             }
         }
         textIn(info, l.info, th::TextDim, DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -1726,10 +1730,6 @@ struct Explorer::Impl {
         return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
     }
 
-    static std::wstring Count(std::size_t n, const wchar_t* one, const wchar_t* many) {
-        return std::to_wstring(n) + (n == 1 ? one : many);
-    }
-
     void Note(Win& w, std::wstring text) {
         w.note = std::move(text);
         Paint(w);
@@ -1758,7 +1758,7 @@ struct Explorer::Impl {
     // so they must not run on it. The window ignores input and refuses to close until `then` has run.
     void Background(Win& w, std::function<void()> work, std::function<void(Win&)> then) {
         w.busy = true;
-        Note(w, L"Working...");
+        Note(w, Tr(L"Working..."));
         const unsigned id = w.id;
         const HWND notify = messageWindow;
         ++tasks;
@@ -1785,7 +1785,7 @@ struct Explorer::Impl {
 
     // Tells what happened and reloads the folder. `focusName`, when given, is the item the list lands on.
     void Finish(Win& w, const platform::OpResult& result, const std::wstring& done, const std::wstring& focusName = L"") {
-        Note(w, result.ok ? done : (result.cancelled && result.error.empty() ? std::wstring(L"Cancelled") : result.error));
+        Note(w, result.ok ? done : (result.cancelled && result.error.empty() ? std::wstring(Tr(L"Cancelled")) : result.error));
         Reload(w, true);
         if (!focusName.empty()) {
             w.keepSelected.clear();
@@ -1796,8 +1796,9 @@ struct Explorer::Impl {
     void CopyOrCut(Win& w, bool cut) {
         const std::vector<std::wstring> paths = SelectedPaths(w);
         if (paths.empty()) return;
-        if (!platform::SetFileClipboard(w.hwnd, paths, cut)) return Note(w, L"The clipboard is busy");
-        Note(w, std::wstring(cut ? L"Cut " : L"Copied ") + Count(paths.size(), L" item", L" items"));
+        if (!platform::SetFileClipboard(w.hwnd, paths, cut)) return Note(w, Tr(L"The clipboard is busy"));
+        const long long count = static_cast<long long>(paths.size());
+        Note(w, cut ? TrN(count, L"Cut {0} item|Cut {0} items") : TrN(count, L"Copied {0} item|Copied {0} items"));
     }
 
     void CopyPath(Win& w) {
@@ -1806,13 +1807,13 @@ struct Explorer::Impl {
         std::wstring text;
         for (const std::wstring& p : paths) text += (text.empty() ? L"" : L"\r\n") + p;
         if (text.empty() || !platform::SetClipboardText(w.hwnd, text)) return;
-        Note(w, paths.size() == 1 ? L"Path copied" : L"Paths copied");
+        Note(w, paths.size() == 1 ? Tr(L"Path copied") : Tr(L"Paths copied"));
     }
 
     void Paste(Win& w) {
-        if (Virtual(w)) return Note(w, L"Open a folder to paste into");
+        if (Virtual(w)) return Note(w, Tr(L"Open a folder to paste into"));
         const platform::ClipFiles clip = platform::GetFileClipboard(w.hwnd);
-        if (clip.paths.empty()) return Note(w, L"There are no files to paste");
+        if (clip.paths.empty()) return Note(w, Tr(L"There are no files to paste"));
         Transfer(w, clip.paths, clip.cut, Path(w), true);
     }
 
@@ -1826,20 +1827,20 @@ struct Explorer::Impl {
         for (const std::wstring& p : paths) {
             if (PathExists(p)) sources.push_back({platform::CanonicalPath(p), IsFolderPath(p)});
         }
-        if (sources.empty()) return Note(w, L"Those files are not there any more");
+        if (sources.empty()) return Note(w, Tr(L"Those files are not there any more"));
 
         core::TransferPlan plan = core::PlanTransfer(kind, sources, dest, core::Conflict::Ask, PathExists);
         if (!plan.error.empty()) return Note(w, plan.error);
         if (!plan.conflicts.empty()) {
-            const std::wstring question = Count(plan.conflicts.size(), L" item already exists", L" items already exist") +
-                                          L" in this folder.\n\nYes: replace them\nNo: keep both\nCancel: paste nothing";
+            const std::wstring question = TrN(static_cast<long long>(plan.conflicts.size()), L"{0} item already exists in this folder.|{0} items already exist in this folder.") +
+                                          L"\n\n" + Tr(L"Yes: replace them\nNo: keep both\nCancel: paste nothing");
             w.busy = true; // the question is modal: the window must not close under it
-            const int answer = MessageBoxW(w.hwnd, question.c_str(), L"Paste", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
+            const int answer = MessageBoxW(w.hwnd, question.c_str(), Tr(L"Paste"), MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
             w.busy = false;
             if (answer != IDYES && answer != IDNO) return;
             plan = core::PlanTransfer(kind, sources, dest, answer == IDYES ? core::Conflict::Replace : core::Conflict::KeepBoth, PathExists);
         }
-        if (plan.items.empty()) return Note(w, plan.skipped.empty() ? L"Nothing to paste" : L"Nothing was pasted");
+        if (plan.items.empty()) return Note(w, plan.skipped.empty() ? Tr(L"Nothing to paste") : Tr(L"Nothing was pasted"));
 
         const auto result = std::make_shared<platform::OpResult>();
         const platform::OpOptions options = OwnedBy(w);
@@ -1848,7 +1849,7 @@ struct Explorer::Impl {
             if (result->ok) {
                 core::UndoEntry entry;
                 entry.kind = cut ? core::UndoKind::Move : core::UndoKind::Copy;
-                entry.label = std::wstring(cut ? L"Move " : L"Copy ") + Count(items.size(), L" item", L" items");
+                entry.label = cut ? TrN(static_cast<long long>(items.size()), L"Move {0} item|Move {0} items") : TrN(static_cast<long long>(items.size()), L"Copy {0} item|Copy {0} items");
                 for (const core::PlannedItem& item : items) {
                     entry.replacedSomething = entry.replacedSomething || item.replace;
                     entry.pairs.push_back({item.source, JoinPath(dest, item.destName)});
@@ -1857,7 +1858,7 @@ struct Explorer::Impl {
                 win.undo.Push(std::move(entry));
                 if (cut && fromClipboard) platform::ClearClipboard(win.hwnd); // what was cut is no longer where it was
             }
-            Finish(win, *result, std::wstring(cut ? L"Moved " : L"Copied ") + Count(items.size(), L" item", L" items"));
+            Finish(win, *result, cut ? TrN(static_cast<long long>(items.size()), L"Moved {0} item|Moved {0} items") : TrN(static_cast<long long>(items.size()), L"Copied {0} item|Copied {0} items"));
         });
     }
 
@@ -1872,29 +1873,30 @@ struct Explorer::Impl {
             if (result->ok && !permanent) { // a delete to the bin can be undone: the entry names where each item was
                 core::UndoEntry entry;
                 entry.kind = core::UndoKind::Trash;
-                entry.label = L"Delete " + Count(paths.size(), L" item", L" items");
+                entry.label = TrN(static_cast<long long>(paths.size()), L"Delete {0} item|Delete {0} items");
                 for (const std::wstring& p : paths) entry.pairs.push_back({p, L""});
                 win.undo.Push(std::move(entry));
             }
-            Finish(win, *result, (permanent ? L"Deleted " : L"Moved to the Recycle Bin: ") + Count(paths.size(), L" item", L" items"));
+            Finish(win, *result, permanent ? TrN(static_cast<long long>(paths.size()), L"Deleted {0} item|Deleted {0} items")
+                                           : TrN(static_cast<long long>(paths.size()), L"Moved to the Recycle Bin: {0} item|Moved to the Recycle Bin: {0} items"));
         });
     }
 
     void NewItem(Win& w, bool folder) {
         const std::wstring parent = Path(w);
-        if (Virtual(w)) return Note(w, L"Open a folder first");
-        const std::wstring name = core::UniqueName(folder ? L"New folder" : L"New file.txt", folder,
+        if (Virtual(w)) return Note(w, Tr(L"Open a folder first"));
+        const std::wstring name = core::UniqueName(folder ? Tr(L"New folder") : Tr(L"New file.txt"), folder,
                                                    [&](const std::wstring& n) { return PathExists(JoinPath(parent, n)); });
         const platform::OpResult result = folder ? platform::CreateFolder(parent, name) : platform::CreateEmptyFile(parent, name);
         if (result.ok) {
-            w.undo.Push({core::UndoKind::Create, {{L"", JoinPath(parent, name)}}, false, L"New " + name});
+            w.undo.Push({core::UndoKind::Create, {{L"", JoinPath(parent, name)}}, false, Format(Tr(L"New {0}"), {name})});
         }
-        Finish(w, result, L"Created " + name, name);
+        Finish(w, result, Format(Tr(L"Created {0}"), {name}), name);
     }
 
     void UndoLast(Win& w) {
         std::optional<core::UndoEntry> entry = w.undo.Pop();
-        if (!entry) return Note(w, L"Nothing to undo");
+        if (!entry) return Note(w, Tr(L"Nothing to undo"));
         const auto last = std::make_shared<platform::OpResult>();
         last->ok = true;
         const platform::OpOptions options = OwnedBy(w);
@@ -1920,7 +1922,8 @@ struct Explorer::Impl {
                 }
             }
         }, [=](Win& win) {
-            Finish(win, *last, L"Undid: " + undone.label + (undone.replacedSomething ? L" (what it replaced cannot be brought back)" : L""));
+            Finish(win, *last, undone.replacedSomething ? Format(Tr(L"Undid: {0} (what it replaced cannot be brought back)"), {undone.label})
+                                                     : Format(Tr(L"Undid: {0}"), {undone.label}));
         });
     }
 
@@ -1963,15 +1966,15 @@ struct Explorer::Impl {
         const std::wstring folder = Path(w);
         const std::wstring from = JoinPath(folder, w.renameFrom), to = JoinPath(folder, name);
         // Changing only the case of a name is fine; any other name that is taken is not ours to replace.
-        if (_wcsicmp(w.renameFrom.c_str(), name.c_str()) != 0 && PathExists(to)) return Note(w, L"\"" + name + L"\" already exists");
+        if (_wcsicmp(w.renameFrom.c_str(), name.c_str()) != 0 && PathExists(to)) return Note(w, Format(Tr(L"\"{0}\" already exists"), {name}));
         w.focus = Focus::List;
         platform::OpResult result;
         Busy(w, [&] { result = platform::RenameItem(from, name, OwnedBy(w)); });
         if (result.ok) {
-            w.undo.Push({core::UndoKind::Rename, {{from, to}}, false, L"Rename " + w.renameFrom});
+            w.undo.Push({core::UndoKind::Rename, {{from, to}}, false, Format(Tr(L"Rename {0}"), {w.renameFrom})});
             FollowPins(from, to);
         }
-        Finish(w, result, L"Renamed to " + name, name);
+        Finish(w, result, Format(Tr(L"Renamed to {0}"), {name}), name);
     }
 
     // ================================================================ recycle bin view
@@ -1985,7 +1988,7 @@ struct Explorer::Impl {
         for (std::size_t row : w.sel.Rows()) {
             if (row < w.view.size() && !w.view[row].origin.empty()) originals.push_back(JoinPath(w.view[row].origin, w.view[row].name));
         }
-        if (originals.empty()) return Note(w, L"Select what to restore");
+        if (originals.empty()) return Note(w, Tr(L"Select what to restore"));
         struct Outcome { std::size_t restored = 0; std::wstring problem; };
         const auto outcome = std::make_shared<Outcome>();
         const HWND owner = w.hwnd;
@@ -1996,7 +1999,7 @@ struct Explorer::Impl {
             }
         }, [=](Win& win) {
             Reload(win, true);
-            Note(win, outcome->problem.empty() ? L"Restored " + Count(outcome->restored, L" item", L" items") : outcome->problem);
+            Note(win, outcome->problem.empty() ? TrN(static_cast<long long>(outcome->restored), L"Restored {0} item|Restored {0} items") : outcome->problem);
         });
     }
 
@@ -2100,12 +2103,12 @@ struct Explorer::Impl {
             } else if (!here.empty() && !InBin(w)) {
                 out.push_back(here);
             } else {
-                return fail(L"Pick a folder first");
+                return fail(Tr(L"Pick a folder first"));
             }
         } else if (r.kind == core::ChooseKind::Save) {
-            if (typed.empty()) return fail(L"Type a name for the file");
-            if (here.empty() && !anywhere) return fail(L"Open a folder first");
-            if (!anywhere && !core::ValidFileName(typed)) return fail(L"That is not a valid file name");
+            if (typed.empty()) return fail(Tr(L"Type a name for the file"));
+            if (here.empty() && !anywhere) return fail(Tr(L"Open a folder first"));
+            if (!anywhere && !core::ValidFileName(typed)) return fail(Tr(L"That is not a valid file name"));
             std::wstring named = typed;
             if (!c.hiddenExt.empty()) { // the extension the field left out goes back, unless it was typed anyway
                 const std::size_t at = typed.size() >= c.hiddenExt.size() ? typed.size() - c.hiddenExt.size() : std::wstring::npos;
@@ -2118,7 +2121,7 @@ struct Explorer::Impl {
             if (Exists(target)) {
                 int answer = IDNO;
                 Busy(w, [&] {
-                    answer = MessageBoxW(w.hwnd, (target + L" already exists.\nDo you want to replace it?").c_str(), L"Save",
+                    answer = MessageBoxW(w.hwnd, Format(Tr(L"{0} already exists.\nDo you want to replace it?"), {target}).c_str(), Tr(L"Save"),
                                          MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
                 });
                 if (answer != IDYES) return;
@@ -2130,10 +2133,10 @@ struct Explorer::Impl {
             }
             if (out.size() > 1 && r.kind == core::ChooseKind::Open) out.resize(1);
             if (out.empty()) {
-                if (typed.empty()) return fail(L"Select a file");
+                if (typed.empty()) return fail(Tr(L"Select a file"));
                 const std::wstring target = place(typed);
                 if (IsDirectory(target)) return GoTo(w, target);
-                if (!Exists(target)) return fail(L"That file does not exist");
+                if (!Exists(target)) return fail(Tr(L"That file does not exist"));
                 out.push_back(target);
             }
         }
@@ -2196,7 +2199,7 @@ struct Explorer::Impl {
             if (focused || !ch.nameEdit.Text().empty()) {
                 DrawEdit(c, b, ch.nameEdit, grown(l.chooseName, 10.0f, 6.0f), fontSmall.Get(), focused);
             } else {
-                textIn(r.kind == core::ChooseKind::Save ? L"File name" : L"Select a file", grown(l.chooseName, 10.0f, 6.0f),
+                textIn(r.kind == core::ChooseKind::Save ? Tr(L"File name") : Tr(L"Select a file"), grown(l.chooseName, 10.0f, 6.0f),
                        Alpha(th::TextDim, 0.8f), DWRITE_TEXT_ALIGNMENT_LEADING);
             }
             if (focused) {
@@ -2213,9 +2216,9 @@ struct Explorer::Impl {
                         D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         fillRound(l.chooseCancel, field);
-        textIn(L"Cancel", l.chooseCancel, th::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        textIn(Tr(L"Cancel"), l.chooseCancel, th::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
         fillRound(l.chooseOk, Alpha(th::Accent, 0.85f));
-        textIn(r.kind == core::ChooseKind::Save ? L"Save" : r.kind == core::ChooseKind::Folder ? L"Select" : L"Open", l.chooseOk,
+        textIn(r.kind == core::ChooseKind::Save ? Tr(L"Save") : r.kind == core::ChooseKind::Folder ? Tr(L"Select") : Tr(L"Open"), l.chooseOk,
                D2D1::ColorF(1, 1, 1, 1), DWRITE_TEXT_ALIGNMENT_CENTER);
     }
 
@@ -2253,11 +2256,11 @@ struct Explorer::Impl {
 
     void BinMenu(Win& w, POINT screen) {
         std::vector<MenuItem> items;
-        items.push_back(Row(1, L"Restore", L"\uE777", w.sel.SelectedCount() > 0));
+        items.push_back(Row(1, Tr(L"Restore"), L"\uE777", w.sel.SelectedCount() > 0));
         items.push_back(Rule());
-        items.push_back(Row(2, L"Empty Recycle Bin", L"\uE74D", !w.view.empty()));
+        items.push_back(Row(2, Tr(L"Empty Recycle Bin"), L"\uE74D", !w.view.empty()));
         items.back().danger = true;
-        items.push_back(Row(3, L"Refresh", L"\uE72C", ExplorerCommand::Refresh));
+        items.push_back(Row(3, Tr(L"Refresh"), L"\uE72C", ExplorerCommand::Refresh));
         OpenMenuAt(w, screen, std::move(items), [this](Win& win, int chosen) {
             if (chosen == 1) {
                 RestoreSelection(win);
@@ -2298,24 +2301,24 @@ struct Explorer::Impl {
         const bool single = w.sel.SelectedCount() == 1;
         const bool folder = single && w.view[static_cast<std::size_t>(row)].dir;
         std::vector<MenuItem> items;
-        items.push_back(Row(1, L"Open", L"\uE8E5", ExplorerCommand::Open));
-        if (folder) items.push_back(Row(2, L"Open in new tab", L"\uE8A7", ExplorerCommand::OpenInNewTab));
+        items.push_back(Row(1, Tr(L"Open"), L"\uE8E5", ExplorerCommand::Open));
+        if (folder) items.push_back(Row(2, Tr(L"Open in new tab"), L"\uE8A7", ExplorerCommand::OpenInNewTab));
         items.push_back(Rule());
-        items.push_back(Row(3, L"Cut", L"\uE8C6", ExplorerCommand::Cut));
-        items.push_back(Row(4, L"Copy", L"\uE8C8", ExplorerCommand::Copy));
-        items.push_back(Row(5, L"Copy path", L"\uE71B", ExplorerCommand::CopyPath));
+        items.push_back(Row(3, Tr(L"Cut"), L"\uE8C6", ExplorerCommand::Cut));
+        items.push_back(Row(4, Tr(L"Copy"), L"\uE8C8", ExplorerCommand::Copy));
+        items.push_back(Row(5, Tr(L"Copy path"), L"\uE71B", ExplorerCommand::CopyPath));
         items.push_back(Rule());
-        items.push_back(Row(6, L"Rename", L"\uE8AC", ExplorerCommand::Rename, single));
-        items.push_back(Row(7, L"Move to Recycle Bin", L"\uE74D", ExplorerCommand::Delete));
+        items.push_back(Row(6, Tr(L"Rename"), L"\uE8AC", ExplorerCommand::Rename, single));
+        items.push_back(Row(7, Tr(L"Move to Recycle Bin"), L"\uE74D", ExplorerCommand::Delete));
         items.back().danger = true;
         items.push_back(Rule());
         std::wstring pinTarget;
         if (folder) pinTarget = JoinPath(Path(w), w.view[static_cast<std::size_t>(row)].name);
         if (folder) {
-            items.push_back(Row(9, core::IsPinned(pins, pinTarget) ? L"Unpin from sidebar" : L"Pin to sidebar", L"\uE840"));
+            items.push_back(Row(9, core::IsPinned(pins, pinTarget) ? Tr(L"Unpin from sidebar") : Tr(L"Pin to sidebar"), L"\uE840"));
             items.push_back(Rule());
         }
-        items.push_back(Row(8, L"More options...", L"\uE712"));
+        items.push_back(Row(8, Tr(L"More options..."), L"\uE712"));
         OpenMenuAt(w, screen, std::move(items), [this, screen, pinTarget](Win& win, int chosen) {
             if (chosen == 9) return TogglePinned(pinTarget);
             static const ExplorerCommand commands[] = {ExplorerCommand::Open,   ExplorerCommand::OpenInNewTab, ExplorerCommand::Cut,
@@ -2358,15 +2361,15 @@ struct Explorer::Impl {
             if (item.path.empty() || item.path.rfind(L"::", 0) == 0) return; // "This PC" and the bin are not folders to pin
             const std::size_t index = i - 1; // pinned rows follow their header
             std::vector<MenuItem> items;
-            items.push_back(Row(1, L"Open", L""));
-            items.push_back(Row(2, L"Open in new tab", L""));
+            items.push_back(Row(1, Tr(L"Open"), L""));
+            items.push_back(Row(2, Tr(L"Open in new tab"), L""));
             items.push_back(Rule());
             if (item.pinned) {
-                items.push_back(Row(3, L"Unpin from sidebar", L""));
-                items.push_back(Row(4, L"Move up", L"", index > 0));
-                items.push_back(Row(5, L"Move down", L"", index + 1 < pins.size()));
+                items.push_back(Row(3, Tr(L"Unpin from sidebar"), L""));
+                items.push_back(Row(4, Tr(L"Move up"), L"", index > 0));
+                items.push_back(Row(5, Tr(L"Move down"), L"", index + 1 < pins.size()));
             } else {
-                items.push_back(Row(3, L"Pin to sidebar", L""));
+                items.push_back(Row(3, Tr(L"Pin to sidebar"), L""));
             }
             OpenMenuAt(w, screen, std::move(items), [this, item, index](Win& win, int chosen) {
                 if (chosen == 1) GoTo(win, item.path);
@@ -2385,16 +2388,16 @@ struct Explorer::Impl {
         const bool inFolder = !Path(w).empty();
         const bool filesOnClipboard = IsClipboardFormatAvailable(CF_HDROP) != 0;
         std::vector<MenuItem> items;
-        items.push_back(Row(1, L"New folder", L"\uE8F4", ExplorerCommand::NewFolder, inFolder));
-        items.push_back(Row(2, L"New file", L"\uE7C3", ExplorerCommand::NewFile, inFolder));
+        items.push_back(Row(1, Tr(L"New folder"), L"\uE8F4", ExplorerCommand::NewFolder, inFolder));
+        items.push_back(Row(2, Tr(L"New file"), L"\uE7C3", ExplorerCommand::NewFile, inFolder));
         items.push_back(Rule());
-        items.push_back(Row(3, L"Paste", L"\uE77F", ExplorerCommand::Paste, inFolder && filesOnClipboard));
-        items.push_back(Row(4, L"Refresh", L"\uE72C", ExplorerCommand::Refresh));
+        items.push_back(Row(3, Tr(L"Paste"), L"\uE77F", ExplorerCommand::Paste, inFolder && filesOnClipboard));
+        items.push_back(Row(4, Tr(L"Refresh"), L"\uE72C", ExplorerCommand::Refresh));
         items.push_back(Rule());
-        items.push_back(Row(5, L"Copy path", L"\uE71B", ExplorerCommand::CopyPath, inFolder));
-        items.push_back(Row(6, L"Select all", L"\uE8B3", ExplorerCommand::SelectAll));
+        items.push_back(Row(5, Tr(L"Copy path"), L"\uE71B", ExplorerCommand::CopyPath, inFolder));
+        items.push_back(Row(6, Tr(L"Select all"), L"\uE8B3", ExplorerCommand::SelectAll));
         items.push_back(Rule());
-        items.push_back(Row(7, core::IsPinned(pins, Path(w)) ? L"Unpin this folder" : L"Pin this folder", L"\uE840", inFolder));
+        items.push_back(Row(7, core::IsPinned(pins, Path(w)) ? Tr(L"Unpin this folder") : Tr(L"Pin this folder"), L"\uE840", inFolder));
         OpenMenuAt(w, screen, std::move(items), [this](Win& win, int chosen) {
             if (chosen == 7) return TogglePinned(Path(win));
             static const ExplorerCommand commands[] = {ExplorerCommand::NewFolder, ExplorerCommand::NewFile,  ExplorerCommand::Paste,
@@ -2415,7 +2418,7 @@ struct Explorer::Impl {
                           origin.x + static_cast<LONG>(l.menu.right * scale), origin.y + static_cast<LONG>(l.menu.bottom * scale)};
         const bool here = !Path(w).empty() && !InBin(w);
         const auto row = [&](int id, ExplorerCommand command, const wchar_t* glyph, bool checked = false, bool enabled = true) {
-            MenuItem item = Row(id, core::InfoFor(command).label.data(), glyph, command, enabled);
+            MenuItem item = Row(id, Tr(core::InfoFor(command).label.data()), glyph, command, enabled);
             item.checked = checked;
             return item;
         };
@@ -2487,26 +2490,26 @@ struct Explorer::Impl {
         const auto cmd = [&](const D2D1_RECT_F& r, const wchar_t* text, ExplorerCommand c) {
             return Tip{text, std::wstring(core::InfoFor(c).defaultKeys), r};
         };
-        if (Inside(l.back, x, y)) return cmd(l.back, L"Back", ExplorerCommand::Back);
-        if (Inside(l.forward, x, y)) return cmd(l.forward, L"Forward", ExplorerCommand::Forward);
-        if (Inside(l.up, x, y)) return cmd(l.up, L"Go to parent folder", ExplorerCommand::Up);
-        if (Inside(l.menu, x, y)) return cmd(l.menu, L"Options", ExplorerCommand::ShowMenu);
-        if (Inside(l.view, x, y)) return {L"Change view", L"", l.view};
-        if (l.filterShown && Inside(l.filter, x, y)) return cmd(l.filter, L"Filter this folder", ExplorerCommand::FocusFilter);
+        if (Inside(l.back, x, y)) return cmd(l.back, Tr(L"Back"), ExplorerCommand::Back);
+        if (Inside(l.forward, x, y)) return cmd(l.forward, Tr(L"Forward"), ExplorerCommand::Forward);
+        if (Inside(l.up, x, y)) return cmd(l.up, Tr(L"Go to parent folder"), ExplorerCommand::Up);
+        if (Inside(l.menu, x, y)) return cmd(l.menu, Tr(L"Options"), ExplorerCommand::ShowMenu);
+        if (Inside(l.view, x, y)) return {Tr(L"Change view"), L"", l.view};
+        if (l.filterShown && Inside(l.filter, x, y)) return cmd(l.filter, Tr(L"Filter this folder"), ExplorerCommand::FocusFilter);
         if (l.filterShown && Inside(l.counts, x, y)) {
             const float mid = (l.counts.left + l.counts.right) * 0.5f;
-            return x < mid ? Tip{L"Folders (selected / total)", L"", D2D1::RectF(l.counts.left, l.counts.top, mid, l.counts.bottom)}
-                           : Tip{L"Files (selected / total)", L"", D2D1::RectF(mid, l.counts.top, l.counts.right, l.counts.bottom)};
+            return x < mid ? Tip{Tr(L"Folders (selected / total)"), L"", D2D1::RectF(l.counts.left, l.counts.top, mid, l.counts.bottom)}
+                           : Tip{Tr(L"Files (selected / total)"), L"", D2D1::RectF(mid, l.counts.top, l.counts.right, l.counts.bottom)};
         }
-        if (Inside(l.address, x, y) && w.focus != Focus::Address) return cmd(l.address, L"Edit address", ExplorerCommand::FocusAddress);
-        if (Inside(l.minimize, x, y)) return {L"Minimize", L"", l.minimize};
-        if (Inside(l.maximize, x, y)) return {IsZoomed(w.hwnd) ? L"Restore" : L"Maximize", L"", l.maximize};
-        if (Inside(l.closeBtn, x, y)) return {L"Close", L"Alt+F4", l.closeBtn};
+        if (Inside(l.address, x, y) && w.focus != Focus::Address) return cmd(l.address, Tr(L"Edit address"), ExplorerCommand::FocusAddress);
+        if (Inside(l.minimize, x, y)) return {Tr(L"Minimize"), L"", l.minimize};
+        if (Inside(l.maximize, x, y)) return {IsZoomed(w.hwnd) ? Tr(L"Restore") : Tr(L"Maximize"), L"", l.maximize};
+        if (Inside(l.closeBtn, x, y)) return {Tr(L"Close"), L"Alt+F4", l.closeBtn};
         if (Inside(l.header, x, y) && !core::IsIconView(Tab(w).view)) {
             const D2D1_RECT_F box = D2D1::RectF(l.header.left, l.header.top, l.header.left + 38.0f, l.header.bottom);
             if (Inside(box, x, y)) {
                 const bool all = !w.view.empty() && w.sel.SelectedCount() >= w.view.size();
-                return cmd(box, all ? L"Clear selection" : L"Select all", ExplorerCommand::SelectAll);
+                return cmd(box, all ? Tr(L"Clear selection") : Tr(L"Select all"), ExplorerCommand::SelectAll);
             }
             const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
             float edge = l.header.left;
@@ -2515,10 +2518,10 @@ struct Explorer::Impl {
                 edge += width;
                 return Inside(r, x, y) ? cmd(r, text, c) : Tip{};
             };
-            Tip t = column(cols.name, L"Sort by name", ExplorerCommand::SortByName);
-            const Tip m = column(cols.modified, L"Sort by date", ExplorerCommand::SortByDate);
-            const Tip ty = column(cols.type, L"Sort by type", ExplorerCommand::SortByType);
-            const Tip sz = column(cols.size, L"Sort by size", ExplorerCommand::SortBySize);
+            Tip t = column(cols.name, Tr(L"Sort by name"), ExplorerCommand::SortByName);
+            const Tip m = column(cols.modified, Tr(L"Sort by date"), ExplorerCommand::SortByDate);
+            const Tip ty = column(cols.type, Tr(L"Sort by type"), ExplorerCommand::SortByType);
+            const Tip sz = column(cols.size, Tr(L"Sort by size"), ExplorerCommand::SortBySize);
             for (const Tip* c : {&m, &ty, &sz}) {
                 if (t.text.empty()) t = *c;
             }
@@ -3083,7 +3086,7 @@ struct Explorer::Impl {
         }
         case kWmDrop: {
             std::unique_ptr<DropJob> job(reinterpret_cast<DropJob*>(lParam));
-            if (w.busy) Note(w, L"Busy: the drop was not done");
+            if (w.busy) Note(w, Tr(L"Busy: the drop was not done"));
             else Transfer(w, job->paths, job->cut, job->folder, false);
             return 0;
         }
