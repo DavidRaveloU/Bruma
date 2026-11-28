@@ -38,7 +38,7 @@ struct ExplorerLayout {
     D2D1_RECT_F content{};    // the folder card
     D2D1_RECT_F header{};     // column titles, top of the card
     D2D1_RECT_F list{};       // rows or grid: the card between header and status
-    D2D1_RECT_F cover{};      // carousel view only (see AddCarouselCovers): the strip of covers above the header
+    D2D1_RECT_F cover{};      // carousel view only (see AddCarouselCovers): the covers fill the folder card
     D2D1_RECT_F status{};     // bottom of the card
     bool sidebarShown = false;
     bool filterShown = false;
@@ -46,11 +46,8 @@ struct ExplorerLayout {
 
 ExplorerLayout ComputeExplorerLayout(float widthDip, float heightDip, bool sidebarWanted);
 
-// The carousel view: carves a strip of covers off the top of the folder card and pushes the header and
-// the rows below it. Does nothing when the card is too short to keep a few rows beside the covers.
-inline constexpr float kExplorerCoverMinHDip = 110.0f;
-inline constexpr float kExplorerCoverMaxHDip = 300.0f;
-inline constexpr float kExplorerCarouselRowsMinHDip = 96.0f;
+// The carousel view gives the whole folder card (above the bottom bar) to the covers: no header and no
+// rows, so `header` and `list` end up empty.
 void AddCarouselCovers(ExplorerLayout& layout);
 
 // Column widths of the details list, from the list width: Name takes what is left, the others

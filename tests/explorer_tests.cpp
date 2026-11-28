@@ -656,13 +656,8 @@ void ExplorerLayoutTests() {
                 if (h >= 240) CHECK(l.list.bottom <= l.status.top + 0.001f);
                 ExplorerLayout c = l;
                 AddCarouselCovers(c);
-                CHECK(inside(c.list, w, h) && inside(c.header, w, h) && inside(c.cover, w, h));
-                CHECK(!overlap(c.cover, c.header) && !overlap(c.header, c.list) && !overlap(c.list, c.status));
-                if (c.cover.bottom > c.cover.top) {
-                    CHECK(c.cover.bottom - c.cover.top >= kExplorerCoverMinHDip);
-                } else {
-                    CHECK(c.list.top == l.list.top && c.header.top == l.header.top); // too short: unchanged
-                }
+                CHECK(inside(c.cover, w, h) && inside(c.list, w, h) && inside(c.header, w, h));
+                CHECK(!overlap(c.cover, c.status) && c.list.bottom == c.list.top && c.cover.bottom == c.status.top);
             }
         }
     }

@@ -823,6 +823,7 @@ struct Explorer::Impl {
                        : command == ExplorerCommand::ViewGridXL    ? core::ViewMode::GridXL
                        : command == ExplorerCommand::ViewCarousel  ? core::ViewMode::Carousel
                                                                    : core::ViewMode::Details;
+            if (tab.view == core::ViewMode::Carousel && w.sel.Focus() >= 0) w.sel.Click(static_cast<std::size_t>(w.sel.Focus())); // one at a time
             tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll);
             Reveal(w);
             Paint(w);
@@ -836,6 +837,7 @@ struct Explorer::Impl {
             Reload(w, true);
             break;
         case ExplorerCommand::SelectAll:
+            if (Tab(w).view == core::ViewMode::Carousel) break; // the carousel holds one item at a time
             w.sel.SelectAll();
             Paint(w);
             break;
@@ -1050,8 +1052,9 @@ struct Explorer::Impl {
         const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
         if (core::IsIconView(tab.view)) {
             DrawGrid(c, b, w, l);
+        } else if (tab.view == core::ViewMode::Carousel) {
+            DrawCovers(c, b, w, l);
         } else {
-            if (tab.view == core::ViewMode::Carousel) DrawCovers(c, b, w, l);
             DrawHeader(c, b, w, l, cols);
             DrawRows(c, b, w, l, cols);
         }
@@ -1112,9 +1115,9 @@ struct Explorer::Impl {
         if (w.view.empty() || l.cover.bottom <= l.cover.top) return out;
         const long focus = w.sel.Focus() >= 0 ? w.sel.Focus() : 0;
         const float width = l.cover.right - l.cover.left, height = l.cover.bottom - l.cover.top;
-        const float big = std::clamp(height - 56.0f, 48.0f, std::max(48.0f, width * 0.3f));
+        const float big = std::clamp(height - 72.0f, 48.0f, std::max(48.0f, width * 0.36f));
         const float side = big * 0.62f;
-        const float floorY = l.cover.top + 10.0f + big;
+        const float floorY = l.cover.top + std::max(10.0f, (height - big - 56.0f) * 0.5f) + big;
         const float cx = (l.cover.left + l.cover.right) * 0.5f;
         for (long k = 0; k <= 4; ++k) {
             for (int sign : {-1, 1}) {
@@ -1160,7 +1163,8 @@ struct Explorer::Impl {
         b->SetColor(th::Text);
         c->DrawText(e.name.c_str(), static_cast<UINT32>(e.name.size()), fontBold.Get(),
                     D2D1::RectF(l.cover.left + 24.0f, labelTop, l.cover.right - 24.0f, labelTop + 20.0f), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        const std::wstring detail = e.dir ? TypeName(e) : TypeName(e) + L"  ·  " + core::FormatSize(e.size);
+        std::wstring detail = e.dir ? TypeName(e) : TypeName(e) + L"  ·  " + core::FormatSize(e.size);
+        detail += L"  ·  " + std::to_wstring(covers.front().index + 1) + L" of " + std::to_wstring(w.view.size());
         b->SetColor(th::TextDim);
         c->DrawText(detail.c_str(), static_cast<UINT32>(detail.size()), fontSmall.Get(),
                     D2D1::RectF(l.cover.left + 24.0f, labelTop + 20.0f, l.cover.right - 24.0f, labelTop + 38.0f), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -2064,6 +2068,11 @@ struct Explorer::Impl {
 
     // ================================================================ input
     void ListKey(Win& w, WPARAM key, bool shift) {
+        if (Tab(w).view == core::ViewMode::Carousel) { // one item at a time, along a line
+            shift = false;
+            if (key == VK_UP) key = VK_LEFT;
+            else if (key == VK_DOWN) key = VK_RIGHT;
+        }
         const ui::ListMetrics metrics = Metrics(w);
         const long page = ui::PageStep(metrics);
         const long step = metrics.columns; // a row in a grid, one cell in the list
@@ -2567,6 +2576,12 @@ struct Explorer::Impl {
         case WM_MOUSEWHEEL: {
             core::ExplorerTab& tab = Tab(w);
             const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
+            if (tab.view == core::ViewMode::Carousel) { // the wheel turns the carousel
+                if (delta != 0.0f && !w.view.empty()) w.sel.Move(delta > 0 ? -1 : 1, false);
+                Reveal(w);
+                Paint(w);
+                return 0;
+            }
             tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll - delta * 3.0f * Metrics(w).cellHeight);
             Paint(w);
             return 0;
