@@ -1,0 +1,73 @@
+#include "ui/explorer_layout.h"
+
+#include <algorithm>
+
+namespace bruma::ui {
+namespace {
+
+D2D1_RECT_F Rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, std::max(l, r), std::max(t, b)); }
+
+} // namespace
+
+ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
+    ExplorerLayout l;
+    const float m = kExplorerMarginDip, g = kExplorerGapDip;
+    const float right = w - m;
+
+    l.tabs = Rect(m, m, right, m + kExplorerTabHDip);
+
+    const float tbTop = l.tabs.bottom + g;
+    const float tbBottom = tbTop + kExplorerToolbarHDip;
+    const float by = tbTop + (kExplorerToolbarHDip - kExplorerButtonDip) * 0.5f;
+    float x = m;
+    l.back = Rect(x, by, x + kExplorerButtonDip, by + kExplorerButtonDip);
+    x += kExplorerButtonDip + 2.0f;
+    l.forward = Rect(x, by, x + kExplorerButtonDip, by + kExplorerButtonDip);
+    x += kExplorerButtonDip + 2.0f;
+    l.up = Rect(x, by, x + kExplorerButtonDip, by + kExplorerButtonDip);
+    x += kExplorerButtonDip + g;
+
+    l.filterShown = w >= kExplorerFilterMinWindowDip;
+    const float filterW = l.filterShown ? kExplorerFilterWDip : 0.0f;
+    const float addrRight = l.filterShown ? right - filterW - g : right;
+    l.address = Rect(x, by, addrRight, by + kExplorerButtonDip);
+    if (l.filterShown) l.filter = Rect(right - filterW, by, right, by + kExplorerButtonDip);
+
+    const float bodyTop = tbBottom + g;
+    const float bodyBottom = h - m;
+    l.sidebarShown = sidebarWanted && w >= kExplorerSidebarMinWindowDip;
+    float contentLeft = m;
+    if (l.sidebarShown) {
+        l.sidebar = Rect(m, bodyTop, m + kExplorerSidebarWDip, bodyBottom);
+        contentLeft = l.sidebar.right + g;
+    }
+    l.content = Rect(contentLeft, bodyTop, right, bodyBottom);
+    l.header = Rect(l.content.left, l.content.top, l.content.right,
+                    std::min(l.content.bottom, l.content.top + kExplorerHeaderHDip));
+    l.status = Rect(l.content.left, std::max(l.header.bottom, l.content.bottom - kExplorerStatusHDip), l.content.right,
+                    l.content.bottom);
+    l.list = Rect(l.content.left, l.header.bottom, l.content.right, l.status.top);
+    return l;
+}
+
+DetailColumns ComputeDetailColumns(float width) {
+    constexpr float kModified = 150, kType = 120, kSize = 90, kNameMin = 160;
+    DetailColumns c;
+    float rest = width;
+    if (rest - kSize >= kNameMin + kModified + kType) { // everything fits
+        c.size = kSize;
+        rest -= kSize;
+    }
+    if (rest - kType >= kNameMin + kModified) {
+        c.type = kType;
+        rest -= kType;
+    }
+    if (rest - kModified >= kNameMin) {
+        c.modified = kModified;
+        rest -= kModified;
+    }
+    c.name = std::max(0.0f, rest);
+    return c;
+}
+
+} // namespace bruma::ui

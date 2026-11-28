@@ -16,7 +16,7 @@ S6. Layers `core <- platform <- gfx <- ui <- shell <- app`; pure logic in `core`
 | T0 | S6 | inline | partial | ui/list_layout + sweep test done (this commit); ui/text and glyphs move to T4, where the window first needs them |
 | T1 | S4 | inline | done | fs_list (7c58682), nav_history + selection (1d4e3cf), text_edit (this commit); 274021 checks, 0 failures; text_edit written before its test (no RED observed) |
 | T2 | S4 | inline | partial | fs_enumerate, fs_watch, known_folders done with scratch-dir tests (this commit); file_icons deferred to T5 where the grid needs it |
-| T3 | S4, S6 | inline | pending | ui/explorer_layout, explorer_tabs, explorer_commands + tests |
+| T3 | S4, S6 | inline | done | explorer_layout (floating cards, own look, sweep 320-4096 DIP), explorer_tabs, explorer_commands (this commit); 281534 checks, 0 failures; written before tests, no RED observed |
 | T4 | S4, S5 | inline | pending | shell/explorer window skeleton + hotkey |
 | T5 | S4 | inline | pending | tabs, icon grid, sort, type-to-find, filter, session |
 | T6 | S4 | inline | pending | ADR 0021, README, DPI pass, independent verifier |

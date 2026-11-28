@@ -63,6 +63,8 @@ add_library(bruma_core STATIC
     src/core/nav_history.cpp
     src/core/selection.cpp
     src/core/text_edit.cpp
+    src/core/explorer_tabs.cpp
+    src/core/explorer_commands.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
     src/core/wifi_network.cpp
@@ -125,6 +127,7 @@ add_library(bruma_gfx STATIC
 add_library(bruma_ui STATIC
     src/ui/bluetooth_panel_layout.cpp
     src/ui/list_layout.cpp
+    src/ui/explorer_layout.cpp
     src/ui/control_center_layout.cpp
     src/ui/layout.cpp
     src/ui/notification_list_layout.cpp

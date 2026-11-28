@@ -1,0 +1,46 @@
+#pragma once
+#include <d2d1.h>
+
+namespace bruma::ui {
+
+// The explorer window as floating cards on a quiet background, in DIPs: a strip of tab chips on
+// top, a toolbar with a pill address field, a sidebar card on the left and the folder card beside
+// it, whose header row holds the column titles. The window passes its client size and gets every
+// rectangle back; painting and hit-testing both read these, so the two never disagree.
+inline constexpr float kExplorerMarginDip = 10.0f;     // window edge to the cards
+inline constexpr float kExplorerGapDip = 8.0f;         // between cards
+inline constexpr float kExplorerTabHDip = 34.0f;
+inline constexpr float kExplorerToolbarHDip = 40.0f;
+inline constexpr float kExplorerButtonDip = 32.0f;     // back / forward / up
+inline constexpr float kExplorerSidebarWDip = 208.0f;
+inline constexpr float kExplorerSidebarMinWindowDip = 640.0f; // narrower windows drop the sidebar
+inline constexpr float kExplorerHeaderHDip = 30.0f;
+inline constexpr float kExplorerStatusHDip = 26.0f;
+inline constexpr float kExplorerFilterWDip = 180.0f;
+inline constexpr float kExplorerFilterMinWindowDip = 480.0f; // narrower windows drop the filter field
+inline constexpr float kExplorerAddressMinWDip = 96.0f;
+
+struct ExplorerLayout {
+    D2D1_RECT_F tabs{};
+    D2D1_RECT_F back{}, forward{}, up{};
+    D2D1_RECT_F address{};
+    D2D1_RECT_F filter{};     // empty (zero width) when the window is too narrow
+    D2D1_RECT_F sidebar{};    // empty when hidden
+    D2D1_RECT_F content{};    // the folder card
+    D2D1_RECT_F header{};     // column titles, top of the card
+    D2D1_RECT_F list{};       // rows or grid: the card between header and status
+    D2D1_RECT_F status{};     // bottom of the card
+    bool sidebarShown = false;
+    bool filterShown = false;
+};
+
+ExplorerLayout ComputeExplorerLayout(float widthDip, float heightDip, bool sidebarWanted);
+
+// Column widths of the details list, from the list width: Name takes what is left, the others
+// keep their size until the list is too narrow to show them (Size first, then Type, then Date).
+struct DetailColumns {
+    float name = 0, modified = 0, type = 0, size = 0; // widths; 0 for a hidden column
+};
+DetailColumns ComputeDetailColumns(float listWidthDip);
+
+} // namespace bruma::ui

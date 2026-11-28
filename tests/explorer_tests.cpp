@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "check.h"
+#include "core/explorer_commands.h"
+#include "core/explorer_tabs.h"
 #include "core/fs_list.h"
 #include "core/nav_history.h"
 #include "core/selection.h"
@@ -17,6 +19,7 @@
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
 #include "platform/known_folders.h"
+#include "ui/explorer_layout.h"
 #include "ui/list_layout.h"
 
 namespace {
@@ -502,6 +505,118 @@ void ListLayoutTests() {
     }
 }
 
+
+std::wstring TabPaths(const bruma::core::ExplorerTabs& t) {
+    std::wstring out;
+    for (std::size_t i = 0; i < t.Count(); ++i) out += t.At(i).history.Current() + L"|";
+    return out;
+}
+
+void TabsAndCommandsTests() {
+    using namespace bruma::core;
+
+    ExplorerTabs t(L"A");
+    CHECK(t.Count() == 1 && t.ActiveIndex() == 0);
+    CHECK(!t.Close(0)); // the last tab stays
+    t.Open(L"B");
+    t.Open(L"C");
+    CHECK(TabPaths(t) == L"A|B|C|" && t.ActiveIndex() == 2);
+    t.Activate(0);
+    t.Open(L"D"); // opens next to the active one
+    CHECK(TabPaths(t) == L"A|D|B|C|" && t.ActiveIndex() == 1);
+    t.Activate(3);
+    t.Next();
+    CHECK(t.ActiveIndex() == 0);
+    t.Previous();
+    CHECK(t.ActiveIndex() == 3);
+
+    t.Activate(1);
+    t.Active().sort.key = SortKey::Size;
+    t.Active().history.Visit(L"D2");
+    t.Duplicate(); // keeps sort and history
+    CHECK(t.ActiveIndex() == 2 && t.Active().sort.key == SortKey::Size && t.Active().history.CanBack());
+
+    t.Activate(3);
+    CHECK(t.Close(0)); // closing before the active one keeps the same tab active
+    CHECK(t.ActiveIndex() == 2 && t.Active().history.Current() == L"B");
+    CHECK(t.Close(t.ActiveIndex()) && t.ActiveIndex() < t.Count());
+    CHECK(t.Reopen() && t.Active().history.Current() == L"B");
+    while (t.Count() > 1) t.Close(0);
+    CHECK(t.Reopen() && t.Reopen());
+}
+
+void MoveTabsTest() {
+    using namespace bruma::core;
+    ExplorerTabs t(L"A");
+    t.Open(L"B");
+    t.Open(L"C");
+    t.Open(L"D");
+    t.Activate(1); // B
+    t.Move(0, 3);  // A to the end
+    CHECK(TabPaths(t) == L"B|C|D|A|" && t.Active().history.Current() == L"B");
+    t.Move(3, 0);
+    CHECK(TabPaths(t) == L"A|B|C|D|" && t.Active().history.Current() == L"B");
+    t.Move(1, 2); // the active tab itself moves
+    CHECK(TabPaths(t) == L"A|C|B|D|" && t.Active().history.Current() == L"B");
+    t.Move(1, 99); // clamped
+    CHECK(TabPaths(t) == L"A|B|D|C|" && t.Active().history.Current() == L"B");
+
+    using namespace bruma::core;
+    CHECK(FindCommand(L"NEW_TAB") && FindCommand(L"new_tab")->id == ExplorerCommand::NewTab);
+    CHECK(FindCommand(L"nope") == nullptr);
+    CHECK(FindByKeys(L"ctrl + t") && FindByKeys(L"ctrl + t")->id == ExplorerCommand::NewTab);
+    CHECK(FindByKeys(L"") == nullptr);
+    // Every command: in enum order, named, labelled, and no two share a name or a default key.
+    for (int i = 0; i < kExplorerCommandCount; ++i) {
+        const CommandInfo& a = Commands()[i];
+        CHECK(static_cast<int>(a.id) == i && !a.name.empty() && !a.label.empty());
+        for (int j = i + 1; j < kExplorerCommandCount; ++j) {
+            const CommandInfo& b = Commands()[j];
+            CHECK(a.name != b.name);
+            CHECK(a.defaultKeys.empty() || a.defaultKeys != b.defaultKeys);
+        }
+    }
+}
+
+void ExplorerLayoutTests() {
+    using namespace bruma::ui;
+    auto inside = [](const D2D1_RECT_F& r, float w, float h) {
+        return r.left >= 0 && r.top >= 0 && r.right <= w && r.bottom <= h && r.right >= r.left && r.bottom >= r.top;
+    };
+    auto overlap = [](const D2D1_RECT_F& a, const D2D1_RECT_F& b) {
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    };
+    // 320..4096 DIP wide (100%..300% DPI of common sizes), short and tall.
+    for (float w = 320; w <= 4096; w += 97) {
+        for (float h : {240.0f, 400.0f, 900.0f, 2160.0f}) {
+            for (bool wanted : {true, false}) {
+                const ExplorerLayout l = ComputeExplorerLayout(w, h, wanted);
+                for (const D2D1_RECT_F* r : {&l.tabs, &l.back, &l.forward, &l.up, &l.address, &l.filter, &l.sidebar,
+                                              &l.content, &l.header, &l.list, &l.status}) {
+                    CHECK(inside(*r, w, h));
+                }
+                CHECK(l.address.right - l.address.left >= kExplorerAddressMinWDip);
+                CHECK(!overlap(l.back, l.forward) && !overlap(l.forward, l.up) && !overlap(l.up, l.address));
+                CHECK(!l.filterShown || !overlap(l.address, l.filter));
+                CHECK(!l.sidebarShown || !overlap(l.sidebar, l.content));
+                CHECK(l.sidebarShown == (wanted && w >= kExplorerSidebarMinWindowDip));
+                CHECK(!overlap(l.tabs, l.address) && !overlap(l.tabs, l.content));
+                CHECK(!overlap(l.header, l.list) && !overlap(l.list, l.status));
+                if (h >= 240) CHECK(l.list.bottom <= l.status.top + 0.001f);
+            }
+        }
+    }
+    const DetailColumns wide = ComputeDetailColumns(900);
+    CHECK(wide.size > 0 && wide.type > 0 && wide.modified > 0);
+    CHECK_NEAR(wide.name + wide.size + wide.type + wide.modified, 900.0f, 0.001f);
+    const DetailColumns narrow = ComputeDetailColumns(300);
+    CHECK(narrow.size == 0 && narrow.type == 0 && narrow.modified == 0 && narrow.name == 300.0f);
+    for (float w = 0; w < 2000; w += 13) {
+        const DetailColumns c = ComputeDetailColumns(w);
+        CHECK(c.name >= 0 && c.name + c.size + c.type + c.modified <= w + 0.001f + (w < 0 ? 0 : 0));
+    }
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -512,4 +627,7 @@ void RunExplorerTests() {
     TextEditTests();
     PlatformTests();
     ListLayoutTests();
+    TabsAndCommandsTests();
+    MoveTabsTest();
+    ExplorerLayoutTests();
 }
