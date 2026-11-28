@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include <functional>
 #include <memory>
 
 namespace bruma::platform {
@@ -25,6 +26,8 @@ public:
 
     // The update checker whose answer Spotlight offers ("Update Bruma"); call before Start.
     void SetUpdates(platform::UpdateChecker* updates);
+    // What the "Files" result does: opens Bruma's file explorer. Call before Start.
+    void SetOpenFiles(std::function<void()> openFiles);
 
     bool Start(HINSTANCE instance);
     void Stop();

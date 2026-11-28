@@ -70,6 +70,9 @@ constexpr ULONGLONG kFocusGraceMs = 1500;
 
 enum class Kind { Update, App, Calc, Web };
 
+// Bruma's own file explorer is an application too: a row in the list with no installed program behind it.
+constexpr wchar_t kFilesId[] = L"bruma:files";
+
 struct Result {
     Kind kind = Kind::App;
     std::wstring title;
@@ -141,6 +144,7 @@ struct Spotlight::Impl {
     HINSTANCE instance = nullptr;
     std::thread thread;
     platform::UpdateChecker* updates = nullptr;
+    std::function<void()> openFiles;
     std::atomic<DWORD> threadId{0};
     HWND messageWindow = nullptr;
 
@@ -320,6 +324,20 @@ struct Spotlight::Impl {
         }
     }
 
+    // The file explorer leads the list when a word of its name or what it is called elsewhere starts the query.
+    void AddFilesRow(const std::wstring& trimmed) {
+        if (!openFiles || trimmed.empty()) return;
+        const std::wstring words = L" files file explorer explorador archivos carpetas folders bruma ";
+        if (words.find(L" " + trimmed) == std::wstring::npos) return;
+        Result row;
+        row.kind = Kind::App;
+        row.title = L"Files";
+        row.subtitle = L"Application";
+        row.id = kFilesId;
+        row.description = L"File explorer";
+        s.results.push_back(std::move(row));
+    }
+
     static std::wstring Widen(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
 
     void UpdateResults() {
@@ -330,6 +348,7 @@ struct Spotlight::Impl {
         while (!trimmed.empty() && trimmed.front() == L' ') trimmed.erase(trimmed.begin());
 
         AddUpdateRow(trimmed);
+        AddFilesRow(trimmed);
 
         if (trimmed.empty()) {
             // Nothing typed: what is opened most.
@@ -744,7 +763,7 @@ struct Spotlight::Impl {
             const float iconLeft = std::round((row.left + 10) * scale) / scale;
             const float iconTop = std::round((row.top + (kRowHeight - kIconSize) * 0.5f) * scale) / scale;
             const D2D1_RECT_F iconRect = D2D1::RectF(iconLeft, iconTop, iconLeft + kIconSize, iconTop + kIconSize);
-            if (result.kind == Kind::App) {
+            if (result.kind == Kind::App && result.id != kFilesId) {
                 if (ID2D1Bitmap* bitmap = IconBitmap(c, result.id)) {
                     c->DrawBitmap(bitmap, iconRect, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
                 } else {
@@ -754,7 +773,7 @@ struct Spotlight::Impl {
             } else {
                 b->SetColor(WithAlpha(th::Accent, result.kind == Kind::Web ? 0.20f : 0.32f));
                 c->FillRoundedRectangle(rounded(iconRect, 7.0f), b);
-                Text(c, b, result.kind == Kind::Calc ? L"" : result.kind == Kind::Update ? L"" : L"", s.iconFont.Get(), iconRect, th::Text,
+                Text(c, b, result.id == kFilesId ? L"\uE8B7" : result.kind == Kind::Calc ? L"" : result.kind == Kind::Update ? L"" : L"", s.iconFont.Get(), iconRect, th::Text,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
             }
 
@@ -828,6 +847,10 @@ struct Spotlight::Impl {
             }
             break;
         case Kind::App:
+            if (result.id == kFilesId) {
+                if (openFiles) openFiles();
+                break;
+            }
             core::CountUse(usage, result.id, UnixNow());
             WriteUtf8(UsagePath(), core::FormatUsage(usage));
             std::thread([id = result.id] { platform::LaunchApp(id); }).detach();
@@ -990,6 +1013,8 @@ void Spotlight::Stop() {
 }
 
 void Spotlight::SetUpdates(platform::UpdateChecker* updates) { impl_->updates = updates; }
+
+void Spotlight::SetOpenFiles(std::function<void()> openFiles) { impl_->openFiles = std::move(openFiles); }
 
 void Spotlight::Trigger() {
     if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmTrigger, 0, 0);

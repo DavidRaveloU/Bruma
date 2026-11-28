@@ -980,6 +980,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
     gPicker.Start(instance);
     gSpotlight.SetUpdates(&gUpdates);
+    gSpotlight.SetOpenFiles([] { gExplorer.Open(); });
     gSpotlight.Start(instance);
     gExplorer.Start(instance);
     // Folders other programs open in Windows Explorer ("Show in folder") open here instead;
