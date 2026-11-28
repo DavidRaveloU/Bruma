@@ -57,7 +57,9 @@ std::wstring Name(IShellItem* item, SIGDN kind) {
 OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
     const std::size_t cut = originalPath.find_last_of(L'\\');
     if (cut == std::wstring::npos) return Fail(E_INVALIDARG, L"That path cannot be restored");
-    const std::wstring folder = Lower(TrimSlashes(originalPath.substr(0, cut)));
+    std::wstring folderText = originalPath.substr(0, cut);
+    if (folderText.size() == 2 && folderText[1] == L':') folderText += L'\\'; // a drive root: the bin writes "C:\"
+    const std::wstring folder = Lower(TrimSlashes(folderText));
     const std::wstring leaf = Lower(originalPath.substr(cut + 1));
 
     ComPtr<IShellItem> bin;
@@ -79,7 +81,12 @@ OpResult RestoreFromRecycleBin(const std::wstring& originalPath, HWND owner) {
         if (Lower(TrimSlashes(Property(item2.Get(), kDisplacedFrom))) != folder) continue;
         // The bin shows the original full path as the name; its last part is the name the item had.
         const std::wstring shown = Name(child.Get(), SIGDN_NORMALDISPLAY);
-        if (Lower(shown.substr(shown.find_last_of(L'\\') + 1)) != leaf) continue;
+        // With "hide extensions" on, the shown name has none; the item's own file name (an $R id) keeps it.
+        const std::wstring shownLeaf = Lower(shown.substr(shown.find_last_of(L'\\') + 1));
+        const std::wstring stored = Name(child.Get(), SIGDN_PARENTRELATIVEPARSING);
+        const std::size_t dot = stored.find_last_of(L'.');
+        const std::wstring withExtension = dot == std::wstring::npos ? shownLeaf : shownLeaf + Lower(stored.substr(dot));
+        if (shownLeaf != leaf && withExtension != leaf) continue;
         FILETIME date{};
         item2->GetFileTime(kDisplacedDate, &date);
         if (!best || CompareFileTime(&date, &bestDate) > 0) {
