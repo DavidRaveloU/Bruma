@@ -31,6 +31,8 @@ public:
     void Home(bool extend);
     void End(bool extend);
     void SelectAll();
+    // Selects [from, to), both clamped to the text; the caret ends at `to`.
+    void SelectRange(std::size_t from, std::size_t to);
 
 private:
     void MoveTo(std::size_t caret, bool extend);

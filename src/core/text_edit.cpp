@@ -82,4 +82,9 @@ void TextEdit::SelectAll() {
     caret_ = text_.size();
 }
 
+void TextEdit::SelectRange(std::size_t from, std::size_t to) {
+    anchor_ = from < text_.size() ? from : text_.size();
+    caret_ = to < text_.size() ? to : text_.size();
+}
+
 } // namespace bruma::core

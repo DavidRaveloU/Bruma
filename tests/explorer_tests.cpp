@@ -333,6 +333,14 @@ void TextEditTests() {
     e.Backspace(false); // with a selection, only the selection goes
     CHECK(e.Text().empty());
 
+    e.SetText(L"report.txt");
+    e.SelectRange(0, 6); // a rename selects the stem
+    CHECK(e.Selected() == L"report" && e.Caret() == 6);
+    e.SelectRange(3, 99); // out of range is clamped
+    CHECK(e.Selected() == L"ort.txt" && e.Caret() == 10);
+    e.SelectRange(99, 99);
+    CHECK(!e.HasSelection() && e.Caret() == 10);
+
     e.SetText(L"ab");
     e.Home(false);
     e.Delete(false);

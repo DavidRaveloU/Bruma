@@ -12,7 +12,7 @@ enum class ExplorerCommand {
     NewWindow, ToggleHidden, ToggleSidebar, ViewDetails, ViewGrid,
     SortByName, SortByDate, SortByType, SortBySize, ReverseSort,
     SelectAll, InvertSelection, Open, OpenInNewTab, GoHome,
-    Copy, Cut, Paste, Delete, DeletePermanently, NewFolder, NewFile, Undo, CopyPath,
+    Copy, Cut, Paste, Delete, DeletePermanently, NewFolder, NewFile, Undo, CopyPath, Rename,
     Count_,
 };
 

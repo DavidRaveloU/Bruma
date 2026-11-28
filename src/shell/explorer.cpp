@@ -69,7 +69,7 @@ constexpr float kSideHeaderDip = 28.0f;
 constexpr float kRadius = 12.0f;
 constexpr float kPillRadius = 16.0f;
 
-enum class Focus { List, Address, Filter };
+enum class Focus { List, Address, Filter, Rename };
 
 struct Listed {
     unsigned window = 0;
@@ -205,7 +205,8 @@ struct Explorer::Impl {
         core::ExplorerTabs tabs;
         core::Selection sel;
         core::TypeAhead ahead;
-        core::TextEdit addressEdit, filterEdit;
+        core::TextEdit addressEdit, filterEdit, renameEdit;
+        std::wstring renameFrom; // the name being edited while focus is Rename: the row is found by it, so a reload cannot misplace the field
         Focus focus = Focus::List;
         enum class Drag { None, Band, Thumb, Tab } drag = Drag::None;
         float bandX = 0, bandY = 0;  // where the rubber band started, in content coordinates
@@ -664,6 +665,7 @@ struct Explorer::Impl {
         case ExplorerCommand::NewFile: NewItem(w, false); break;
         case ExplorerCommand::Undo: if (w.focus == Focus::List) UndoLast(w); break;
         case ExplorerCommand::CopyPath: if (w.focus == Focus::List) CopyPath(w); break;
+        case ExplorerCommand::Rename: StartRename(w); break;
         case ExplorerCommand::FocusAddress:
             w.addressEdit.SetText(Path(w));
             w.addressEdit.SelectAll();
@@ -676,7 +678,9 @@ struct Explorer::Impl {
             Paint(w);
             break;
         case ExplorerCommand::ClearFilter:
-            if (w.focus == Focus::Address) {
+            if (w.focus == Focus::Rename) {
+                w.focus = Focus::List;
+            } else if (w.focus == Focus::Address) {
                 w.focus = Focus::List;
             } else if (!tab.filter.empty()) {
                 tab.filter.clear();
@@ -1014,6 +1018,7 @@ struct Explorer::Impl {
         const float scroll = Tab(w).scroll;
         const float scale = w.dpi / 96.0f;
         const int thumbPx = static_cast<int>(std::ceil(kThumbDip * scale));
+        const long renaming = RenameRow(w);
         const core::SortSpec& sort = Tab(w).sort;
         const wchar_t* keyName = sort.key == core::SortKey::Name       ? L"name"
                                  : sort.key == core::SortKey::Modified ? L"date"
@@ -1057,10 +1062,19 @@ struct Explorer::Impl {
                 c->FillRoundedRectangle(
                     D2D1::RoundedRect(D2D1::RectF(box.left + 14.0f, box.top + 14.0f, box.right - 14.0f, box.bottom - 14.0f), 10.0f, 10.0f), b);
             }
-            b->SetColor(th::Text);
-            c->DrawText(e.name.c_str(), static_cast<UINT32>(e.name.size()), fontGrid.Get(),
-                        D2D1::RectF(cell.left + 4.0f, box.bottom + 4.0f, cell.right - 4.0f, cell.bottom - 2.0f), b,
-                        D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (static_cast<long>(i) == renaming) {
+                const D2D1_RECT_F field = D2D1::RectF(cell.left + 2.0f, box.bottom + 3.0f, cell.right - 2.0f, cell.bottom - 3.0f);
+                b->SetColor(th::HoverBg);
+                c->FillRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b);
+                b->SetColor(th::Accent);
+                c->DrawRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b, 1.5f);
+                DrawEdit(c, b, w.renameEdit, field, fontGrid.Get(), true);
+            } else {
+                b->SetColor(th::Text);
+                c->DrawText(e.name.c_str(), static_cast<UINT32>(e.name.size()), fontGrid.Get(),
+                            D2D1::RectF(cell.left + 4.0f, box.bottom + 4.0f, cell.right - 4.0f, cell.bottom - 2.0f), b,
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
         }
         const ui::Thumb thumb = ui::ScrollThumb(m, scroll);
         if (thumb.height > 0) {
@@ -1087,6 +1101,7 @@ struct Explorer::Impl {
         const ui::Range range = ui::VisibleRange(m, scroll);
         const float scale = w.dpi / 96.0f;
         const int iconPx = static_cast<int>(std::ceil(kIconDip * scale));
+        const long renaming = RenameRow(w);
         // Bottom row first: the icon queue serves the newest request first, so the top row arrives first.
         for (std::size_t i = range.last; i-- > range.first;) {
             const core::FsEntry& e = w.view[i];
@@ -1121,7 +1136,16 @@ struct Explorer::Impl {
                 c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), font.Get(),
                             D2D1::RectF(xLeft, row.top, xLeft + width - 12.0f, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             };
-            cell(e.name, x + 32.0f, cols.name - 14.0f - 32.0f, th::Text, false);
+            if (static_cast<long>(i) == renaming) {
+                const D2D1_RECT_F field = D2D1::RectF(x + 26.0f, row.top + 3.0f, x + cols.name - 20.0f, row.bottom - 3.0f);
+                b->SetColor(th::HoverBg);
+                c->FillRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b);
+                b->SetColor(th::Accent);
+                c->DrawRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b, 1.5f);
+                DrawEdit(c, b, w.renameEdit, field, font.Get(), true);
+            } else {
+                cell(e.name, x + 32.0f, cols.name - 14.0f - 32.0f, th::Text, false);
+            }
             x += cols.name - 14.0f;
             cell(FormatDate(e.modified), x, cols.modified, th::TextDim, false);
             x += cols.modified;
@@ -1332,6 +1356,52 @@ struct Explorer::Impl {
         Finish(w, last, L"Undid: " + entry->label + (entry->replacedSomething ? L" (what it replaced cannot be brought back)" : L""));
     }
 
+    core::TextEdit& FieldEdit(Win& w) {
+        return w.focus == Focus::Address ? w.addressEdit : w.focus == Focus::Rename ? w.renameEdit : w.filterEdit;
+    }
+
+    long RenameRow(Win& w) {
+        if (w.focus != Focus::Rename) return -1;
+        for (std::size_t i = 0; i < w.view.size(); ++i) {
+            if (w.view[i].name == w.renameFrom) return static_cast<long>(i);
+        }
+        return -1;
+    }
+
+    void StartRename(Win& w) {
+        if (w.focus != Focus::List || Path(w).empty() || w.sel.Focus() < 0) return;
+        const std::size_t row = static_cast<std::size_t>(w.sel.Focus());
+        if (row >= w.view.size()) return;
+        w.renameFrom = w.view[row].name;
+        w.renameEdit.SetText(w.renameFrom);
+        w.renameEdit.SelectRange(0, core::StemLength(w.renameFrom, w.view[row].dir)); // the extension stays out of the selection
+        w.focus = Focus::Rename;
+        Reveal(w);
+        Paint(w);
+    }
+
+    void CancelRename(Win& w) {
+        if (w.focus != Focus::Rename) return;
+        w.focus = Focus::List;
+        Paint(w);
+    }
+
+    void CommitRename(Win& w) {
+        if (w.focus != Focus::Rename) return;
+        const std::wstring name = w.renameEdit.Text();
+        if (name == w.renameFrom) return CancelRename(w);
+        if (const std::wstring problem = core::NameProblem(name); !problem.empty()) return Note(w, problem); // keep editing
+        const std::wstring folder = Path(w);
+        const std::wstring from = JoinPath(folder, w.renameFrom), to = JoinPath(folder, name);
+        // Changing only the case of a name is fine; any other name that is taken is not ours to replace.
+        if (_wcsicmp(w.renameFrom.c_str(), name.c_str()) != 0 && PathExists(to)) return Note(w, L"\"" + name + L"\" already exists");
+        w.focus = Focus::List;
+        platform::OpResult result;
+        Busy(w, [&] { result = platform::RenameItem(from, name, OwnedBy(w)); });
+        if (result.ok) w.undo.Push({core::UndoKind::Rename, {{from, to}}, false, L"Rename " + w.renameFrom});
+        Finish(w, result, L"Renamed to " + name, name);
+    }
+
     // ================================================================ input
     void ListKey(Win& w, WPARAM key, bool shift) {
         const ui::ListMetrics metrics = Metrics(w);
@@ -1393,7 +1463,7 @@ struct Explorer::Impl {
         const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
 
         if (w.focus != Focus::List) {
-            core::TextEdit& edit = w.focus == Focus::Address ? w.addressEdit : w.filterEdit;
+            core::TextEdit& edit = FieldEdit(w);
             bool changed = false;
             if (!alt && EditKey(edit, key, ctrl, shift, changed)) {
                 if (changed && w.focus == Focus::Filter) FilterChanged(w);
@@ -1403,6 +1473,8 @@ struct Explorer::Impl {
             if (key == VK_RETURN && !ctrl) {
                 if (w.focus == Focus::Address) {
                     CommitAddress(w);
+                } else if (w.focus == Focus::Rename) {
+                    CommitRename(w);
                 } else {
                     w.focus = Focus::List;
                     Paint(w);
@@ -1446,7 +1518,7 @@ struct Explorer::Impl {
             }
             return;
         }
-        core::TextEdit& edit = w.focus == Focus::Address ? w.addressEdit : w.filterEdit;
+        core::TextEdit& edit = FieldEdit(w);
         edit.Insert(std::wstring(1, ch));
         if (w.focus == Focus::Filter) FilterChanged(w);
         Paint(w);
@@ -1500,6 +1572,8 @@ struct Explorer::Impl {
     void OnMouseDown(Win& w, float x, float y, bool doubleClick, bool middle) {
         if (w.busy) return;
         w.note.clear();
+        if (w.focus == Focus::Rename) CommitRename(w); // a click elsewhere finishes the edit, as in Explorer
+        if (w.busy) return;
         const ui::ExplorerLayout l = Layout(w);
         SetFocus(w.hwnd);
 
