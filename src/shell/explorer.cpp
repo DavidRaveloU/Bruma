@@ -661,8 +661,8 @@ struct Explorer::Impl {
         case ExplorerCommand::Paste: if (w.focus == Focus::List) Paste(w); break;
         case ExplorerCommand::Delete: if (w.focus == Focus::List) DeleteSelection(w, false); break;
         case ExplorerCommand::DeletePermanently: if (w.focus == Focus::List) DeleteSelection(w, true); break;
-        case ExplorerCommand::NewFolder: NewItem(w, true); break;
-        case ExplorerCommand::NewFile: NewItem(w, false); break;
+        case ExplorerCommand::NewFolder: if (w.focus == Focus::List) NewItem(w, true); break;
+        case ExplorerCommand::NewFile: if (w.focus == Focus::List) NewItem(w, false); break;
         case ExplorerCommand::Undo: if (w.focus == Focus::List) UndoLast(w); break;
         case ExplorerCommand::CopyPath: if (w.focus == Focus::List) CopyPath(w); break;
         case ExplorerCommand::Rename: StartRename(w); break;
@@ -1102,6 +1102,7 @@ struct Explorer::Impl {
         const float scale = w.dpi / 96.0f;
         const int iconPx = static_cast<int>(std::ceil(kIconDip * scale));
         const long renaming = RenameRow(w);
+        if (w.focus == Focus::Rename && renaming < 0) w.focus = Focus::List; // the file went away while editing
         // Bottom row first: the icon queue serves the newest request first, so the top row arrives first.
         for (std::size_t i = range.last; i-- > range.first;) {
             const core::FsEntry& e = w.view[i];
@@ -1215,6 +1216,7 @@ struct Explorer::Impl {
 
     std::vector<std::wstring> SelectedPaths(Win& w) {
         std::vector<std::wstring> out;
+        if (Path(w).empty()) return out; // "This PC" lists drives: they are not files to operate on
         for (std::size_t row : w.sel.Rows()) {
             if (row < w.view.size()) out.push_back(JoinPath(Path(w), w.view[row].name));
         }
@@ -1507,6 +1509,7 @@ struct Explorer::Impl {
     }
 
     void OnChar(Win& w, wchar_t ch) {
+        if (w.busy) return;
         if (ch < 32 || ch == 127 || GetKeyState(VK_CONTROL) < 0) return;
         if (w.focus == Focus::List) {
             w.ahead.Type(ch, GetTickCount64());
