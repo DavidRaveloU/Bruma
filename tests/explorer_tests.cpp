@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "core/fs_list.h"
 #include "core/nav_history.h"
 #include "core/selection.h"
+#include "core/undo_stack.h"
 #include "core/text_edit.h"
 #include "platform/file_icons.h"
 #include "platform/file_ops.h"
@@ -1030,6 +1032,63 @@ void FileOpsTests() {
     if (SUCCEEDED(com)) CoUninitialize();
 }
 
+
+void UndoTests() {
+    using namespace bruma::core;
+
+    UndoStack stack(3);
+    CHECK(!stack.CanUndo() && stack.Top() == nullptr && !stack.Pop().has_value());
+    CHECK(stack.Size() == 0);
+
+    stack.Push({UndoKind::Rename, {}, false, L"empty"}); // nothing was done: not kept
+    CHECK(!stack.CanUndo());
+
+    stack.Push({UndoKind::Rename, {{L"C:\\d\\a.txt", L"C:\\d\\b.txt"}}, false, L"Rename a.txt"});
+    stack.Push({UndoKind::Move, {{L"C:\\s\\1", L"C:\\d\\1"}, {L"C:\\s\\2", L"C:\\d\\2"}}, false, L"Move 2 items"});
+    CHECK(stack.Size() == 2 && stack.Top() && stack.Top()->label == L"Move 2 items");
+    std::optional<UndoEntry> top = stack.Pop();
+    CHECK(top && top->label == L"Move 2 items" && stack.Size() == 1);
+
+    // The oldest goes when the stack is full.
+    stack.Push({UndoKind::Create, {{L"", L"C:\\d\\n1"}}, false, L"n1"});
+    stack.Push({UndoKind::Create, {{L"", L"C:\\d\\n2"}}, false, L"n2"});
+    stack.Push({UndoKind::Create, {{L"", L"C:\\d\\n3"}}, false, L"n3"});
+    CHECK(stack.Size() == 3 && stack.Pop()->label == L"n3" && stack.Pop()->label == L"n2" && stack.Pop()->label == L"n1");
+    CHECK(!stack.CanUndo());
+    stack.Push({UndoKind::Create, {{L"", L"x"}}, false, L"x"});
+    stack.Clear();
+    CHECK(!stack.CanUndo());
+    UndoStack none(0);
+    none.Push({UndoKind::Create, {{L"", L"x"}}, false, L"x"});
+    CHECK(!none.CanUndo());
+
+    // What undoing each kind means.
+    std::vector<UndoAction> steps = PlanUndo({UndoKind::Rename, {{L"C:\\d\\a.txt", L"C:\\d\\b.txt"}}, false, L""});
+    CHECK(steps.size() == 1 && steps[0].step == UndoStep::RenameBack && steps[0].path == L"C:\\d\\b.txt" && steps[0].target == L"C:\\d\\a.txt");
+
+    // A move goes back, last item first.
+    steps = PlanUndo({UndoKind::Move, {{L"C:\\s\\1", L"C:\\d\\1"}, {L"C:\\s\\2", L"C:\\d\\2"}}, false, L""});
+    CHECK(steps.size() == 2 && steps[0].step == UndoStep::MoveBack && steps[0].path == L"C:\\d\\2" && steps[0].target == L"C:\\s\\2");
+    CHECK(steps.size() == 2 && steps[1].path == L"C:\\d\\1" && steps[1].target == L"C:\\s\\1");
+
+    // A copy or a new item is taken back by trashing it (recoverable), never by deleting it for good.
+    steps = PlanUndo({UndoKind::Copy, {{L"C:\\s\\a", L"C:\\d\\a"}}, false, L""});
+    CHECK(steps.size() == 1 && steps[0].step == UndoStep::Trash && steps[0].path == L"C:\\d\\a" && steps[0].target.empty());
+    steps = PlanUndo({UndoKind::Create, {{L"", L"C:\\d\\New folder"}}, false, L""});
+    CHECK(steps.size() == 1 && steps[0].step == UndoStep::Trash && steps[0].path == L"C:\\d\\New folder");
+
+    // A trash is undone by restoring the original path from the bin.
+    steps = PlanUndo({UndoKind::Trash, {{L"C:\\d\\gone.txt", L""}}, false, L""});
+    CHECK(steps.size() == 1 && steps[0].step == UndoStep::Restore && steps[0].path == L"C:\\d\\gone.txt");
+
+    // Pairs that miss a side are not turned into half-steps.
+    CHECK(PlanUndo({UndoKind::Rename, {{L"", L"C:\\d\\b"}}, false, L""}).empty());
+    CHECK(PlanUndo({UndoKind::Move, {{L"C:\\s\\1", L""}}, false, L""}).empty());
+    CHECK(PlanUndo({UndoKind::Copy, {{L"C:\\s\\a", L""}}, false, L""}).empty());
+    CHECK(PlanUndo({UndoKind::Trash, {{L"", L""}}, false, L""}).empty());
+    CHECK(PlanUndo({}).empty());
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -1048,4 +1107,5 @@ void RunExplorerTests() {
     BandTests();
     FilePlanTests();
     FileOpsTests();
+    UndoTests();
 }

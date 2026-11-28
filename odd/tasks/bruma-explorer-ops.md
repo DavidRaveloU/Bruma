@@ -14,7 +14,7 @@ S5. Layers `core <- platform <- gfx <- ui <- shell <- app`; code, comments and U
 |----|------|-------|--------|------|
 | P1 | S2,S4 | inline | done | core/file_plan: name validation, stem length, unique names, transfer planning with conflict policy |
 | P2 | S2,S4 | inline | done (verifier pending) | platform/file_ops: IFileOperation copy, move, trash, rename, create (scratch-dir tests) |
-| P3 | S2 | inline | pending | core undo stack |
+| P3 | S2 | inline | done | core undo stack |
 | P4 | S2 | inline | pending | shell: commands, file clipboard, delete/rename/new, inline rename editor |
 | P5 | S2 | inline | pending | drag and drop |
 | P6 | S2 | inline | pending | shell context menu |

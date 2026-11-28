@@ -67,6 +67,7 @@ add_library(bruma_core STATIC
     src/core/explorer_commands.cpp
     src/core/explorer_session.cpp
     src/core/file_plan.cpp
+    src/core/undo_stack.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
     src/core/wifi_network.cpp
