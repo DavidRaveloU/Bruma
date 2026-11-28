@@ -1881,7 +1881,7 @@ struct Explorer::Impl {
         if (!r.title.empty()) SetWindowTextW(w.hwnd, r.title.c_str());
         if (r.kind == core::ChooseKind::Save) {
             c.nameEdit.SetText(r.fileName);
-            c.nameEdit.SelectAll();
+            c.nameEdit.SelectRange(0, core::StemLength(r.fileName, false)); // typing replaces the name, the extension stays
             c.named = r.fileName;
             w.focus = Focus::Name;
         } else {
