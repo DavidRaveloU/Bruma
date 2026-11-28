@@ -343,7 +343,14 @@ bool DoInstall(const Options& options, const std::wstring& dir, const std::wstri
     report.Say(L"Closing Bruma...", 10);
     CloseBruma(dir);
     report.Say(L"Copying files...", 40);
-    if (!CopyPayload(source, dir, error)) return false;
+    // While the dll is renamed and copied a program creating a dialog would find it missing: the hook is
+    // lifted for the copy and put back after, as it was.
+    const std::wstring dialogDll = Combine(dir, L"BrumaDialog.dll");
+    const bool hookWasOn = bruma::platform::DialogHookEnabled(dialogDll);
+    if (hookWasOn) bruma::platform::DisableDialogHook(dialogDll);
+    const bool copied = CopyPayload(source, dir, error);
+    if (hookWasOn && Exists(dialogDll)) bruma::platform::EnableDialogHook(dialogDll);
+    if (!copied) return false;
     const std::wstring version = ReadVersionFile(dir);
     if (!options.noSystem) {
         report.Say(L"Registering Bruma...", 75);
@@ -443,6 +450,7 @@ bool DoUninstall(const Options& options, const std::wstring& dir, const Report& 
     report.Say(L"Removing Bruma...", 50);
     if (!options.noSystem) UnregisterSystem();
     bruma::platform::DisableDialogHook(Combine(dir, L"BrumaDialog.dll")); // never leave the system pointing at a deleted dll
+    bruma::platform::RemoveStaleDialogHook();                             // also when the path differs (8.3 names, another --dir)
     bool ok = true;
     for (const wchar_t* name : kPayload) {
         const std::wstring path = Combine(dir, name);

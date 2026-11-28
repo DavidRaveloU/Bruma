@@ -742,7 +742,11 @@ struct Explorer::Impl {
         const core::FsEntry& e = w.view[row];
         if (InBin(w)) return Note(w, L"Restore it first (right click, Restore)");
         if (w.choose && !e.dir) { // a file was picked
-            w.sel.Click(row);
+            // Enter on a selection of several files takes all of them; a click on a single one selects just it.
+            const std::vector<std::size_t> rows = w.sel.Rows();
+            const bool inSelection = w.choose->request.kind == core::ChooseKind::OpenMany && rows.size() > 1 &&
+                                     std::find(rows.begin(), rows.end(), row) != rows.end();
+            if (!inSelection) w.sel.Click(row);
             return ChooseAccept(w);
         }
         const std::wstring target = JoinPath(Path(w), e.name);
@@ -942,6 +946,7 @@ struct Explorer::Impl {
             break;
         case ExplorerCommand::Open:
             if (w.sel.Focus() >= 0) OpenEntry(w, static_cast<std::size_t>(w.sel.Focus()), false);
+            else if (w.choose && !w.sel.Rows().empty()) ChooseAccept(w); // Ctrl+A leaves no focused row
             break;
         case ExplorerCommand::OpenInNewTab:
             if (w.sel.Focus() >= 0) OpenEntry(w, static_cast<std::size_t>(w.sel.Focus()), true);

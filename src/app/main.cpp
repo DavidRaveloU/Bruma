@@ -28,6 +28,7 @@
 #include "platform/radio.h"
 #include "shell/bar/bar.h"
 #include "core/explorer_choose.h"
+#include "platform/dialog_hook.h"
 #include "platform/folder_handoff.h"
 #include "platform/text_file.h"
 #include "shell/tooltip.h"
@@ -697,9 +698,10 @@ int RunChooser(HINSTANCE instance) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     using namespace bruma;
 
-    if (commandLine && wcsstr(commandLine, L"--choose")) return RunChooser(instance); // no bar, no instance check
+    if (commandLine && wcsncmp(commandLine, L"--choose", 8) == 0 && (commandLine[8] == L' ' || commandLine[8] == 0)) return RunChooser(instance); // no bar, no instance check
 
     core::Log(L"app: start, log at %s", core::LogPath());
+    platform::RemoveStaleDialogHook(); // a dialog hook whose dll was deleted would break every Open/Save dialog
 
     // A bar owns an appbar reservation, a topmost window per monitor and global
     // timers. A second process cannot share any of that: it draws a second bar

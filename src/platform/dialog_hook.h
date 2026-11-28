@@ -13,6 +13,9 @@ namespace bruma::platform {
 // system dialog. Upgrade by building a 32-bit DLL and calling this again for that key.
 bool EnableDialogHook(const std::wstring& dllPath, const wchar_t* classesRoot = L"Software\\Classes");
 bool DisableDialogHook(const std::wstring& dllPath, const wchar_t* classesRoot = L"Software\\Classes");
+// Removes an entry whose dll no longer exists: with it left, every program of the user would fail to
+// create an Open or Save dialog. Entries that point at a file that is there are not touched.
+void RemoveStaleDialogHook(const wchar_t* classesRoot = L"Software\\Classes");
 // True when both classes point at `dllPath`.
 bool DialogHookEnabled(const std::wstring& dllPath, const wchar_t* classesRoot = L"Software\\Classes");
 

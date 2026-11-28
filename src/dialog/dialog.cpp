@@ -206,23 +206,42 @@ public:
             return inner->Show(owner); // Bruma would not start: the original
         }
         AllowSetForegroundWindow(process.dwProcessId);
-        if (root) EnableWindow(root, FALSE); // modal, as the original is
-        for (;;) {                           // wait for Bruma without freezing the program: its messages keep flowing
+        const bool wasEnabled = !root || IsWindowEnabled(root);
+        if (root && wasEnabled) EnableWindow(root, FALSE); // modal, as the original is
+        bool quit = false;
+        int quitCode = 0;
+        for (;;) { // wait for Bruma without freezing the program: its messages keep flowing
             const DWORD woke = MsgWaitForMultipleObjects(1, &process.hProcess, FALSE, INFINITE, QS_ALLINPUT);
             if (woke == WAIT_OBJECT_0) break;
             MSG message;
-            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            while (!quit && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                if (message.message == WM_QUIT) { // the program is closing: hand it back and stop waiting
+                    quit = true;
+                    quitCode = static_cast<int>(message.wParam);
+                    break;
+                }
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
+            if (quit) break;
         }
         DWORD code = 1;
-        GetExitCodeProcess(process.hProcess, &code);
+        if (quit) {
+            PostQuitMessage(quitCode);
+            TerminateProcess(process.hProcess, 1); // nobody is left to answer
+        } else {
+            GetExitCodeProcess(process.hProcess, &code);
+        }
         CloseHandle(process.hProcess);
         CloseHandle(process.hThread);
-        if (root) {
+        if (root && wasEnabled) {
             EnableWindow(root, TRUE);
-            SetForegroundWindow(root);
+            if (!quit) SetForegroundWindow(root);
+        }
+        if (quit) {
+            DeleteFileW(requestFile.c_str());
+            DeleteFileW(answerFile.c_str());
+            return HRESULT_FROM_WIN32(ERROR_CANCELLED);
         }
         if (code == 0) {
             std::wstring answer;
@@ -230,12 +249,19 @@ public:
         }
         DeleteFileW(requestFile.c_str());
         DeleteFileW(answerFile.c_str());
-        if (results.empty()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        // Exit 1 is the user's cancel. Anything else (a crash, a bad call, an answer that cannot be read) is
+        // Bruma failing: the program still gets a dialog, the original one.
+        if (code == 1) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        if (results.empty()) return inner->Show(owner);
 
         chosen = true;
         // The original stays coherent for whoever asks it (extra controls ...).
         inner->SetFileName(PathFindFileNameW(results[0].c_str()));
-        if (events) events->OnFileOk(Self());
+        if (events && events->OnFileOk(Self()) == S_FALSE) { // the program vetoed the choice: ask again
+            chosen = false;
+            results.clear();
+            return Show(owner);
+        }
         return S_OK;
     }
 

@@ -628,6 +628,18 @@ void DialogHookTests() {
     CHECK(!bruma::platform::DialogHookEnabled(dll, root));
     CHECK(bruma::platform::DisableDialogHook(dll, root)); // nothing left: still fine
 
+    // An entry whose dll is gone is removed; one whose dll is there stays.
+    CHECK(bruma::platform::EnableDialogHook(dll, root));
+    bruma::platform::RemoveStaleDialogHook(root);
+    CHECK(bruma::platform::DialogHookEnabled(dll, root));
+    const std::wstring gone = dll + L".copy";
+    CHECK(CopyFileW(dll.c_str(), gone.c_str(), FALSE));
+    CHECK(bruma::platform::EnableDialogHook(gone, root));
+    DeleteFileW(gone.c_str());
+    bruma::platform::RemoveStaleDialogHook(root);
+    CHECK(!bruma::platform::DialogHookEnabled(gone, root));
+    CHECK(!bruma::platform::DialogHookEnabled(dll, root));
+
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Bruma-test");
 }
 

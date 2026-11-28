@@ -7,6 +7,8 @@
 #include <wrl/client.h>
 
 #include <atomic>
+#include <mutex>
+#include <set>
 #include <thread>
 
 #include "core/log.h"
@@ -105,6 +107,13 @@ struct FolderHandoff::Impl {
 namespace {
 FolderHandler gHandler; // set while the hook is on; read by the hook (same thread as Start and Stop)
 bool gOn = false;
+std::mutex gPendingLock;
+std::set<HWND> gPending; // hidden windows not yet handed over or given back: Stop shows them again
+
+void Settle(HWND window) {
+    std::lock_guard<std::mutex> lock(gPendingLock);
+    gPending.erase(window);
+}
 
 // Runs for each new Explorer window: reads it until it is registered, then hands it over or gives it back.
 void Work(HWND window, FolderHandler handler) {
@@ -133,6 +142,7 @@ void Work(HWND window, FolderHandler handler) {
         Sleep(kPollMs);
     }
     if (!handed && IsWindow(window)) SetInvisible(window, false);
+    Settle(window);
     if (com) CoUninitialize();
 }
 
@@ -142,6 +152,10 @@ void CALLBACK OnEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG
     GetClassNameW(window, name, 64);
     if (wcscmp(name, kExplorerClass) != 0 || GetAncestor(window, GA_ROOT) != window) return;
     if (GetTickCount64() < gAllowUntil.load() || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) return;
+    {
+        std::lock_guard<std::mutex> lock(gPendingLock);
+        gPending.insert(window);
+    }
     SetInvisible(window, true);
     std::thread(Work, window, gHandler).detach();
 }
@@ -170,6 +184,12 @@ void FolderHandoff::Stop() {
     if (impl_->hook) UnhookWinEvent(impl_->hook);
     impl_->hook = nullptr;
     gOn = false;
+    // Bruma is closing: a window still hidden waiting for its turn would stay invisible for good.
+    std::lock_guard<std::mutex> lock(gPendingLock);
+    for (HWND window : gPending) {
+        if (IsWindow(window)) SetInvisible(window, false);
+    }
+    gPending.clear();
 }
 
 void AllowExplorerFor(unsigned milliseconds) { gAllowUntil.store(GetTickCount64() + milliseconds); }

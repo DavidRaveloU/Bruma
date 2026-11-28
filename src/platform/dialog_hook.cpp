@@ -53,6 +53,14 @@ bool DisableDialogHook(const std::wstring& dllPath, const wchar_t* classesRoot) 
     return ok;
 }
 
+void RemoveStaleDialogHook(const wchar_t* classesRoot) {
+    for (const wchar_t* clsid : kClasses) {
+        const std::wstring current = ReadDefault(ServerKey(classesRoot, clsid));
+        if (current.empty() || GetFileAttributesW(current.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+        RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(classesRoot) + L"\\CLSID\\" + clsid).c_str());
+    }
+}
+
 bool DialogHookEnabled(const std::wstring& dllPath, const wchar_t* classesRoot) {
     for (const wchar_t* clsid : kClasses) {
         if (!SameFile(ReadDefault(ServerKey(classesRoot, clsid)), dllPath)) return false;
