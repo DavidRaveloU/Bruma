@@ -902,12 +902,12 @@ struct Explorer::Impl {
         std::vector<Chip> chips;
         const float count = static_cast<float>(w.tabs.Count());
         const float room = (l.tabs.right - l.tabs.left) - 40.0f;
-        const float width = std::clamp(room / count - 4.0f, 84.0f, 200.0f);
+        const float width = std::clamp(room / count - 4.0f, 72.0f, 180.0f);
         float x = l.tabs.left;
         for (std::size_t i = 0; i < w.tabs.Count(); ++i) {
             Chip c;
             c.rect = D2D1::RectF(x, l.tabs.top, x + width, l.tabs.bottom);
-            c.close = D2D1::RectF(c.rect.right - 26.0f, c.rect.top + 5.0f, c.rect.right - 4.0f, c.rect.bottom - 5.0f);
+            c.close = D2D1::RectF(c.rect.right - 20.0f, c.rect.top + 3.0f, c.rect.right - 3.0f, c.rect.bottom - 3.0f);
             chips.push_back(c);
             x += width + 4.0f;
         }
@@ -917,7 +917,7 @@ struct Explorer::Impl {
     D2D1_RECT_F PlusButton(Win& w, const ui::ExplorerLayout& l) {
         const std::vector<Chip> chips = TabChips(w, l);
         const float x = chips.empty() ? l.tabs.left : chips.back().rect.right + 4.0f;
-        return D2D1::RectF(x, l.tabs.top + 3.0f, x + 28.0f, l.tabs.bottom - 3.0f);
+        return D2D1::RectF(x, l.tabs.top + 1.0f, x + 22.0f, l.tabs.bottom - 1.0f);
     }
 
     struct Crumb {
@@ -1014,9 +1014,9 @@ struct Explorer::Impl {
         const std::vector<Chip> chips = TabChips(w, l);
         for (std::size_t i = 0; i < chips.size(); ++i) {
             const bool active = i == w.tabs.ActiveIndex();
-            if (active) fill(chips[i].rect, 10.0f, th::GroupBg);
+            if (active) fill(chips[i].rect, 7.0f, th::GroupBg);
             text(LeafName(w.tabs.At(i).history.Current()), active ? fontBold.Get() : font.Get(),
-                 D2D1::RectF(chips[i].rect.left + 12.0f, chips[i].rect.top, chips[i].close.left, chips[i].rect.bottom),
+                 D2D1::RectF(chips[i].rect.left + 9.0f, chips[i].rect.top, chips[i].close.left, chips[i].rect.bottom),
                  active ? th::Text : th::TextDim);
             if (w.tabs.Count() > 1) glyph(L"", chips[i].close, th::TextDim, true);
         }

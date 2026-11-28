@@ -9,7 +9,7 @@ namespace bruma::ui {
 // rectangle back; painting and hit-testing both read these, so the two never disagree.
 inline constexpr float kExplorerMarginDip = 6.0f;      // window edge to the cards
 inline constexpr float kExplorerGapDip = 4.0f;         // between cards
-inline constexpr float kExplorerTabHDip = 28.0f;
+inline constexpr float kExplorerTabHDip = 22.0f;
 inline constexpr float kExplorerToolbarHDip = 32.0f;
 inline constexpr float kExplorerButtonDip = 26.0f;     // back / forward / up
 inline constexpr float kExplorerSidebarWDip = 176.0f;
@@ -22,7 +22,7 @@ inline constexpr float kExplorerViewBtnWDip = 112.0f;
 inline constexpr float kExplorerViewBtnNarrowWDip = 32.0f; // icon only, when the bar is too narrow for the rest
 inline constexpr float kExplorerStatusFullMinWDip = 580.0f; // a narrower bar drops the filter and the counts
 inline constexpr float kExplorerAddressMinWDip = 96.0f;
-inline constexpr float kExplorerCaptionBtnWDip = 40.0f; // minimize / maximize / close, flush with the top-right corner
+inline constexpr float kExplorerCaptionBtnWDip = 32.0f; // minimize / maximize / close, flush with the top-right corner
 inline constexpr float kExplorerCaptionHDip = kExplorerMarginDip + kExplorerTabHDip;
 
 struct ExplorerLayout {
