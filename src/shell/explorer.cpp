@@ -1224,12 +1224,12 @@ struct Explorer::Impl {
             const D2D1_RECT_F row = D2D1::RectF(l.list.left + 6.0f, top + 1.0f, l.list.right - 12.0f, top + kRowDip - 1.0f);
             const bool selected = w.sel.IsSelected(i);
             if (selected || static_cast<int>(i) == w.hoverRow) {
-                b->SetColor(selected ? th::AccentSoft : th::HoverBg);
-                c->FillRoundedRectangle(D2D1::RoundedRect(row, 8.0f, 8.0f), b);
+                b->SetColor(selected ? Alpha(th::Accent, 0.2f) : th::HoverBg);
+                c->FillRoundedRectangle(D2D1::RoundedRect(row, 3.0f, 3.0f), b);
             }
             if (static_cast<int>(i) == w.dropRow) { // a folder files are being dragged over
                 b->SetColor(th::Accent);
-                c->DrawRoundedRectangle(D2D1::RoundedRect(row, 8.0f, 8.0f), b, 2.0f);
+                c->DrawRoundedRectangle(D2D1::RoundedRect(row, 3.0f, 3.0f), b, 2.0f);
             }
             if (static_cast<long>(i) == w.sel.Focus() && w.focus == Focus::List) {
                 b->SetColor(th::Accent);
