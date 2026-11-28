@@ -184,6 +184,7 @@ add_library(bruma_shell STATIC
     src/shell/dock.cpp
     src/shell/dock_preview.cpp
     src/shell/popup_menu.cpp
+    src/shell/settings_window.cpp
     src/shell/input_panel.cpp
     src/shell/color_picker.cpp
     src/shell/snip_tool.cpp

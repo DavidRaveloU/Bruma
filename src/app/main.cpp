@@ -72,6 +72,7 @@
 #include "shell/snip_tool.h"
 #include "shell/dock.h"
 #include "shell/explorer.h"
+#include "shell/settings_window.h"
 #include "shell/spotlight.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
@@ -138,6 +139,7 @@ bruma::shell::SnipTool gSnip;
 bruma::shell::ColorPicker gPicker;
 bruma::shell::Spotlight gSpotlight;
 bruma::shell::Explorer gExplorer;
+bruma::shell::SettingsWindow gSettingsWindow;
 bruma::platform::FolderHandoff gFolders;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
@@ -172,6 +174,7 @@ constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
 constexpr int kHotkeyWinE = 3;
+constexpr int kHotkeyWinI = 4;
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
@@ -417,6 +420,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (wParam == kHotkeySnip) gSnip.Trigger();
         if (wParam == kHotkeyWinTap) gSpotlight.Trigger();
         if (wParam == kHotkeyWinE) gExplorer.Open();
+        if (wParam == kHotkeyWinI) gSettingsWindow.Toggle();
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -1000,7 +1004,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
 
     gBarWindow = hwnd;
     gSettings.Subscribe([hwnd](const std::string& key) {
-        if (key == "appearance.theme") ApplyTheme(hwnd);
+        if (key == "appearance.theme") {
+            ApplyTheme(hwnd);
+            gSettingsWindow.Repaint();
+        }
+        if (key == "language") {
+            platform::ApplyLanguage(gSettings.Text("language"));
+            Paint(hwnd);
+            gSettingsWindow.Repaint();
+            bruma::platform::InvalidateOwnWindows();
+        }
     });
     if (!platform::RegisterAppBar(hwnd)) core::Log(L"app: appbar registration failed");
     platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
@@ -1029,7 +1042,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // Win+E opens Bruma's file explorer instead of Windows'; `explorer.win_e=0` gives it back.
     const bool winE = gSettings.Bool("explorer.win_e");
     if (winE) gHotkeys.Add({kHotkeyWinE, 'E', core::Modifiers{true, false, false, false}});
-    if (snipKey || winKey || winE) {
+    // Win+I opens Bruma's settings instead of Windows'; `settings.win_i=0` gives it back.
+    const bool winI = gSettings.Bool("settings.win_i");
+    gSettingsWindow.Start(instance, gDevice, gSettings);
+    if (winI) gHotkeys.Add({kHotkeyWinI, 'I', core::Modifiers{true, false, false, false}});
+    if (snipKey || winKey || winE || winI) {
         if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
     }
     // Last: apps that were already running are told to send their icons again, and
@@ -1047,6 +1064,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSnip.Stop();
     gPicker.Stop();
     gExplorer.Stop();
+    gSettingsWindow.Stop();
     gSpotlight.Stop();
     gUpdates.Stop();
     gSpectrum.Stop();

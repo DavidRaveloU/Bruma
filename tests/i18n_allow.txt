@@ -219,3 +219,4 @@ required handler not registered
 rejected by handler
 remote device has association
 already unpaired
+BrumaSettingsWindow
