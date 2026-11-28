@@ -239,6 +239,7 @@ void SelectionTests() {
     CHECK(s.SelectedCount() == 9 && !s.IsSelected(2));
     s.Clear();
     CHECK(s.SelectedCount() == 0 && s.Rows().empty());
+    CHECK(s.Focus() == -1); // clearing forgets the focus too, so a reload cannot bring a row back
 
     s.Reset(10); // rubber band, with and without Ctrl held
     s.Click(1);

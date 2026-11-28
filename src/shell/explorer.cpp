@@ -205,6 +205,7 @@ struct Explorer::Impl {
         float bandNowX = 0, bandNowY = 0;
         float thumbGrab = 0;         // where inside the thumb it was grabbed
         std::size_t dragTab = 0;     // the tab being moved
+        std::vector<std::wstring> keepSelected; // names selected before a reload of the same folder
         bool sidebarWanted = true;
         std::vector<SideItem> side;
         std::vector<core::FsEntry> raw, view;
@@ -420,7 +421,18 @@ struct Explorer::Impl {
         if (keepFocus && w.sel.Focus() >= 0 && static_cast<std::size_t>(w.sel.Focus()) < w.view.size()) {
             tab.focusName = w.view[static_cast<std::size_t>(w.sel.Focus())].name;
         }
+        w.keepSelected.clear();
+        if (keepFocus) {
+            for (std::size_t row : w.sel.Rows()) {
+                if (row < w.view.size()) w.keepSelected.push_back(w.view[row].name);
+            }
+        } else { // another folder: the old rows must not stay clickable under the new path
+            w.raw.clear();
+            w.view.clear();
+            w.sel.Reset(0);
+        }
         icons.Cancel();
+        if (!iconsPosted.exchange(true)) PostMessageW(messageWindow, kWmIcons, 0, 0); // other windows lost their queue: repaint asks again
         if (w.cancel) w.cancel->store(true);
         w.cancel = std::make_shared<std::atomic<bool>>(false);
         ++w.generation;
@@ -484,7 +496,15 @@ struct Explorer::Impl {
             w.view = std::move(shown);
         }
         w.sel.Reset(w.view.size());
-        if (!tab.focusName.empty()) {
+        if (!w.keepSelected.empty()) {
+            bool first = true;
+            for (std::size_t i = 0; i < w.view.size(); ++i) {
+                if (std::find(w.keepSelected.begin(), w.keepSelected.end(), w.view[i].name) == w.keepSelected.end()) continue;
+                if (first) w.sel.Click(i); else w.sel.Toggle(i);
+                first = false;
+            }
+            w.keepSelected.clear();
+        } else if (!tab.focusName.empty()) {
             for (std::size_t i = 0; i < w.view.size(); ++i) {
                 if (w.view[i].name == tab.focusName) {
                     w.sel.Click(i);

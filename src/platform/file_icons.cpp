@@ -156,10 +156,11 @@ void FileIcons::Work() {
             queued_.erase(job.key);
             // The shell sometimes fails the first call of a kind; a key shared by every folder must not
             // stay empty for good because of it, so a miss is asked again a few times before it is kept.
-            if (!image && ++failures_[job.key] < kRetries) continue;
-            failures_.erase(job.key);
-            if (cache_.size() >= kCacheMax) cache_.clear();
-            cache_[job.key] = image;
+            if (image || ++failures_[job.key] >= kRetries) {
+                failures_.erase(job.key);
+                if (cache_.size() >= kCacheMax) cache_.clear();
+                cache_[job.key] = image;
+            }
         }
         if (onReady_) onReady_();
     }

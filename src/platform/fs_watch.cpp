@@ -31,7 +31,10 @@ bool DirWatcher::Watch(const std::wstring& path, std::function<void()> onChange,
             ov.hEvent = io;
             ResetEvent(io);
             DWORD bytes = 0;
-            if (!ReadDirectoryChangesW(dir, buffer, sizeof(buffer), FALSE, kFilter, &bytes, &ov, nullptr)) break;
+            if (!ReadDirectoryChangesW(dir, buffer, sizeof(buffer), FALSE, kFilter, &bytes, &ov, nullptr)) {
+                if (pending) onChange(); // the folder went away: let the listing find out
+                break;
+            }
             const HANDLE waits[2] = {stop, io};
             for (;;) {
                 const DWORD r = WaitForMultipleObjects(2, waits, FALSE, pending ? settleMs : INFINITE);

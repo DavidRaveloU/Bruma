@@ -83,6 +83,7 @@ void Selection::SelectAll() {
 void Selection::Clear() {
     selected_.assign(selected_.size(), false);
     selectedCount_ = 0;
+    focus_ = anchor_ = -1;
 }
 
 void Selection::Invert() {
