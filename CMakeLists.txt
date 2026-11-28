@@ -124,6 +124,7 @@ add_library(bruma_platform STATIC
     src/platform/file_clipboard.cpp
     src/platform/file_drag.cpp
     src/platform/shell_menu.cpp
+    src/platform/recycle_bin.cpp
 )
 
 add_library(bruma_gfx STATIC

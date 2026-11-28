@@ -40,6 +40,7 @@
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
 #include "platform/known_folders.h"
+#include "platform/recycle_bin.h"
 #include "platform/shell_menu.h"
 #include "ui/explorer_layout.h"
 #include "ui/list_layout.h"
@@ -158,6 +159,7 @@ std::wstring KeyName(WPARAM vk) {
     case VK_TAB: return L"Tab";
     case VK_RETURN: return L"Enter";
     case VK_ESCAPE: return L"Esc";
+    case VK_DELETE: return L"Delete";
     default: return L"";
     }
 }
@@ -1396,6 +1398,13 @@ struct Explorer::Impl {
         Busy(w, [&] {
             result = permanent ? platform::DeleteItemsPermanently(paths, OwnedBy(w)) : platform::TrashItems(paths, OwnedBy(w));
         });
+        if (result.ok && !permanent) { // a delete to the bin can be undone: the entry names where each item was
+            core::UndoEntry entry;
+            entry.kind = core::UndoKind::Trash;
+            entry.label = L"Delete " + Count(paths.size(), L" item", L" items");
+            for (const std::wstring& p : paths) entry.pairs.push_back({p, L""});
+            w.undo.Push(std::move(entry));
+        }
         Finish(w, result, (permanent ? L"Deleted " : L"Moved to the Recycle Bin: ") + Count(paths.size(), L" item", L" items"));
     }
 
@@ -1428,9 +1437,7 @@ struct Explorer::Impl {
                     break;
                 }
                 case core::UndoStep::Trash: result = platform::TrashItems({action.path}, OwnedBy(w)); break;
-                case core::UndoStep::Restore:
-                    result.error = L"Restoring from the Recycle Bin is not available yet";
-                    break;
+                case core::UndoStep::Restore: result = platform::RestoreFromRecycleBin(action.path, w.hwnd); break;
                 }
                 if (!result.ok) {
                     last = result;

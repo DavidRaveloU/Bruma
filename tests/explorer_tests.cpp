@@ -24,6 +24,7 @@
 #include "core/text_edit.h"
 #include "platform/file_clipboard.h"
 #include "platform/file_icons.h"
+#include "platform/recycle_bin.h"
 #include "platform/file_ops.h"
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
@@ -1107,6 +1108,12 @@ void FileOpsTests() {
         Touch(dst / L"bin.txt", "BIN");
         r = platform::TrashItems({(dst / L"bin.txt").wstring()}, quiet);
         CHECK(r.ok && !fs::exists(dst / L"bin.txt"));
+        // Undoing a delete: it comes back from the Recycle Bin to the same place, with its content.
+        r = platform::RestoreFromRecycleBin((dst / L"bin.txt").wstring(), nullptr);
+        CHECK(r.ok && fs::exists(dst / L"bin.txt") && Slurp(dst / L"bin.txt") == "BIN");
+        CHECK(!platform::RestoreFromRecycleBin((dst / L"never-deleted.txt").wstring(), nullptr).ok); // nothing from there in the bin
+        CHECK(!platform::RestoreFromRecycleBin(L"no-folder", nullptr).ok);
+        CHECK(platform::TrashItems({(dst / L"bin.txt").wstring()}, quiet).ok); // leave the scratch as it was
         Touch(dst / L"gone.txt", "GONE");
         CHECK(platform::DeleteItemsPermanently({(dst / L"gone.txt").wstring()}, quiet).ok && !fs::exists(dst / L"gone.txt"));
         CHECK(!platform::TrashItems({(dst / L"gone.txt").wstring()}, quiet).ok); // already gone

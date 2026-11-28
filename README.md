@@ -59,7 +59,7 @@ key alone.
 ## File explorer
 
 Win+E opens a file explorer (`explorer.win_e=0` in the settings leaves Win+E to Windows). It is
-read-only for now: browsing, no copy, move or delete. Behavior follows Filey; the look is Bruma's own.
+Behavior follows Filey; the look is Bruma's own.
 
 - Tabs (`Ctrl+T` duplicates, `Ctrl+W` closes, drag to reorder, middle click closes), back/forward/up,
   a breadcrumb address bar (`Ctrl+L`, type or paste a path; `~` and `%VAR%` work).
@@ -68,6 +68,11 @@ read-only for now: browsing, no copy, move or delete. Behavior follows Filey; th
   name, `Ctrl+F` fuzzy filter for the folder, Enter opens. Rubber band and draggable scrollbar with the mouse.
 - The list follows the folder on disk. Tabs, sort, view and hidden-files choice come back after a
   restart (`%APPDATA%\Bruma\explorer-session.txt`). See ADR 0021.
+- File operations: `Ctrl+C` / `Ctrl+X` / `Ctrl+V` (also with Explorer and other apps), `Delete` to the
+  Recycle Bin, `Shift+Delete` for good (asks first), `F2` renames in place, `Ctrl+Shift+N` new folder,
+  `Ctrl+Alt+N` new file, `Ctrl+Z` undoes (a delete too, from the Recycle Bin). Drag and drop moves or
+  copies (`Ctrl` copies, hovering a folder opens it) and the right-click menu is the shell's own. Drive
+  roots, the Windows folder and your profile are never moved, renamed or deleted. See ADR 0022.
 
 ## Windows taskbar
 
