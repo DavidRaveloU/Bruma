@@ -15,10 +15,10 @@ S6. Layers `core <- platform <- gfx <- ui <- shell <- app`; pure logic in `core`
 |----|------|-------|--------|----------|
 | T0 | S6 | inline | partial | ui/list_layout + sweep test done (this commit); ui/text and glyphs move to T4, where the window first needs them |
 | T1 | S4 | inline | done | fs_list (7c58682), nav_history + selection (1d4e3cf), text_edit (this commit); 274021 checks, 0 failures; text_edit written before its test (no RED observed) |
-| T2 | S4 | inline | partial | fs_enumerate, fs_watch, known_folders done with scratch-dir tests (this commit); file_icons deferred to T5 where the grid needs it |
+| T2 | S4 | inline | done | fs_enumerate, fs_watch, known_folders, file_icons (5578a52) with tests |
 | T3 | S4, S6 | inline | done | explorer_layout (floating cards, own look, sweep 320-4096 DIP), explorer_tabs, explorer_commands (this commit); 281534 checks, 0 failures; written before tests, no RED observed |
 | T4 | S4, S5 | inline | done | shell/explorer + Win+E in main.cpp (this commit); live-verified by PrintWindow: browse, type-to-find, Enter, new tab, address bar, fuzzy filter. Window must not use WS_EX_NOREDIRECTIONBITMAP with a native frame (invisible). |
-| T5 | S4 | inline | pending | tabs, icon grid, sort, type-to-find, filter, session |
+| T5 | S4 | inline | done | icons 5578a52, grid+thumbnails 3e97dfc, band hit-test+session e1575f2, shell drag+session 132b328 |
 | T6 | S4 | inline | pending | ADR 0021, README, DPI pass, independent verifier |
 
 ## Log
