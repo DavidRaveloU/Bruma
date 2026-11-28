@@ -270,6 +270,7 @@ struct Explorer::Impl {
         core::TextEdit nameEdit;
         std::wstring named;     // the selected file the name field was last filled from
         std::wstring hiddenExt; // Save with extensions hidden: the ".txt" the name field leaves out and the answer gets back
+        int focusTries = 0;     // the first seconds: the window asks for the foreground again if the program kept it
         bool done = false;
         ~Chooser() {
             if (!done) promise->set_value({}); // closed any other way: cancelled
@@ -3027,7 +3028,12 @@ struct Explorer::Impl {
         case WM_TIMER:
             if (wParam == kOwnerTimer) {
                 // The program that asked is gone (closed, killed): nobody is waiting for an answer.
-                if (w.choose && !IsWindow(reinterpret_cast<HWND>(static_cast<UINT_PTR>(w.choose->request.owner)))) DestroyWindow(w.hwnd);
+                if (w.choose && !IsWindow(reinterpret_cast<HWND>(static_cast<UINT_PTR>(w.choose->request.owner)))) {
+                    DestroyWindow(w.hwnd);
+                } else if (w.choose && w.choose->focusTries < 6) { // seen once with a browser: the first request was refused
+                    ++w.choose->focusTries;
+                    if (GetForegroundWindow() != w.hwnd) platform::BringToFront(w.hwnd);
+                }
                 return 0;
             }
             if (wParam == kViewTimer) {

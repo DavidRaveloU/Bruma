@@ -53,6 +53,31 @@ HRESULT RealFactory(REFCLSID clsid, IClassFactory** out) {
 
 // Is this program listed? %APPDATA%\Bruma\dialog-programs.txt, one program per line: a name
 // ("notepad.exe"), "*" for all, or "-name.exe" for never. No file: no program. Bruma itself never.
+constexpr ULONGLONG kHungMs = 8000;      // a chooser window that does not answer for this long is given up on
+constexpr ULONGLONG kNoWindowMs = 20000; // so is a chooser that has shown no window by then
+
+// What the chooser's windows say: 1 when one does not answer, 0 when they do, -1 when it has none yet.
+int ChooserState(DWORD pid) {
+    struct Found {
+        DWORD pid;
+        int state;
+    } found{pid, -1};
+    EnumWindows(
+        [](HWND window, LPARAM param) -> BOOL {
+            auto* f = reinterpret_cast<Found*>(param);
+            DWORD owner = 0;
+            GetWindowThreadProcessId(window, &owner);
+            if (owner != f->pid || !IsWindowVisible(window)) return TRUE;
+            // A frozen process is not "hung" to Windows until someone sends it input, so ask it something.
+            DWORD_PTR reply = 0;
+            const bool answers = SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 500, &reply) != 0;
+            f->state = !answers ? 1 : (f->state == 1 ? 1 : 0);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&found));
+    return found.state;
+}
+
 bool Allowed() {
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -211,11 +236,25 @@ public:
         AllowSetForegroundWindow(process.dwProcessId);
         const bool wasEnabled = !root || IsWindowEnabled(root);
         if (root && wasEnabled) EnableWindow(root, FALSE); // modal, as the original is
-        bool quit = false;
+        bool quit = false, hung = false;
         int quitCode = 0;
+        const ULONGLONG started = GetTickCount64();
+        ULONGLONG badSince = 0;
         for (;;) { // wait for Bruma without freezing the program: its messages keep flowing
-            const DWORD woke = MsgWaitForMultipleObjects(1, &process.hProcess, FALSE, INFINITE, QS_ALLINPUT);
+            const DWORD woke = MsgWaitForMultipleObjects(1, &process.hProcess, FALSE, 1000, QS_ALLINPUT);
             if (woke == WAIT_OBJECT_0) break;
+            if (woke == WAIT_TIMEOUT) { // a window that never shows or stops answering is Bruma failing, not a user thinking
+                const ULONGLONG now = GetTickCount64();
+                const int state = ChooserState(process.dwProcessId);
+                const bool bad = state > 0 || (state < 0 && now - started > kNoWindowMs);
+                if (!bad) badSince = 0;
+                else if (!badSince) badSince = now;
+                if (badSince && now - badSince >= kHungMs) {
+                    hung = true;
+                    break;
+                }
+                continue;
+            }
             MSG message;
             while (!quit && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
                 if (message.message == WM_QUIT) { // the program is closing: hand it back and stop waiting
@@ -229,7 +268,10 @@ public:
             if (quit) break;
         }
         DWORD code = 1;
-        if (quit) {
+        if (hung) {
+            TerminateProcess(process.hProcess, 2);
+            code = 2; // not the user's cancel: the program gets the original dialog below
+        } else if (quit) {
             PostQuitMessage(quitCode);
             TerminateProcess(process.hProcess, 1); // nobody is left to answer
         } else {

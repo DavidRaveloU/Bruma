@@ -18,3 +18,5 @@ The explorer only browses. Other programs still show Windows' Open/Save dialogs 
 - The old `GetOpenFileName` API does not go through these classes and is not replaced.
 - A program that has the DLL loaded keeps it locked: an update renames it to `.old`, an uninstall leaves it for the folder removal.
 - The DLL is loaded into other programs: its failure modes are covered by always falling back to the original dialog.
+- A chooser that shows no window for 20 s, or whose window does not answer a probe message for 8 s, is ended and the program gets the original dialog (verified by freezing the chooser process). A user who just leaves the dialog open is not affected: an answering window never times out.
+- Verified with Notepad, Notepad++, PowerShell 7 (folder pick), VS Code and a Chromium browser. An uninstall while a program has the DLL loaded exits 0, removes the registry entries and leaves only that DLL in the folder.
