@@ -105,6 +105,8 @@ struct SideItem {
     std::wstring path;
     const wchar_t* glyph = nullptr; // null for a section header
     bool pinned = false;            // a folder the user pinned
+    bool fold = false;              // the Pinned header: a click folds or unfolds its folders
+    bool hint = false;              // a line of help, not a place
 };
 
 std::wstring LeafName(const std::wstring& path) {
@@ -114,6 +116,14 @@ std::wstring LeafName(const std::wstring& path) {
     if (p == platform::kRecycleBinView) return L"Recycle Bin";
     const std::size_t cut = p.find_last_of(L'\\');
     return cut == std::wstring::npos ? p : p.substr(cut + 1);
+}
+
+// Hidden files and the ones named with a leading dot show faded, until they are selected.
+bool IsFaded(const core::FsEntry& e) { return e.hidden || (!e.name.empty() && e.name[0] == L'.'); }
+
+D2D1_COLOR_F Faded(D2D1_COLOR_F color, bool faded) {
+    if (faded) color.a *= 0.5f;
+    return color;
 }
 
 std::wstring PinsPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-pins.txt"); }
@@ -263,6 +273,7 @@ struct Explorer::Impl {
     std::atomic<int> tasks{0}; // background operations still running
     std::atomic<bool> iconsPosted{false};
     core::Pins pins; // the folders pinned to every sidebar
+    bool pinsFolded = false;
     std::vector<platform::Drive> drives; // read off the UI thread: an offline network drive can take a long time
     std::map<std::uint64_t, ComPtr<ID2D1Bitmap>> bitmaps; // GPU copies of icons, by FileImage::id
 
@@ -584,8 +595,16 @@ struct Explorer::Impl {
 
     void BuildSidebar(Win& w) {
         w.side.clear();
-        if (!pins.empty()) {
-            w.side.push_back({L"Pinned", L"", nullptr});
+        // Always there, so there is a place to drop a folder; it says so while it is empty.
+        SideItem header{L"Pinned", L"", nullptr};
+        header.fold = true;
+        w.side.push_back(std::move(header));
+        if (!pinsFolded) {
+            if (pins.empty()) {
+                SideItem hint{L"Drop folders here", L"", nullptr};
+                hint.hint = true;
+                w.side.push_back(std::move(hint));
+            }
             for (const std::wstring& pin : pins) {
                 SideItem item{LeafName(pin), pin, L""};
                 item.pinned = true;
@@ -1246,7 +1265,10 @@ struct Explorer::Impl {
                 if (r.bottom > l.sidebar.bottom) break;
                 const SideItem& item = w.side[i];
                 if (!item.glyph) {
-                    text(item.label, fontSmall.Get(), D2D1::RectF(r.left + 10.0f, r.top + 6.0f, r.right, r.bottom), th::TextDim);
+                    const float indent = item.hint ? 24.0f : 10.0f;
+                    text(item.label, fontSmall.Get(), D2D1::RectF(r.left + indent, r.top + 6.0f, r.right, r.bottom),
+                         item.hint ? Alpha(th::TextDim, 0.7f) : th::TextDim);
+                    if (item.fold) glyph(pinsFolded ? L"" : L"", D2D1::RectF(r.right - 28.0f, r.top + 4.0f, r.right - 4.0f, r.bottom), th::TextDim);
                     continue;
                 }
                 const bool current = _wcsicmp(item.path.c_str(), here.c_str()) == 0;
@@ -1455,6 +1477,7 @@ struct Explorer::Impl {
             const float left = l.list.left + 6.0f + ui::CellLeft(m, i);
             const D2D1_RECT_F cell = D2D1::RectF(left + 2.0f, top + 2.0f, left + kGridCellW - 4.0f, top + kGridCellH - 2.0f);
             const bool selected = w.sel.IsSelected(i);
+            const bool faded = !selected && IsFaded(e);
             if (selected || static_cast<int>(i) == w.hoverRow) {
                 b->SetColor(selected ? th::AccentSoft : th::HoverBg);
                 c->FillRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b);
@@ -1474,8 +1497,8 @@ struct Explorer::Impl {
                 const float fit = std::min(kThumbDip / static_cast<float>(image->width), kThumbDip / static_cast<float>(image->height));
                 const float dw = static_cast<float>(image->width) * fit, dh = static_cast<float>(image->height) * fit;
                 const float cx = (box.left + box.right) * 0.5f, cy = (box.top + box.bottom) * 0.5f;
-                c->DrawBitmap(bitmap, D2D1::RectF(cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f), 1.0f,
-                              D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                c->DrawBitmap(bitmap, D2D1::RectF(cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f),
+                              faded ? 0.5f : 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             } else {
                 b->SetColor(Alpha(th::TextDim, 0.12f));
                 c->FillRoundedRectangle(
@@ -1489,7 +1512,7 @@ struct Explorer::Impl {
                 c->DrawRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b, 1.5f);
                 DrawEdit(c, b, w.renameEdit, field, fontGrid.Get(), true);
             } else {
-                b->SetColor(th::Text);
+                b->SetColor(Faded(th::Text, faded));
                 const std::wstring gridName = Shown(e);
                 c->DrawText(gridName.c_str(), static_cast<UINT32>(gridName.size()), fontGrid.Get(),
                             D2D1::RectF(cell.left + 4.0f, box.bottom + 4.0f, cell.right - 4.0f, cell.bottom - 2.0f), b,
@@ -1529,6 +1552,7 @@ struct Explorer::Impl {
             const float top = l.list.top + ui::CellTop(m, i, scroll);
             const D2D1_RECT_F row = D2D1::RectF(l.list.left + 6.0f, top + 1.0f, l.list.right - 12.0f, top + kRowDip - 1.0f);
             const bool selected = w.sel.IsSelected(i);
+            const bool faded = !selected && IsFaded(e);
             if (selected || static_cast<int>(i) == w.hoverRow) {
                 b->SetColor(selected ? Alpha(th::Accent, 0.2f) : th::HoverBg);
                 c->FillRoundedRectangle(D2D1::RoundedRect(row, 3.0f, 3.0f), b);
@@ -1547,9 +1571,9 @@ struct Explorer::Impl {
             if (ID2D1Bitmap* bitmap = image ? BitmapFor(c, *image) : nullptr) {
                 const float cy = (row.top + row.bottom) * 0.5f;
                 c->DrawBitmap(bitmap, D2D1::RectF(x + 2.0f, cy - kIconDip * 0.5f, x + 2.0f + kIconDip, cy + kIconDip * 0.5f),
-                              1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                              faded ? 0.5f : 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             } else {
-                b->SetColor(e.dir ? th::Accent : th::TextDim);
+                b->SetColor(Faded(e.dir ? th::Accent : th::TextDim, faded));
                 iconFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 const wchar_t* g = e.dir ? (e.name.size() == 3 && e.name[1] == L':' ? L"" : L"") : L"";
                 // the same 16 dip box the bitmap icons use, so the two kinds line up
@@ -1557,7 +1581,7 @@ struct Explorer::Impl {
             }
             const auto cell = [&](const std::wstring& s, float xLeft, float width, D2D1_COLOR_F color, bool right) {
                 if (width <= 0) return;
-                b->SetColor(color);
+                b->SetColor(Faded(color, faded));
                 font->SetTextAlignment(right ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
                 c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), font.Get(),
                             D2D1::RectF(xLeft, row.top, xLeft + width - 12.0f, row.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -2904,7 +2928,16 @@ struct Explorer::Impl {
         if (l.filterShown && Inside(l.filter, x, y)) return Execute(w, ExplorerCommand::FocusFilter);
         if (l.sidebarShown && Inside(l.sidebar, x, y)) {
             for (std::size_t i = 0; i < w.side.size(); ++i) {
-                if (w.side[i].glyph && Inside(SideRowRect(w, l, i), x, y)) return GoTo(w, w.side[i].path);
+                if (!Inside(SideRowRect(w, l, i), x, y)) continue;
+                if (w.side[i].fold) { // fold or unfold the pinned folders
+                    pinsFolded = !pinsFolded;
+                    for (auto& win : windows) {
+                        BuildSidebar(*win);
+                        Paint(*win);
+                    }
+                    return;
+                }
+                if (w.side[i].glyph) return GoTo(w, w.side[i].path);
             }
             return;
         }
