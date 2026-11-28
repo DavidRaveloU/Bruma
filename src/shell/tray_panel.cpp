@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "core/i18n.h"
 #include "platform/focus.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
@@ -11,6 +12,8 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -173,7 +176,7 @@ void TrayPanel::Paint() {
         };
 
         if (entries_.empty()) {
-            drawText(L"No apps in the tray", layout_.empty, dim.Get());
+            drawText(Tr(L"No apps in the tray"), layout_.empty, dim.Get());
             return;
         }
 

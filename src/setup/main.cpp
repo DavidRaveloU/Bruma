@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "bruma_version.h"
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/paths.h"
 #include "core/release_info.h"
@@ -44,6 +45,8 @@
 
 namespace {
 
+using bruma::core::i18n::Format;
+using bruma::core::i18n::Tr;
 using Microsoft::WRL::ComPtr;
 
 constexpr wchar_t kBarClass[] = L"BrumaBar";
@@ -210,12 +213,12 @@ bool CopyPayload(const std::wstring& source, const std::wstring& dir, std::wstri
     };
     for (const wchar_t* name : kPayload) {
         if (!Exists(Combine(source, name))) {
-            error = std::wstring(L"The package has no ") + name + L".";
+            error = Format(Tr(L"The package has no {0}."), {name});
             return false;
         }
     }
     if (!bruma::core::EnsureDirectory(dir)) {
-        error = L"The install folder could not be created.";
+        error = Tr(L"The install folder could not be created.");
         return false;
     }
     std::vector<Step> steps;
@@ -227,7 +230,7 @@ bool CopyPayload(const std::wstring& source, const std::wstring& dir, std::wstri
         if (Exists(now.target)) {
             DeleteFileW(old.c_str());
             if (!MoveFileExW(now.target.c_str(), old.c_str(), 0)) {
-                error = std::wstring(L"Could not replace ") + name + L" (is it in use?).";
+                error = Format(Tr(L"Could not replace {0} (is it in use?)."), {name});
                 ok = false;
                 break;
             }
@@ -236,7 +239,7 @@ bool CopyPayload(const std::wstring& source, const std::wstring& dir, std::wstri
         // Marked before the copy: a copy that fails half way leaves a partial file to remove.
         now.copied = true;
         if (!CopyFileW(Combine(source, name).c_str(), now.target.c_str(), FALSE)) {
-            error = std::wstring(L"Could not write ") + name + L".";
+            error = Format(Tr(L"Could not write {0}."), {name});
             ok = false;
             break;
         }
@@ -342,9 +345,9 @@ struct Report {
 
 bool DoInstall(const Options& options, const std::wstring& dir, const std::wstring& source, const Report& report,
                std::wstring& error) {
-    report.Say(L"Closing Bruma...", 10);
+    report.Say(Tr(L"Closing Bruma..."), 10);
     CloseBruma(dir);
-    report.Say(L"Copying files...", 40);
+    report.Say(Tr(L"Copying files..."), 40);
     // While the dll is renamed and copied a program creating a dialog would find it missing: the hook is
     // lifted for the copy and put back after, as it was.
     const std::wstring dialogDll = Combine(dir, L"BrumaDialog.dll");
@@ -355,15 +358,15 @@ bool DoInstall(const Options& options, const std::wstring& dir, const std::wstri
     if (!copied) return false;
     const std::wstring version = ReadVersionFile(dir);
     if (!options.noSystem) {
-        report.Say(L"Registering Bruma...", 75);
+        report.Say(Tr(L"Registering Bruma..."), 75);
         if (!RegisterSystem(dir, version)) bruma::core::Log(L"setup: the shortcut or the registry entries were not all written");
     }
     SweepOld(dir);
     if (!options.noLaunch) {
-        report.Say(L"Starting Bruma...", 95);
+        report.Say(Tr(L"Starting Bruma..."), 95);
         StartBruma(dir);
     }
-    report.Say(version.empty() ? L"Bruma is installed." : L"Bruma " + version + L" is installed.", 100);
+    report.Say(version.empty() ? std::wstring(Tr(L"Bruma is installed.")) : Format(Tr(L"Bruma {0} is installed."), {version}), 100);
     return true;
 }
 
@@ -391,48 +394,49 @@ bool DoUpdate(const Options& options, const std::wstring& dir, const Report& rep
     std::wstring zip = options.zip;
     const std::wstring work = TempWork();
     if (work.empty()) {
-        error = L"No temporary folder could be created.";
+        error = Tr(L"No temporary folder could be created.");
         return false;
     }
     bool ok = false;
     do {
         if (zip.empty()) {
-            report.Say(L"Looking for the newest release...", 3);
+            report.Say(Tr(L"Looking for the newest release..."), 3);
             bruma::core::ReleaseInfo release;
             int status = 0;
             if (!bruma::platform::FetchLatestRelease(release, &status)) {
-                error = status == 404 || status == 200 ? L"There is no release to install." : L"GitHub could not be reached.";
+                error = status == 404 || status == 200 ? Tr(L"There is no release to install.") : Tr(L"GitHub could not be reached.");
                 break;
             }
             if (!options.force && !bruma::core::IsUpdate(BRUMA_VERSION, release.tag)) {
-                error = L"Bruma is already up to date.";
+                error = Tr(L"Bruma is already up to date.");
                 break;
             }
             if (release.sha256.empty()) {
-                error = L"GitHub gave no checksum for this release, so it was not installed.";
+                error = Tr(L"GitHub gave no checksum for this release, so it was not installed.");
                 break;
             }
             expected = release.sha256;
             zip = Combine(work, Widen(release.assetName));
-            report.Say(L"Downloading " + Widen(release.tag) + L"...", 5);
+            const std::wstring downloading = Format(Tr(L"Downloading {0}..."), {Widen(release.tag)});
+            report.Say(downloading, 5);
             const bool got = bruma::platform::DownloadFile(release.assetUrl, zip, kMaxZip, [&](long long done, long long total) {
-                if (total > 0) report.Say(L"Downloading " + Widen(release.tag) + L"...", 5 + static_cast<int>(done * 30 / total));
+                if (total > 0) report.Say(downloading, 5 + static_cast<int>(done * 30 / total));
             });
             if (!got) {
-                error = L"The download failed.";
+                error = Tr(L"The download failed.");
                 break;
             }
         }
-        report.Say(L"Checking the download...", 38);
+        report.Say(Tr(L"Checking the download..."), 38);
         const std::string normalised = bruma::core::NormaliseSha256(expected);
         if (normalised.empty() || bruma::platform::Sha256OfFile(zip) != normalised) {
-            error = L"The download does not match its checksum. Nothing was installed.";
+            error = Tr(L"The download does not match its checksum. Nothing was installed.");
             break;
         }
-        report.Say(L"Unpacking...", 45);
+        report.Say(Tr(L"Unpacking..."), 45);
         const std::wstring unpacked = Combine(work, L"files");
         if (!bruma::core::EnsureDirectory(unpacked) || !bruma::platform::ExtractZip(zip, unpacked)) {
-            error = L"The package could not be unpacked.";
+            error = Tr(L"The package could not be unpacked.");
             break;
         }
         // The package is flat; a single top-level folder is tolerated.
@@ -447,9 +451,9 @@ bool DoUpdate(const Options& options, const std::wstring& dir, const Report& rep
 }
 
 bool DoUninstall(const Options& options, const std::wstring& dir, const Report& report, std::wstring& error) {
-    report.Say(L"Closing Bruma...", 15);
+    report.Say(Tr(L"Closing Bruma..."), 15);
     CloseBruma(dir);
-    report.Say(L"Removing Bruma...", 50);
+    report.Say(Tr(L"Removing Bruma..."), 50);
     if (!options.noSystem) UnregisterSystem();
     bruma::platform::DisableDialogHook(Combine(dir, L"BrumaDialog.dll")); // never leave the system pointing at a deleted dll
     bruma::platform::RemoveStaleDialogHook();                             // also when the path differs (8.3 names, another --dir)
@@ -463,7 +467,7 @@ bool DoUninstall(const Options& options, const std::wstring& dir, const Report& 
             continue;
         }
         if (Exists(path) && !DeleteFileW(path.c_str())) {
-            error = std::wstring(L"Could not remove ") + name + L".";
+            error = Format(Tr(L"Could not remove {0}."), {name});
             ok = false;
         }
     }
@@ -483,7 +487,7 @@ bool DoUninstall(const Options& options, const std::wstring& dir, const Report& 
             CloseHandle(info.hThread);
             CloseHandle(info.hProcess);
         }
-        report.Say(L"Bruma was removed. Your settings were kept.", 100);
+        report.Say(Tr(L"Bruma was removed. Your settings were kept."), 100);
     }
     return ok;
 }
@@ -604,9 +608,9 @@ HWND CreateSetupWindow(HINSTANCE instance, const wchar_t* title) {
                                   width, height, nullptr, nullptr, instance, nullptr);
     gUi.window = window;
     HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-    gUi.label = CreateWindowW(L"STATIC", L"Starting...", WS_CHILD | WS_VISIBLE, 24, 24, width - 64, 40, window, nullptr, instance, nullptr);
+    gUi.label = CreateWindowW(L"STATIC", Tr(L"Starting..."), WS_CHILD | WS_VISIBLE, 24, 24, width - 64, 40, window, nullptr, instance, nullptr);
     gUi.bar = CreateWindowW(PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE, 24, 76, width - 64, 18, window, nullptr, instance, nullptr);
-    gUi.close = CreateWindowW(L"BUTTON", L"Close", WS_CHILD | WS_VISIBLE | WS_DISABLED | BS_DEFPUSHBUTTON, width - 120, 112, 80, 28, window,
+    gUi.close = CreateWindowW(L"BUTTON", Tr(L"Close"), WS_CHILD | WS_VISIBLE | WS_DISABLED | BS_DEFPUSHBUTTON, width - 120, 112, 80, 28, window,
                               reinterpret_cast<HMENU>(IDOK), instance, nullptr);
     for (HWND child : {gUi.label, gUi.close}) SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(gUi.bar, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
@@ -624,8 +628,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     Options options;
     if (!ParseArguments(options)) {
         if (options.silent) return 2; // a silent run never waits for anyone
-        MessageBoxW(nullptr, L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]",
-                    L"Bruma Setup", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(nullptr, Tr(L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]"),
+                    Tr(L"Bruma Setup"), MB_OK | MB_ICONINFORMATION);
         return 2;
     }
     const std::wstring dir = options.dir.empty() ? DefaultDir() : options.dir;
@@ -636,9 +640,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const std::wstring list = Combine(Combine(bruma::core::RoamingAppData(), L"Bruma"), L"dialog-programs.txt");
         if (!Exists(list)) {
             CreateDirectoryW(Combine(bruma::core::RoamingAppData(), L"Bruma").c_str(), nullptr);
-            bruma::platform::WriteTextFile(list, L"# Programs whose Open and Save dialogs use Bruma's explorer, one per line.\n"
-                                                 L"# \"*\" is every program; \"-name.exe\" leaves one out. Hold Shift on a dialog for the system one.\n"
-                                                 L"notepad.exe\n");
+            bruma::platform::WriteTextFile(list, std::wstring(Tr(L"# Programs whose Open and Save dialogs use Bruma's explorer, one per line.")) + L"\n" +
+                                                 Tr(L"# \"*\" is every program; \"-name.exe\" leaves one out. Hold Shift on a dialog for the system one.") +
+                                                 L"\nnotepad.exe\n");
         }
         return bruma::platform::EnableDialogHook(dll) ? 0 : 1;
     }
@@ -647,16 +651,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // An install from the folder this exe sits in; an update from the installed copy has no payload
     // beside it, and an uninstall needs none.
     const std::wstring source = options.source.empty() ? ExeFolder() : options.source;
-    const std::wstring title = L"Bruma Setup";
+    const std::wstring title = Tr(L"Bruma Setup");
 
     if (!options.silent) {
         const wchar_t* question = nullptr;
         std::wstring text;
         if (options.mode == Mode::Install) {
-            text = L"Install Bruma " + ReadVersionFile(source) + L" for the current user?\n\n" + dir;
+            text = Format(Tr(L"Install Bruma {0} for the current user?\n\n{1}"), {ReadVersionFile(source), dir});
             question = text.c_str();
         } else if (options.mode == Mode::Uninstall) {
-            question = L"Remove Bruma from this computer? Your settings are kept.";
+            question = Tr(L"Remove Bruma from this computer? Your settings are kept.");
         }
         if (question && MessageBoxW(nullptr, question, title.c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 3;
     }

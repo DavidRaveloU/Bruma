@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <tuple>
 
+#include "core/i18n.h"
 #include "core/wallpaper.h"
 #include "ui/primitives.h"
 #include "ui/wallpaper_layout.h"
@@ -11,6 +12,9 @@
 namespace bruma::shell {
 
 namespace th = ui::theme;
+
+using core::i18n::Format;
+using core::i18n::Tr;
 
 namespace {
 
@@ -125,7 +129,7 @@ void WallpaperPage::Paint(ID2D1DeviceContext* context, const IslandPalette& pale
                           D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
 
-    drawText(L"Wallpapers", title_.Get(), layout.title, palette.text.Get());
+    drawText(Tr(L"Wallpapers"), title_.Get(), layout.title, palette.text.Get());
 
     if (pages > 1) {
         drawText(std::to_wstring(page_ + 1) + L"/" + std::to_wstring(pages), counter_.Get(), layout.counter,
@@ -140,7 +144,7 @@ void WallpaperPage::Paint(ID2D1DeviceContext* context, const IslandPalette& pale
 
     if (count == 0) {
         const std::wstring folder = std::filesystem::path(wallpapers_->Folder()).filename().wstring();
-        drawText(!folder.empty() ? L"No images in " + folder : L"No images found", text_.Get(), layout.empty,
+        drawText(!folder.empty() ? Format(Tr(L"No images in {0}"), {folder}) : std::wstring(Tr(L"No images found")), text_.Get(), layout.empty,
                  palette.dim.Get());
     } else {
         const int current = wallpapers_->CurrentIndex();

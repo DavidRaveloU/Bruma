@@ -10,6 +10,7 @@
 #include <atomic>
 #include <thread>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/snip_geometry.h"
 #include "platform/focus.h"
@@ -24,6 +25,9 @@ using core::SnipMode;
 using core::SnipPoint;
 using core::SnipRect;
 namespace th = ui::theme;
+
+using core::i18n::Tr;
+using core::i18n::TrMark;
 
 namespace {
 
@@ -353,7 +357,7 @@ struct SnipTool::Impl {
     void DrawBar() {
         DrawRounded(s.bar.bar, 14.0f * s.scale, D2D1::ColorF(th::BarBg.r, th::BarBg.g, th::BarBg.b, 0.94f));
         DrawRounded(s.bar.bar, 14.0f * s.scale, th::BarBorder, true);
-        static const wchar_t* const kLabels[3] = {L"Region", L"Window", L"Screen"};
+        static const wchar_t* const kLabels[3] = {TrMark(L"Region"), TrMark(L"Window"), TrMark(L"Screen")};
         const SnipMode modes[3] = {SnipMode::Region, SnipMode::Window, SnipMode::Screen};
         for (int i = 0; i < core::kSnipButtonCount; ++i) {
             const SnipRect& rect = s.bar.button[i];
@@ -361,7 +365,7 @@ struct SnipTool::Impl {
             const bool hover = s.hoverButton == i;
             if (active) DrawRounded(rect, 9.0f * s.scale, th::AccentSoft);
             else if (hover) DrawRounded(rect, 9.0f * s.scale, th::HoverBg);
-            if (i < 3) DrawText(kLabels[i], s.label.Get(), rect, active || hover ? th::Text : th::TextDim);
+            if (i < 3) DrawText(Tr(kLabels[i]), s.label.Get(), rect, active || hover ? th::Text : th::TextDim);
             else DrawText(L"", s.icons.Get(), rect, hover ? th::Danger : th::TextDim);
         }
     }

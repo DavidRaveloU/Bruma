@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cwchar>
 
+#include "core/i18n.h"
 #include "core/marquee.h"
 #include "core/names.h"
 #include "core/privacy.h"
@@ -18,6 +19,8 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+
+using core::i18n::Tr;
 
 namespace {
 // How fast the collapsed island grows to a line of lyrics, in DIPs per millisecond, and
@@ -490,18 +493,18 @@ bool Bar::TipAt(float xDip, float yDip, std::wstring& text, D2D1_RECT_F& rect) c
     const Slot slot = SlotAt(xDip, yDip);
     const ui::BarLayout layout = Layout();
     switch (slot) {
-    case Slot::Power: text = L"Power"; rect = PowerHitRect(layout); return true;
-    case Slot::Clock: text = L"Calendar"; rect = layout.clock; return true;
-    case Slot::App: text = L"App menu"; rect = layout.appName; return true;
-    case Slot::Avatar: text = L"Account"; rect = layout.avatar; return true;
-    case Slot::Volume: text = L"Volume"; break;
-    case Slot::Network: text = L"Network"; break;
-    case Slot::Mic: text = L"Microphone"; break;
-    case Slot::Bluetooth: text = L"Bluetooth"; break;
-    case Slot::Settings: text = L"Control Center"; break;
-    case Slot::Battery: text = L"Battery"; break;
-    case Slot::Input: text = L"Keyboard layout"; break;
-    case Slot::Picker: text = L"Color picker"; break;
+    case Slot::Power: text = Tr(L"Power"); rect = PowerHitRect(layout); return true;
+    case Slot::Clock: text = Tr(L"Calendar"); rect = layout.clock; return true;
+    case Slot::App: text = Tr(L"App menu"); rect = layout.appName; return true;
+    case Slot::Avatar: text = Tr(L"Account"); rect = layout.avatar; return true;
+    case Slot::Volume: text = Tr(L"Volume"); break;
+    case Slot::Network: text = Tr(L"Network"); break;
+    case Slot::Mic: text = Tr(L"Microphone"); break;
+    case Slot::Bluetooth: text = Tr(L"Bluetooth"); break;
+    case Slot::Settings: text = Tr(L"Control Center"); break;
+    case Slot::Battery: text = Tr(L"Battery"); break;
+    case Slot::Input: text = Tr(L"Keyboard layout"); break;
+    case Slot::Picker: text = Tr(L"Color picker"); break;
     default: return false;
     }
     const int index = IndexAt(xDip, yDip);

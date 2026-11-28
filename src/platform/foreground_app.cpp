@@ -4,9 +4,12 @@
 #include <cwctype>
 #include <vector>
 
+#include "core/i18n.h"
 #include "core/names.h"
 
 namespace bruma::platform {
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -109,7 +112,7 @@ bool ForegroundApp::Poll() {
     std::wstring next;
     HWND target = window;
     if (windowClass == L"Progman" || windowClass == L"WorkerW") {
-        next = L"Desktop";
+        next = Tr(L"Desktop");
         target = nullptr;
     } else if (windowClass == L"Shell_TrayWnd" || windowClass == L"Shell_SecondaryTrayWnd") {
         return false;

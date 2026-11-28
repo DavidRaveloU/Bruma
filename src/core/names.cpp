@@ -1,9 +1,12 @@
 #include "core/names.h"
+#include "core/i18n.h"
 
 #include <cwctype>
 #include <vector>
 
 namespace bruma::core {
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -69,7 +72,7 @@ std::wstring Initials(const std::wstring& name) {
 }
 
 std::wstring AccountLabel(const std::wstring& principal) {
-    return principal.find(L'@') != std::wstring::npos ? L"Online account" : L"Local account";
+    return principal.find(L'@') != std::wstring::npos ? Tr(L"Online account") : Tr(L"Local account");
 }
 
 } // namespace bruma::core

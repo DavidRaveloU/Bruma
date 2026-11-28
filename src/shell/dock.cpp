@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "core/dock_model.h"
+#include "core/i18n.h"
 #include "core/log.h"
 #include "gfx/device.h"
 #include "gfx/surface.h"
@@ -40,6 +41,8 @@
 #include "ui/theme.h"
 
 namespace bruma::shell {
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -554,12 +557,12 @@ void Dock::Impl::OnContextMenu(int index, POINT) {
     preview.Hide();
 
     std::vector<MenuItem> rows;
-    rows.push_back({kOpen, item.running() ? L"Show" : L"Open"});
+    rows.push_back({kOpen, item.running() ? Tr(L"Show") : Tr(L"Open")});
     rows.push_back({0, L"", true});
-    rows.push_back({kPin, item.pinned ? L"Remove from Dock" : L"Keep in Dock"});
+    rows.push_back({kPin, item.pinned ? Tr(L"Remove from Dock") : Tr(L"Keep in Dock")});
     if (item.running()) {
         rows.push_back({0, L"", true});
-        MenuItem close{kClose, item.windows.size() > 1 ? L"Close all windows" : L"Close window"};
+        MenuItem close{kClose, item.windows.size() > 1 ? Tr(L"Close all windows") : Tr(L"Close window")};
         close.danger = true;
         rows.push_back(close);
     }

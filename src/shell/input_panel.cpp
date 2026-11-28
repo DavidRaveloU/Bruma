@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/i18n.h"
 #include "platform/app_launch.h"
 #include "platform/focus.h"
 #include "ui/primitives.h"
@@ -12,10 +13,13 @@ namespace bruma::shell {
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
 
+using core::i18n::Tr;
+using core::i18n::TrMark;
+
 namespace {
 
 constexpr wchar_t kClassName[] = L"BrumaInput";
-constexpr wchar_t kSettingsLabel[] = L"Language settings\u2026";
+constexpr const wchar_t* kSettingsLabel = TrMark(L"Language settings\u2026");
 constexpr wchar_t kSettingsPage[] = L"ms-settings:regionlanguage";
 
 constexpr float kRadius = 10.0f;
@@ -157,7 +161,7 @@ void InputPanel::Paint() {
             const bool hot = hover_ == static_cast<int>(i);
             if (hot) ui::FillPill(context, hover.Get(), ui::RoundedRect(row, kRowRadius));
             const bool isLayout = i < layouts_.size();
-            const std::wstring label = isLayout ? layouts_[i].name : std::wstring(kSettingsLabel);
+            const std::wstring label = isLayout ? layouts_[i].name : std::wstring(Tr(kSettingsLabel));
             context->DrawText(label.c_str(), static_cast<UINT32>(label.size()), label_.Get(),
                               D2D1::RectF(row.left + kRowTextInset, row.top,
                                           row.right - kRowTextInset - kTickWidth, row.bottom),
