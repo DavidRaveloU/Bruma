@@ -168,6 +168,7 @@ add_library(bruma_shell STATIC
     src/shell/control_center.cpp
     src/shell/network_panel.cpp
     src/shell/toast_banner.cpp
+    src/shell/tooltip.cpp
     src/shell/power_panel.cpp
     src/shell/dock.cpp
     src/shell/dock_preview.cpp

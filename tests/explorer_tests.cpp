@@ -15,6 +15,7 @@
 #include "check.h"
 #include "core/explorer_commands.h"
 #include "core/explorer_session.h"
+#include "core/tooltip_place.h"
 #include "core/file_plan.h"
 #include "core/explorer_tabs.h"
 #include "core/fs_list.h"
@@ -602,6 +603,23 @@ void MoveTabsTest() {
     }
 }
 
+void TooltipPlaceTests() {
+    using bruma::core::PlaceTooltip;
+    using bruma::core::TipRect;
+    const TipRect screen{0, 0, 1000, 800};
+    // under the control, centred
+    TipRect t = PlaceTooltip({100, 100, 140, 130}, 60, 20, screen, 6);
+    CHECK(t.left == 90 && t.top == 136 && t.right == 150 && t.bottom == 156);
+    // no room below: above it
+    t = PlaceTooltip({100, 770, 140, 790}, 60, 20, screen, 6);
+    CHECK(t.top == 744 && t.bottom == 764);
+    // never past a side
+    t = PlaceTooltip({0, 100, 10, 120}, 60, 20, screen, 6);
+    CHECK(t.left == 0);
+    t = PlaceTooltip({990, 100, 1000, 120}, 60, 20, screen, 6);
+    CHECK(t.right == 1000);
+}
+
 void ExplorerLayoutTests() {
     using namespace bruma::ui;
     auto inside = [](const D2D1_RECT_F& r, float w, float h) {
@@ -615,13 +633,14 @@ void ExplorerLayoutTests() {
         for (float h : {240.0f, 400.0f, 900.0f, 2160.0f}) {
             for (bool wanted : {true, false}) {
                 const ExplorerLayout l = ComputeExplorerLayout(w, h, wanted);
-                for (const D2D1_RECT_F* r : {&l.tabs, &l.back, &l.forward, &l.up, &l.address, &l.filter, &l.sidebar,
+                for (const D2D1_RECT_F* r : {&l.tabs, &l.back, &l.forward, &l.up, &l.view, &l.address, &l.filter, &l.sidebar,
                                               &l.content, &l.header, &l.list, &l.status}) {
                     CHECK(inside(*r, w, h));
                 }
                 CHECK(l.address.right - l.address.left >= kExplorerAddressMinWDip);
                 CHECK(!overlap(l.back, l.forward) && !overlap(l.forward, l.up) && !overlap(l.up, l.address));
                 CHECK(!l.filterShown || !overlap(l.address, l.filter));
+                CHECK(!overlap(l.address, l.view) && !overlap(l.view, l.filter));
                 CHECK(!l.sidebarShown || !overlap(l.sidebar, l.content));
                 CHECK(l.sidebarShown == (wanted && w >= kExplorerSidebarMinWindowDip));
                 CHECK(!overlap(l.tabs, l.address) && !overlap(l.tabs, l.content));
@@ -1234,6 +1253,7 @@ void RunExplorerTests() {
     TabsAndCommandsTests();
     MoveTabsTest();
     ExplorerLayoutTests();
+    TooltipPlaceTests();
     FileIconTests();
     SessionTests();
     BandTests();

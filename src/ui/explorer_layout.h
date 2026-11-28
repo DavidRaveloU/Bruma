@@ -26,6 +26,7 @@ struct ExplorerLayout {
     D2D1_RECT_F tabs{};
     D2D1_RECT_F minimize{}, maximize{}, closeBtn{}; // the window buttons: the window has no system title bar
     D2D1_RECT_F back{}, forward{}, up{};
+    D2D1_RECT_F view{};       // the button that picks how the folder is shown
     D2D1_RECT_F address{};
     D2D1_RECT_F filter{};     // empty (zero width) when the window is too narrow
     D2D1_RECT_F sidebar{};    // empty when hidden

@@ -42,6 +42,7 @@
 #include "platform/known_folders.h"
 #include "platform/recycle_bin.h"
 #include "platform/shell_menu.h"
+#include "shell/tooltip.h"
 #include "ui/explorer_layout.h"
 #include "ui/list_layout.h"
 #include "ui/theme.h"
@@ -197,6 +198,8 @@ struct Explorer::Impl {
     ComPtr<IDWriteFactory> dwrite;
     gfx::Device device;
     bool deviceReady = false;
+    Tooltip tip;
+    bool tipReady = false;
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
     std::atomic<int> tasks{0}; // background operations still running
@@ -364,6 +367,7 @@ struct Explorer::Impl {
     // ================================================================ windows
     void OpenWindow(const std::wstring& requested) {
         if (!deviceReady) deviceReady = device.Create();
+        if (deviceReady && !tipReady) tipReady = tip.Create(device, instance);
         if (!deviceReady) {
             core::Log(L"explorer: no graphics device");
             return;
@@ -982,6 +986,7 @@ struct Explorer::Impl {
         button(l.forward, L"", tab.history.CanForward());
         button(l.up, L"", !Path(w).empty());
 
+        button(l.view, L"", true);
         fill(l.address, kPillRadius, th::GroupBg);
         if (w.focus == Focus::Address) {
             DrawEdit(c, b, w.addressEdit, l.address, font.Get(), true);
@@ -1686,6 +1691,88 @@ struct Explorer::Impl {
         if (chosen >= 1 && chosen <= 8) Execute(w, commands[chosen - 1]);
     }
 
+    // The view button: a menu of the ways to show the folder, the current one ticked.
+    void ShowViewMenu(Win& w) {
+        const ui::ExplorerLayout l = Layout(w);
+        const float scale = w.dpi / 96.0f;
+        POINT at{static_cast<LONG>(l.view.left * scale), static_cast<LONG>(l.view.bottom * scale)};
+        ClientToScreen(w.hwnd, &at);
+        const core::ViewMode now = Tab(w).view;
+        HMENU menu = CreatePopupMenu();
+        const auto item = [&](UINT id, const wchar_t* label, core::ViewMode mode) {
+            AppendMenuW(menu, MF_STRING | (now == mode ? MF_CHECKED : 0), id, label);
+        };
+        item(1, L"Details", core::ViewMode::Details);
+        item(2, L"Icons", core::ViewMode::Grid);
+        UINT chosen = 0;
+        Busy(w, [&] { chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, w.hwnd, nullptr)); });
+        DestroyMenu(menu);
+        if (chosen == 1) Execute(w, ExplorerCommand::ViewDetails);
+        if (chosen == 2) Execute(w, ExplorerCommand::ViewGrid);
+    }
+
+    // What the pointer is resting on, if it has a name worth showing: text, its hotkey, and the control's
+    // rectangle (DIPs, client space).
+    struct Tip {
+        std::wstring text, hint;
+        D2D1_RECT_F rect{};
+    };
+    Tip TipAt(Win& w, float x, float y) {
+        const ui::ExplorerLayout l = Layout(w);
+        const auto cmd = [&](const D2D1_RECT_F& r, const wchar_t* text, ExplorerCommand c) {
+            return Tip{text, std::wstring(core::InfoFor(c).defaultKeys), r};
+        };
+        if (Inside(l.back, x, y)) return cmd(l.back, L"Back", ExplorerCommand::Back);
+        if (Inside(l.forward, x, y)) return cmd(l.forward, L"Forward", ExplorerCommand::Forward);
+        if (Inside(l.up, x, y)) return cmd(l.up, L"Go to parent folder", ExplorerCommand::Up);
+        if (Inside(l.view, x, y)) return {L"Change view", L"", l.view};
+        if (l.filterShown && Inside(l.filter, x, y)) return cmd(l.filter, L"Filter this folder", ExplorerCommand::FocusFilter);
+        if (Inside(l.address, x, y) && w.focus != Focus::Address) return cmd(l.address, L"Edit address", ExplorerCommand::FocusAddress);
+        if (Inside(l.minimize, x, y)) return {L"Minimize", L"", l.minimize};
+        if (Inside(l.maximize, x, y)) return {IsZoomed(w.hwnd) ? L"Restore" : L"Maximize", L"", l.maximize};
+        if (Inside(l.closeBtn, x, y)) return {L"Close", L"Alt+F4", l.closeBtn};
+        if (Inside(l.header, x, y) && Tab(w).view == core::ViewMode::Details) {
+            const D2D1_RECT_F box = D2D1::RectF(l.header.left, l.header.top, l.header.left + 38.0f, l.header.bottom);
+            if (Inside(box, x, y)) {
+                const bool all = !w.view.empty() && w.sel.SelectedCount() >= w.view.size();
+                return cmd(box, all ? L"Clear selection" : L"Select all", ExplorerCommand::SelectAll);
+            }
+            const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
+            float edge = l.header.left;
+            const auto column = [&](float width, const wchar_t* text, ExplorerCommand c) -> Tip {
+                const D2D1_RECT_F r = D2D1::RectF(edge, l.header.top, edge + width, l.header.bottom);
+                edge += width;
+                return Inside(r, x, y) ? cmd(r, text, c) : Tip{};
+            };
+            Tip t = column(cols.name, L"Sort by name", ExplorerCommand::SortByName);
+            const Tip m = column(cols.modified, L"Sort by date", ExplorerCommand::SortByDate);
+            const Tip ty = column(cols.type, L"Sort by type", ExplorerCommand::SortByType);
+            const Tip sz = column(cols.size, L"Sort by size", ExplorerCommand::SortBySize);
+            for (const Tip* c : {&m, &ty, &sz}) {
+                if (t.text.empty()) t = *c;
+            }
+            return t;
+        }
+        if (l.sidebarShown && Inside(l.sidebar, x, y)) {
+            for (std::size_t i = 0; i < w.side.size(); ++i) {
+                const D2D1_RECT_F r = SideRowRect(w, l, i);
+                if (w.side[i].glyph && Inside(r, x, y) && w.side[i].path.rfind(L"::", 0) != 0) return {w.side[i].path, L"", r};
+            }
+        }
+        return {};
+    }
+
+    void UpdateTip(Win& w, float x, float y) {
+        if (!tipReady) return;
+        const Tip t = TipAt(w, x, y);
+        const float scale = w.dpi / 96.0f;
+        POINT origin{0, 0};
+        ClientToScreen(w.hwnd, &origin);
+        const RECT screen{origin.x + static_cast<LONG>(t.rect.left * scale), origin.y + static_cast<LONG>(t.rect.top * scale),
+                          origin.x + static_cast<LONG>(t.rect.right * scale), origin.y + static_cast<LONG>(t.rect.bottom * scale)};
+        tip.Hover(t.text, t.hint, screen);
+    }
+
     // ================================================================ drag and drop
     struct DropAim {
         std::wstring folder; // where dropped files would go
@@ -2022,6 +2109,7 @@ struct Explorer::Impl {
             }
             return Execute(w, ExplorerCommand::FocusAddress);
         }
+        if (Inside(l.view, x, y)) return ShowViewMenu(w);
         if (l.filterShown && Inside(l.filter, x, y)) return Execute(w, ExplorerCommand::FocusFilter);
         if (l.sidebarShown && Inside(l.sidebar, x, y)) {
             for (std::size_t i = 0; i < w.side.size(); ++i) {
@@ -2096,6 +2184,12 @@ struct Explorer::Impl {
         { // while the shell's context menu is open it draws its items and submenus through this window
             std::intptr_t answer = 0;
             if (platform::ForwardShellMenuMessage(message, wParam, lParam, &answer)) return static_cast<LRESULT>(answer);
+        }
+        switch (message) {
+        case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_KEYDOWN: case WM_MOUSEWHEEL: case WM_KILLFOCUS:
+            if (tipReady) tip.Hide();
+            break;
+        default: break;
         }
         switch (message) {
         case WM_ERASEBKGND: return 1;
@@ -2245,6 +2339,7 @@ struct Explorer::Impl {
                 w.captionHover = caption;
                 Paint(w);
             }
+            UpdateTip(w, mx, my);
             return 0;
         }
         case WM_LBUTTONUP:
@@ -2263,6 +2358,7 @@ struct Explorer::Impl {
             }
             return 0;
         case WM_MOUSELEAVE:
+            tip.Hide();
             w.tracking = false;
             if (w.hoverRow != -1 || w.captionHover != 0) {
                 w.hoverRow = -1;

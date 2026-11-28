@@ -33,8 +33,9 @@ ExplorerLayout ComputeExplorerLayout(float w, float h, bool sidebarWanted) {
 
     l.filterShown = w >= kExplorerFilterMinWindowDip;
     const float filterW = l.filterShown ? kExplorerFilterWDip : 0.0f;
-    const float addrRight = l.filterShown ? right - filterW - g : right;
-    l.address = Rect(x, by, addrRight, by + kExplorerButtonDip);
+    const float viewRight = l.filterShown ? right - filterW - g : right;
+    l.view = Rect(viewRight - kExplorerButtonDip, by, viewRight, by + kExplorerButtonDip);
+    l.address = Rect(x, by, l.view.left - g, by + kExplorerButtonDip);
     if (l.filterShown) l.filter = Rect(right - filterW, by, right, by + kExplorerButtonDip);
 
     const float bodyTop = tbBottom + g;
