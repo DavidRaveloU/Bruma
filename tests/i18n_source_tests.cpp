@@ -277,7 +277,6 @@ void RunI18nSourceTests() {
         }
     }
 
-    if (!GetEnvironmentVariableW(L"BRUMA_I18N_AUDIT", nullptr, 0)) return; // on while the strings are being moved over
     // Nothing that reads like text is left outside the catalog, except what tests/i18n_allow.txt says is not for translation.
     const std::set<std::wstring> allowed = LoadAllowList();
     std::set<std::wstring> reported;

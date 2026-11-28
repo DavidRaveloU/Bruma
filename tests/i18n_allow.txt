@@ -1,4 +1,221 @@
 # Wide literals that read like text but are not for translation: product and technology names, protocol
 # words, file formats. One per line, exactly as the text is (after unescaping); lines starting with # are ignored.
 # A text the user reads does NOT go here: wrap it in Tr/TrMark/TrN instead.
+# Lines are taken literally, spaces included.
 Bruma
+# Display names of shortcuts: the command table looks them up, so they stay as written.
+Alt+Left
+Alt+Right
+Alt+Up
+Alt+Home
+Alt+F4
+Ctrl+L
+Ctrl+F
+Ctrl+T
+Ctrl+W
+Ctrl+Shift+T
+Ctrl+Tab
+Ctrl+Shift+Tab
+Ctrl+Shift+K
+Ctrl+N
+Ctrl+H
+Ctrl+B
+Ctrl+1
+Ctrl+2
+Ctrl+3
+Ctrl+4
+Ctrl+5
+Ctrl+F1
+Ctrl+F2
+Ctrl+F3
+Ctrl+F4
+Ctrl+A
+Ctrl+Shift+A
+Ctrl+Enter
+Ctrl+C
+Ctrl+X
+Ctrl+V
+Shift+Delete
+Ctrl+Shift+N
+Ctrl+Alt+N
+Ctrl+Z
+Ctrl+Shift+C
+Ctrl+,
+Ctrl+
+Shift+
+Alt+
+Esc
+Enter
+Delete
+Left
+Right
+Up
+Down
+Tab
+# Registry, system and window class names, protocol and command-line pieces.
+Apartment
+ThreadingModel
+Preferred DropEffect
+ProgramFiles
+ProgramFiles(x86)
+ProgramData
+CabinetWClass
+BrumaExplorerMessage
+Hidden
+HideFileExt
+ShowSuperHidden
+ShellState
+ --choose 
+BrumaBar
+DeviceDisconnect
+DeviceConnect
+Id
+VisualElements
+Square44x44Logo
+Square150x150Logo
+SmallLogo
+Logo
+Description
+read me
+release notes
+notas de la version
+Operating System
+Progman
+WorkerW
+AppsUseLightTheme
+SystemUsesLightTheme
+ImmersiveColorSet
+System.AppUserModel.PackageInstallPath
+System.AppUserModel.PackageFullName
+System.Link.TargetParsingPath
+System.Link.Arguments
+BrumaClipboard
+CanIncludeInClipboardHistory
+ExcludeClipboardContentFromMonitorProcessing
+BrumaDesktopHop
+VirtualDesktopIDs
+did not arrive
+CurrentVirtualDesktop
+Windows
+ProductName
+FileDescription
+ApplicationFrameWindow
+Windows.UI.Core.CoreWindow
+Screenshots
+BrumaExplorerWindow
+ShowBanner
+BrumaBannerRepair
+ and the sound switch
+TaskbarCreated
+TrayNotifyWnd
+MMTaskbarEnabled
+BrumaTaskbarRepair
+TraySettings
+was on
+was off
+Programs
+DisplayName
+DisplayVersion
+Publisher
+InstallLocation
+DisplayIcon
+UninstallString
+BrumaSetup
+BrumaAppMenu
+ddd d MMM
+BrumaPickMsg
+BrumaPick
+BrumaDock
+BrumaDockPreview
+BrumaInput
+BrumaIsland
+Segoe UI Symbol
+BrumaPopupMenu
+BrumaSnipMsg
+BrumaSnip
+BrumaSnipThumb
+ (clipboard only)
+ (saved)
+BrumaToast
+BrumaTooltip
+BrumaTray
+ (too early to announce)
+BluetoothLE#
+System.Devices.Aep.IsConnected
+System.Devices.Aep.IsPaired
+CurrentBrightness
+WmiMonitorBrightnessMethods
+WmiSetBrightness
+Timeout
+Brightness
+LastUsedTimeStop
+LastUsedTimeStart
+NonPackaged
+Bruma Spotify
+Authorization: Bearer 
+BrumaAccount
+BrumaBattery
+BrumaBluetooth
+BrumaBluetoothMenu
+ForegroundStaging
+BrumaCalendar
+BrumaControlCenter
+BrumaNetwork
+BrumaNetworkField
+BrumaNetworkMenu
+BrumaPower
+BrumaSpotlightMsg
+BrumaSpotlight
+BrumaVolume
+bruma-timers 1
+# Words used to clean song titles for the lyrics search, and search aliases that are never shown.
+with
+from
+ - topic
+ feat
+ ft.
+ ft
+ featuring 
+update bruma software update actualizar actualizacion upgrade
+ files file explorer explorador archivos carpetas folders bruma 
+# Technology and feature names.
+Wi-Fi
+Spotlight
+# Names of Windows' own calls and fonts.
+CreateSurface
+BeginDraw
+As(ID2D1DeviceContext)
+context EndDraw
+surface EndDraw
+Segoe UI Variable Text
+Segoe Fluent Icons
+# Noise words, command-line pieces, registry value names and log-only words.
+with 
+from 
+ ft 
+" --choose "
+" --repair-banners
+" --uninstall
+" & rmdir "
+NoModify
+NoRepair
+End
+not ready to pair
+not paired
+already paired
+connection rejected
+too many connections
+hardware failure
+authentication timeout
+authentication not allowed
+authentication failure
+no supported profiles
+protection level could not be met
+access denied
+invalid ceremony data
+pairing canceled
+operation already in progress
+required handler not registered
+rejected by handler
+remote device has association
+already unpaired
