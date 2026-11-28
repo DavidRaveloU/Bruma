@@ -123,6 +123,7 @@ add_library(bruma_platform STATIC
     src/platform/file_ops.cpp
     src/platform/file_clipboard.cpp
     src/platform/file_drag.cpp
+    src/platform/shell_menu.cpp
 )
 
 add_library(bruma_gfx STATIC

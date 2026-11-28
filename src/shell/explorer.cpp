@@ -40,6 +40,7 @@
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
 #include "platform/known_folders.h"
+#include "platform/shell_menu.h"
 #include "ui/explorer_layout.h"
 #include "ui/list_layout.h"
 #include "ui/theme.h"
@@ -249,6 +250,14 @@ struct Explorer::Impl {
     // ================================================================ thread
     void Run(std::atomic<bool>& ready) {
         const HRESULT com = OleInitialize(nullptr); // drag and drop needs OLE, not just COM
+        // The menus Windows draws (the shell's context menu) follow the dark window. shortcut: these two
+        // uxtheme ordinals are undocumented (Windows 10 1903+), so they are looked up and skipped if absent.
+        if (HMODULE theme = LoadLibraryW(L"uxtheme.dll")) {
+            using SetPreferredAppMode = int(WINAPI*)(int);
+            using FlushMenuThemes = void(WINAPI*)();
+            if (auto setMode = reinterpret_cast<SetPreferredAppMode>(GetProcAddress(theme, MAKEINTRESOURCEA(135)))) setMode(2 /* ForceDark */);
+            if (auto flush = reinterpret_cast<FlushMenuThemes>(GetProcAddress(theme, MAKEINTRESOURCEA(136)))) flush();
+        }
         DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                             reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()));
         const auto registerClass = [&](const wchar_t* name, WNDPROC proc, UINT style) {
@@ -1478,6 +1487,64 @@ struct Explorer::Impl {
         Finish(w, result, L"Renamed to " + name, name);
     }
 
+    // ================================================================ context menu
+    // Right click, the menu key or Shift+F10. On an item it is the shell's own menu (so Open with, Send to,
+    // Properties and whatever other programs add are there); the commands the shell would do its own
+    // way come back and go through ours. On empty space it is a short menu of the explorer's commands.
+    void ShowContextMenu(Win& w, POINT screen, bool fromKeyboard) {
+        if (w.focus == Focus::Rename) CancelRename(w);
+        POINT client = screen;
+        ScreenToClient(w.hwnd, &client);
+        const float scale = w.dpi / 96.0f;
+        const int row = fromKeyboard ? static_cast<int>(w.sel.Focus())
+                                     : RowAt(w, static_cast<float>(client.x) / scale, static_cast<float>(client.y) / scale);
+        w.focus = Focus::List;
+        const bool onItem = row >= 0 && static_cast<std::size_t>(row) < w.view.size() && !Path(w).empty();
+        if (!onItem) return BackgroundMenu(w, screen);
+
+        if (!w.sel.IsSelected(static_cast<std::size_t>(row))) w.sel.Click(static_cast<std::size_t>(row)); // as Explorer does
+        Paint(w);
+        const std::vector<std::wstring> paths = SelectedPaths(w);
+        std::wstring verb;
+        Busy(w, [&] {
+            verb = platform::ShowShellMenu(w.hwnd, paths, screen.x, screen.y, GetKeyState(VK_SHIFT) < 0,
+                                           {L"cut", L"copy", L"delete", L"rename", L"open"});
+        });
+        if (verb == L"cut") CopyOrCut(w, true);
+        else if (verb == L"copy") CopyOrCut(w, false);
+        else if (verb == L"delete") DeleteSelection(w, false);
+        else if (verb == L"rename") StartRename(w);
+        else if (verb == L"open") OpenEntry(w, static_cast<std::size_t>(row), false);
+    }
+
+    void BackgroundMenu(Win& w, POINT screen) {
+        const bool inFolder = !Path(w).empty();
+        const bool filesOnClipboard = IsClipboardFormatAvailable(CF_HDROP) != 0;
+        HMENU menu = CreatePopupMenu();
+        if (!menu) return;
+        const auto item = [&](UINT id, const wchar_t* label, bool enabled) {
+            AppendMenuW(menu, MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED), id, label);
+        };
+        item(1, L"New folder", inFolder);
+        item(2, L"New file", inFolder);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        item(3, L"Paste", inFolder && filesOnClipboard);
+        item(4, L"Refresh", true);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        item(5, L"Copy path", inFolder);
+        item(6, L"Select all", true);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        item(7, L"Details view", true);
+        item(8, L"Icon view", true);
+        UINT chosen = 0;
+        Busy(w, [&] { chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, w.hwnd, nullptr)); });
+        DestroyMenu(menu);
+        static const ExplorerCommand commands[] = {ExplorerCommand::NewFolder, ExplorerCommand::NewFile, ExplorerCommand::Paste,
+                                                   ExplorerCommand::Refresh, ExplorerCommand::CopyPath, ExplorerCommand::SelectAll,
+                                                   ExplorerCommand::ViewDetails, ExplorerCommand::ViewGrid};
+        if (chosen >= 1 && chosen <= 8) Execute(w, commands[chosen - 1]);
+    }
+
     // ================================================================ drag and drop
     struct DropAim {
         std::wstring folder; // where dropped files would go
@@ -1857,6 +1924,10 @@ struct Explorer::Impl {
 
     LRESULT OnWindow(Win& w, UINT message, WPARAM wParam, LPARAM lParam) {
         const float scale = w.dpi / 96.0f;
+        { // while the shell's context menu is open it draws its items and submenus through this window
+            std::intptr_t answer = 0;
+            if (platform::ForwardShellMenuMessage(message, wParam, lParam, &answer)) return static_cast<LRESULT>(answer);
+        }
         switch (message) {
         case WM_ERASEBKGND: return 1;
         case WM_PAINT: {
@@ -1888,6 +1959,26 @@ struct Explorer::Impl {
             return 0;
         }
         case WM_DESTROY: platform::RevokeFileDrop(w.hwnd); break;
+        case WM_CONTEXTMENU: {
+            if (w.busy) return 0;
+            POINT at{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            const bool fromKeyboard = at.x == -1 && at.y == -1;
+            const ui::ExplorerLayout l = Layout(w);
+            if (fromKeyboard) { // the menu key: open it beside the row that has the focus
+                const ui::ListMetrics m = Metrics(w);
+                const std::size_t focus = static_cast<std::size_t>(std::max<long>(0, w.sel.Focus()));
+                const float top = l.list.top + ui::CellTop(m, focus, Tab(w).scroll) + m.cellHeight * 0.5f;
+                const float left = l.list.left + 6.0f + ui::CellLeft(m, focus) + 48.0f;
+                at = {static_cast<LONG>(left * scale), static_cast<LONG>(top * scale)};
+                ClientToScreen(w.hwnd, &at);
+            } else {
+                POINT client = at;
+                ScreenToClient(w.hwnd, &client);
+                if (!Inside(l.list, static_cast<float>(client.x) / scale, static_cast<float>(client.y) / scale)) break;
+            }
+            ShowContextMenu(w, at, fromKeyboard);
+            return 0;
+        }
         case kWmDrop: {
             std::unique_ptr<DropJob> job(reinterpret_cast<DropJob*>(lParam));
             if (w.busy) Note(w, L"Busy: the drop was not done");
