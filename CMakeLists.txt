@@ -119,6 +119,7 @@ add_library(bruma_platform STATIC
     src/platform/fs_watch.cpp
     src/platform/known_folders.cpp
     src/platform/file_icons.cpp
+    src/platform/file_ops.cpp
 )
 
 add_library(bruma_gfx STATIC

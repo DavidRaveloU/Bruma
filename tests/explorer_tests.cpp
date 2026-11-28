@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "core/selection.h"
 #include "core/text_edit.h"
 #include "platform/file_icons.h"
+#include "platform/file_ops.h"
 #include "platform/fs_enumerate.h"
 #include "platform/fs_watch.h"
 #include "platform/known_folders.h"
@@ -843,8 +845,18 @@ void FilePlanTests() {
     CHECK(UniqueName(L"noext", false, taken({L"noext"})) == L"noext (2)");
     CHECK(UniqueName(L"a.tar.gz", false, taken({L"a.tar.gz"})) == L"a.tar (2).gz");
 
+    // Folders the explorer refuses to delete, move or rename.
+    const std::vector<std::wstring> keep = {L"C:\\Windows", L"C:\\Users\\Ada", L"C:\\Program Files"};
+    CHECK(IsProtectedFolder(L"C:\\", keep) && IsProtectedFolder(L"d:", keep) && IsProtectedFolder(L"D:\\", keep));
+    CHECK(IsProtectedFolder(L"c:\\windows\\", keep) && IsProtectedFolder(L"C:\\USERS\\ADA", keep));
+    CHECK(!IsProtectedFolder(L"C:\\Windows\\Temp", keep) && !IsProtectedFolder(L"C:\\Users\\Ada\\Documents", keep));
+    CHECK(!IsProtectedFolder(L"C:\\Windows2", keep) && !IsProtectedFolder(L"C:\\Users", keep) && !IsProtectedFolder(L"", keep));
+    CHECK(IsProtectedFolder(L"\\\\srv\\share", keep) && IsProtectedFolder(L"\\\\srv\\share\\", keep));
+    CHECK(!IsProtectedFolder(L"\\\\srv\\share\\docs", keep));
+    CHECK(!IsProtectedFolder(L"C:\\Windows", {})); // the list is what the platform says
+
     // Planning a transfer.
-    const auto none = [](const std::wstring&) { return false; };
+    const auto none =[](const std::wstring&) { return false; };
     const std::vector<TransferSource> two = {{L"C:\\src\\a.txt", false}, {L"C:\\src\\docs", true}};
 
     TransferPlan p = PlanTransfer(TransferKind::Copy, two, L"C:\\dest", Conflict::Ask, none);
@@ -900,6 +912,124 @@ void FilePlanTests() {
     CHECK(!p.error.empty());
 }
 
+
+std::string Slurp(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+// Real file operations, only ever inside a scratch folder of this process.
+void FileOpsTests() {
+    namespace fs = std::filesystem;
+    using namespace bruma;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    {
+        Scratch s;
+        platform::OpOptions quiet;
+        quiet.unattended = true;
+        const fs::path src = s.dir / L"src", dst = s.dir / L"dst", other = s.dir / L"other";
+        fs::create_directories(src / L"tree" / L"inner");
+        fs::create_directories(dst);
+        fs::create_directories(other);
+        Touch(src / L"a.txt", "AAA");
+        Touch(src / L"b.txt", "BBB");
+        Touch(src / L"tree" / L"inner" / L"deep.txt", "DEEP");
+        Touch(other / L"a.txt", "NEW");
+        const auto item = [](const fs::path& source, const wchar_t* name, bool replace = false) {
+            return core::PlannedItem{source.wstring(), name, replace};
+        };
+
+        // Copy: the original stays, the copy has the same content; a folder comes with what is in it.
+        platform::OpResult r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"a.txt", L"a.txt")}, dst.wstring(), quiet);
+        CHECK(r.ok && r.error.empty());
+        CHECK(Slurp(dst / L"a.txt") == "AAA" && Slurp(src / L"a.txt") == "AAA");
+        r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"tree", L"tree")}, dst.wstring(), quiet);
+        CHECK(r.ok && Slurp(dst / L"tree" / L"inner" / L"deep.txt") == "DEEP" && fs::exists(src / L"tree" / L"inner"));
+        // The destination name is the planned one, not the source's.
+        r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"b.txt", L"b copy.txt")}, dst.wstring(), quiet);
+        CHECK(r.ok && Slurp(dst / L"b copy.txt") == "BBB");
+
+        // Move: the source is gone.
+        r = platform::TransferItems(core::TransferKind::Move, {item(src / L"b.txt", L"b.txt")}, dst.wstring(), quiet);
+        CHECK(r.ok && Slurp(dst / L"b.txt") == "BBB" && !fs::exists(src / L"b.txt"));
+
+        // A name that was taken after the plan was made is never overwritten: both survive.
+        r = platform::TransferItems(core::TransferKind::Copy, {item(other / L"a.txt", L"a.txt", false)}, dst.wstring(), quiet);
+        CHECK(r.ok && Slurp(dst / L"a.txt") == "AAA"); // the existing one is intact
+        std::size_t withA = 0;
+        std::string newcomer;
+        for (const auto& e : fs::directory_iterator(dst)) {
+            const std::wstring n = e.path().filename().wstring();
+            if (n != L"a.txt" && n.rfind(L"a", 0) == 0) {
+                ++withA;
+                newcomer = Slurp(e.path());
+            }
+        }
+        CHECK(withA == 1 && newcomer == "NEW");
+
+        // Replace overwrites, and only when the plan says so.
+        r = platform::TransferItems(core::TransferKind::Copy, {item(other / L"a.txt", L"a.txt", true)}, dst.wstring(), quiet);
+        CHECK(r.ok && Slurp(dst / L"a.txt") == "NEW" && Slurp(other / L"a.txt") == "NEW");
+
+        // Things that are not there, and nothing to do.
+        r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"ghost.txt", L"ghost.txt")}, dst.wstring(), quiet);
+        CHECK(!r.ok && !r.error.empty() && !fs::exists(dst / L"ghost.txt"));
+        r = platform::TransferItems(core::TransferKind::Copy, {item(src / L"a.txt", L"a.txt")}, (s.dir / L"nowhere").wstring(), quiet);
+        CHECK(!r.ok && !r.error.empty());
+        CHECK(platform::TransferItems(core::TransferKind::Copy, {}, dst.wstring(), quiet).ok);
+
+        // Rename.
+        r = platform::RenameItem((dst / L"b copy.txt").wstring(), L"renamed.txt", quiet);
+        CHECK(r.ok && Slurp(dst / L"renamed.txt") == "BBB" && !fs::exists(dst / L"b copy.txt"));
+        r = platform::RenameItem((dst / L"renamed.txt").wstring(), L"RENAMED.txt", quiet); // only the case changes
+        CHECK(r.ok);
+        bool upper = false;
+        for (const auto& e : fs::directory_iterator(dst)) upper = upper || e.path().filename() == L"RENAMED.txt";
+        CHECK(upper);
+        r = platform::RenameItem((dst / L"RENAMED.txt").wstring(), L"a.txt", quiet); // onto another item
+        CHECK(!r.ok && !r.error.empty() && Slurp(dst / L"a.txt") == "NEW" && fs::exists(dst / L"RENAMED.txt"));
+        r = platform::RenameItem((dst / L"RENAMED.txt").wstring(), L"bad|name.txt", quiet);
+        CHECK(!r.ok && fs::exists(dst / L"RENAMED.txt"));
+        r = platform::RenameItem((dst / L"ghost.txt").wstring(), L"x.txt", quiet);
+        CHECK(!r.ok);
+
+        // Create: a new item, never an existing one.
+        r = platform::CreateFolder(dst.wstring(), L"New folder");
+        CHECK(r.ok && fs::is_directory(dst / L"New folder"));
+        CHECK(!platform::CreateFolder(dst.wstring(), L"New folder").ok);
+        Touch(dst / L"keep.txt", "KEEP");
+        CHECK(!platform::CreateEmptyFile(dst.wstring(), L"keep.txt").ok && Slurp(dst / L"keep.txt") == "KEEP");
+        CHECK(platform::CreateEmptyFile(dst.wstring(), L"fresh.txt").ok && fs::exists(dst / L"fresh.txt") && fs::file_size(dst / L"fresh.txt") == 0);
+        CHECK(!platform::CreateEmptyFile(dst.wstring(), L"con").ok && !platform::CreateFolder(dst.wstring(), L"a:b").ok);
+
+        // The guard: a protected folder is refused by every destructive call, and still stands after.
+        const fs::path guarded = s.dir / L"guarded";
+        fs::create_directories(guarded);
+        Touch(guarded / L"inside.txt", "IN");
+        platform::AddProtectedFolder(guarded.wstring());
+        const auto& keep = platform::ProtectedFolders();
+        CHECK(std::find(keep.begin(), keep.end(), guarded.wstring()) != keep.end());
+        CHECK(!platform::TrashItems({guarded.wstring()}, quiet).ok);
+        CHECK(!platform::DeleteItemsPermanently({guarded.wstring()}, quiet).ok);
+        CHECK(!platform::RenameItem(guarded.wstring(), L"moved", quiet).ok);
+        r = platform::TransferItems(core::TransferKind::Move, {item(guarded, L"guarded")}, dst.wstring(), quiet);
+        CHECK(!r.ok && r.hr == E_ACCESSDENIED);
+        CHECK(Slurp(guarded / L"inside.txt") == "IN" && !fs::exists(dst / L"guarded") && !fs::exists(s.dir / L"moved"));
+        // What is inside a protected folder is the user's to change.
+        CHECK(platform::DeleteItemsPermanently({(guarded / L"inside.txt").wstring()}, quiet).ok && !fs::exists(guarded / L"inside.txt"));
+
+        // Delete: to the Recycle Bin, and for good.
+        Touch(dst / L"bin.txt", "BIN");
+        r = platform::TrashItems({(dst / L"bin.txt").wstring()}, quiet);
+        CHECK(r.ok && !fs::exists(dst / L"bin.txt"));
+        Touch(dst / L"gone.txt", "GONE");
+        CHECK(platform::DeleteItemsPermanently({(dst / L"gone.txt").wstring()}, quiet).ok && !fs::exists(dst / L"gone.txt"));
+        CHECK(!platform::TrashItems({(dst / L"gone.txt").wstring()}, quiet).ok); // already gone
+        CHECK(platform::TrashItems({}, quiet).ok);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+}
+
 } // namespace
 
 void RunExplorerTests() {
@@ -917,4 +1047,5 @@ void RunExplorerTests() {
     SessionTests();
     BandTests();
     FilePlanTests();
+    FileOpsTests();
 }

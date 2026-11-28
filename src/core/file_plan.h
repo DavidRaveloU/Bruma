@@ -24,6 +24,12 @@ std::size_t StemLength(const std::wstring& name, bool dir);
 // before a file's extension. `taken` should compare the way the file system does (ignoring case).
 std::wstring UniqueName(const std::wstring& name, bool dir, const std::function<bool(const std::wstring&)>& taken);
 
+// True for a folder that must never be deleted, moved or renamed from the explorer: a drive root,
+// a network share root, or one of `protectedFolders` (the Windows folder, Program Files, the user
+// profile and the folders that hold it; the platform supplies them). Only the folder itself counts:
+// what is inside it is the user's to change. Ignores case and a trailing backslash.
+bool IsProtectedFolder(const std::wstring& path, const std::vector<std::wstring>& protectedFolders);
+
 enum class TransferKind { Copy, Move };
 
 // What to do when the destination already has an item with the same name.

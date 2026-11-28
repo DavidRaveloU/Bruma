@@ -63,6 +63,20 @@ std::wstring NameProblem(const std::wstring& name) {
     return {};
 }
 
+bool IsProtectedFolder(const std::wstring& path, const std::vector<std::wstring>& protectedFolders) {
+    const std::wstring p = Lower(TrimSlashes(path));
+    if (p.empty()) return false;
+    if (p.size() <= 3 && p.size() >= 2 && p[1] == L':') return true; // "c:" or "c:\\"
+    if (p.rfind(L"\\\\", 0) == 0) { // a share root has no separator after "\\\\server\\share"
+        const std::size_t server = p.find(L'\\', 2);
+        return server == std::wstring::npos || p.find(L'\\', server + 1) == std::wstring::npos;
+    }
+    for (const std::wstring& f : protectedFolders) {
+        if (!f.empty() && Lower(TrimSlashes(f)) == p) return true;
+    }
+    return false;
+}
+
 std::size_t StemLength(const std::wstring& name, bool dir) {
     if (dir) return name.size();
     const std::size_t dot = name.rfind(L'.');
