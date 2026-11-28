@@ -7,19 +7,19 @@ namespace bruma::ui {
 // top (with the window buttons at its right end, since the frame is our own), a toolbar with a pill address field, a sidebar card on the left and the folder card beside
 // it, whose header row holds the column titles. The window passes its client size and gets every
 // rectangle back; painting and hit-testing both read these, so the two never disagree.
-inline constexpr float kExplorerMarginDip = 10.0f;     // window edge to the cards
-inline constexpr float kExplorerGapDip = 8.0f;         // between cards
-inline constexpr float kExplorerTabHDip = 34.0f;
-inline constexpr float kExplorerToolbarHDip = 40.0f;
-inline constexpr float kExplorerButtonDip = 32.0f;     // back / forward / up
-inline constexpr float kExplorerSidebarWDip = 208.0f;
+inline constexpr float kExplorerMarginDip = 6.0f;      // window edge to the cards
+inline constexpr float kExplorerGapDip = 4.0f;         // between cards
+inline constexpr float kExplorerTabHDip = 28.0f;
+inline constexpr float kExplorerToolbarHDip = 32.0f;
+inline constexpr float kExplorerButtonDip = 26.0f;     // back / forward / up
+inline constexpr float kExplorerSidebarWDip = 176.0f;
 inline constexpr float kExplorerSidebarMinWindowDip = 640.0f; // narrower windows drop the sidebar
-inline constexpr float kExplorerHeaderHDip = 30.0f;
-inline constexpr float kExplorerStatusHDip = 26.0f;
-inline constexpr float kExplorerFilterWDip = 180.0f;
+inline constexpr float kExplorerHeaderHDip = 24.0f;
+inline constexpr float kExplorerStatusHDip = 22.0f;
+inline constexpr float kExplorerFilterWDip = 150.0f;
 inline constexpr float kExplorerFilterMinWindowDip = 480.0f; // narrower windows drop the filter field
 inline constexpr float kExplorerAddressMinWDip = 96.0f;
-inline constexpr float kExplorerCaptionBtnWDip = 46.0f; // minimize / maximize / close, flush with the top-right corner
+inline constexpr float kExplorerCaptionBtnWDip = 40.0f; // minimize / maximize / close, flush with the top-right corner
 inline constexpr float kExplorerCaptionHDip = kExplorerMarginDip + kExplorerTabHDip;
 
 struct ExplorerLayout {

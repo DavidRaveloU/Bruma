@@ -63,16 +63,16 @@ constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
 constexpr UINT kWmDrop = WM_APP + 6;    // lParam: new DropJob* (files dropped on a window)
 constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
 constexpr UINT kWmTask = WM_APP + 7;    // lParam: new std::function<void()>* (a background operation finished: run its last step here)
-constexpr float kIconDip = 20.0f;
-constexpr float kGridCellW = 116.0f;
-constexpr float kGridCellH = 120.0f;
-constexpr float kThumbDip = 76.0f;
+constexpr float kIconDip = 16.0f;
+constexpr float kGridCellW = 96.0f;
+constexpr float kGridCellH = 98.0f;
+constexpr float kThumbDip = 60.0f;
 
-constexpr float kRowDip = 28.0f;
-constexpr float kSideRowDip = 30.0f;
-constexpr float kSideHeaderDip = 28.0f;
-constexpr float kRadius = 12.0f;
-constexpr float kPillRadius = 16.0f;
+constexpr float kRowDip = 22.0f;
+constexpr float kSideRowDip = 24.0f;
+constexpr float kSideHeaderDip = 22.0f;
+constexpr float kRadius = 8.0f;
+constexpr float kPillRadius = 13.0f;
 
 enum class Focus { List, Address, Filter, Rename };
 
@@ -462,16 +462,16 @@ struct Explorer::Impl {
             out->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         };
-        make(th::UiFont, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, font);
-        make(th::UiFont, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, fontBold);
-        make(th::UiFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, fontSmall);
+        make(th::UiFont, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, font);
+        make(th::UiFont, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, fontBold);
+        make(th::UiFont, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, fontSmall);
         make(th::UiFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, fontGrid);
         if (fontGrid) {
             fontGrid->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
             fontGrid->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             fontGrid->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         }
-        make(th::IconFont, 16.0f, DWRITE_FONT_WEIGHT_NORMAL, iconFont);
+        make(th::IconFont, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, iconFont);
         make(th::IconFont, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, iconFontSmall);
         if (!(font && fontBold && fontSmall && fontGrid && iconFont && iconFontSmall)) {
             core::Log(L"explorer: fonts could not be created");
