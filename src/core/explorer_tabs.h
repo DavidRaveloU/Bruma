@@ -8,7 +8,9 @@
 
 namespace bruma::core {
 
-enum class ViewMode { Details, Grid };
+enum class ViewMode { Details, Grid, GridLarge, GridXL, Carousel };
+// The three icon sizes share one layout; Details and Carousel show the folder as rows.
+inline bool IsIconView(ViewMode mode) { return mode == ViewMode::Grid || mode == ViewMode::GridLarge || mode == ViewMode::GridXL; }
 
 // What one tab remembers about the folder it shows.
 struct ExplorerTab {

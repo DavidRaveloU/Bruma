@@ -9,7 +9,7 @@ enum class ExplorerCommand {
     Back, Forward, Up, Refresh,
     FocusAddress, FocusFilter, ClearFilter,
     NewTab, CloseTab, ReopenTab, NextTab, PreviousTab, DuplicateTab,
-    NewWindow, ToggleHidden, ToggleSidebar, ViewDetails, ViewGrid,
+    NewWindow, ToggleHidden, ToggleSidebar, ViewDetails, ViewGrid, ViewGridLarge, ViewGridXL, ViewCarousel,
     SortByName, SortByDate, SortByType, SortBySize, ReverseSort,
     SelectAll, InvertSelection, Open, OpenInNewTab, GoHome,
     Copy, Cut, Paste, Delete, DeletePermanently, NewFolder, NewFile, Undo, CopyPath, Rename,

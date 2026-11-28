@@ -65,9 +65,17 @@ constexpr UINT kWmDrop = WM_APP + 6;    // lParam: new DropJob* (files dropped o
 constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
 constexpr UINT kWmTask = WM_APP + 7;    // lParam: new std::function<void()>* (a background operation finished: run its last step here)
 constexpr float kIconDip = 16.0f;
-constexpr float kGridCellW = 96.0f;
-constexpr float kGridCellH = 98.0f;
-constexpr float kThumbDip = 60.0f;
+// The three icon sizes: cell, and the picture inside it.
+struct GridSpec {
+    float cellW, cellH, thumb;
+};
+GridSpec SpecFor(core::ViewMode mode) {
+    switch (mode) {
+    case core::ViewMode::GridLarge: return {140.0f, 152.0f, 108.0f};
+    case core::ViewMode::GridXL: return {210.0f, 222.0f, 176.0f};
+    default: return {96.0f, 98.0f, 60.0f};
+    }
+}
 
 constexpr float kRowDip = 22.0f;
 constexpr float kSideRowDip = 24.0f;
@@ -620,10 +628,11 @@ struct Explorer::Impl {
         m.count = w.view.size();
         m.viewportWidth = l.list.right - l.list.left;
         m.viewportHeight = l.list.bottom - l.list.top;
-        if (Tab(w).view == core::ViewMode::Grid) {
-            m.cellWidth = kGridCellW;
-            m.cellHeight = kGridCellH;
-            m.columns = ui::ColumnsFor(m.viewportWidth - 12.0f, kGridCellW);
+        if (core::IsIconView(Tab(w).view)) {
+            const GridSpec spec = SpecFor(Tab(w).view);
+            m.cellWidth = spec.cellW;
+            m.cellHeight = spec.cellH;
+            m.columns = ui::ColumnsFor(m.viewportWidth - 12.0f, spec.cellW);
         } else {
             m.cellHeight = kRowDip;
         }
@@ -797,7 +806,14 @@ struct Explorer::Impl {
             break;
         case ExplorerCommand::ViewDetails:
         case ExplorerCommand::ViewGrid:
-            tab.view = command == ExplorerCommand::ViewGrid ? core::ViewMode::Grid : core::ViewMode::Details;
+        case ExplorerCommand::ViewGridLarge:
+        case ExplorerCommand::ViewGridXL:
+        case ExplorerCommand::ViewCarousel:
+            tab.view = command == ExplorerCommand::ViewGrid        ? core::ViewMode::Grid
+                       : command == ExplorerCommand::ViewGridLarge ? core::ViewMode::GridLarge
+                       : command == ExplorerCommand::ViewGridXL    ? core::ViewMode::GridXL
+                       : command == ExplorerCommand::ViewCarousel  ? core::ViewMode::Carousel
+                                                                   : core::ViewMode::Details;
             tab.scroll = ui::ClampScroll(Metrics(w), tab.scroll);
             Reveal(w);
             Paint(w);
@@ -1035,7 +1051,7 @@ struct Explorer::Impl {
         // The folder card.
         fill(l.content, kRadius, th::GroupBg);
         const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
-        if (tab.view == core::ViewMode::Grid) {
+        if (core::IsIconView(tab.view)) {
             DrawGrid(c, b, w, l);
         } else {
             DrawHeader(c, b, w, l, cols);
@@ -1132,6 +1148,8 @@ struct Explorer::Impl {
         const ui::ListMetrics m = Metrics(w);
         const float scroll = Tab(w).scroll;
         const float scale = w.dpi / 96.0f;
+        const GridSpec spec = SpecFor(Tab(w).view);
+        const float kGridCellW = spec.cellW, kGridCellH = spec.cellH, kThumbDip = spec.thumb;
         const int thumbPx = static_cast<int>(std::ceil(kThumbDip * scale));
         const long renaming = RenameRow(w);
         const core::SortSpec& sort = Tab(w).sort;
@@ -1704,11 +1722,15 @@ struct Explorer::Impl {
         };
         item(1, L"Details", core::ViewMode::Details);
         item(2, L"Icons", core::ViewMode::Grid);
+        item(3, L"Large icons", core::ViewMode::GridLarge);
+        item(4, L"Extra large icons", core::ViewMode::GridXL);
         UINT chosen = 0;
         Busy(w, [&] { chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, w.hwnd, nullptr)); });
         DestroyMenu(menu);
         if (chosen == 1) Execute(w, ExplorerCommand::ViewDetails);
         if (chosen == 2) Execute(w, ExplorerCommand::ViewGrid);
+        if (chosen == 3) Execute(w, ExplorerCommand::ViewGridLarge);
+        if (chosen == 4) Execute(w, ExplorerCommand::ViewGridXL);
     }
 
     // What the pointer is resting on, if it has a name worth showing: text, its hotkey, and the control's
@@ -2019,7 +2041,7 @@ struct Explorer::Impl {
         Paint(w);
     }
 
-    float GridInset(Win& w) { return Tab(w).view == core::ViewMode::Grid ? 6.0f : 0.0f; }
+    float GridInset(Win& w) { return core::IsIconView(Tab(w).view) ? 6.0f : 0.0f; }
 
     // The scrollbar thumb in window DIPs, or an empty rect when the list fits.
     D2D1_RECT_F ThumbRect(Win& w, const ui::ExplorerLayout& l) {
@@ -2118,7 +2140,7 @@ struct Explorer::Impl {
             return;
         }
         if (Inside(l.header, x, y)) {
-            if (Tab(w).view == core::ViewMode::Grid) return;
+            if (core::IsIconView(Tab(w).view)) return;
             if (x < l.header.left + 38.0f) { // the select-all box
                 w.focus = Focus::List;
                 if (!w.view.empty() && w.sel.SelectedCount() >= w.view.size()) w.sel.Clear(); else w.sel.SelectAll();

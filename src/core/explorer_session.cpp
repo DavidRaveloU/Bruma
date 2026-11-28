@@ -31,7 +31,7 @@ std::wstring SerializeSession(const SessionState& session) {
     std::wstring out = L"active=" + std::to_wstring(session.active) + L"\n";
     for (const TabState& tab : session.tabs) {
         out += L"tab=" + tab.path + L"\t" + std::to_wstring(static_cast<int>(tab.sort.key)) + L"\t" + (tab.sort.ascending ? L"1" : L"0") +
-               L"\t" + (tab.view == ViewMode::Grid ? L"1" : L"0") + L"\t" + (tab.showHidden ? L"1" : L"0") + L"\n";
+               L"\t" + std::to_wstring(static_cast<int>(tab.view)) + L"\t" + (tab.showHidden ? L"1" : L"0") + L"\n";
     }
     return out;
 }
@@ -50,7 +50,7 @@ SessionState ParseSession(const std::wstring& text) {
             tab.path = f[0];
             if (f.size() > 1) tab.sort.key = static_cast<SortKey>(Small(f[1], static_cast<int>(SortKey::Size), 0));
             if (f.size() > 2) tab.sort.ascending = f[2] != L"0";
-            if (f.size() > 3) tab.view = f[3] == L"1" ? ViewMode::Grid : ViewMode::Details;
+            if (f.size() > 3) tab.view = static_cast<ViewMode>(Small(f[3], static_cast<int>(ViewMode::Carousel), 0));
             if (f.size() > 4) tab.showHidden = f[4] == L"1";
             session.tabs.push_back(std::move(tab));
         }
