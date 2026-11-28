@@ -3,6 +3,7 @@
 #include <wrl/client.h>
 
 #include "ui/primitives.h"
+#include "ui/theme.h"
 
 namespace bruma::ui {
 
@@ -28,16 +29,16 @@ ComPtr<ID2D1LinearGradientBrush> Vertical(ID2D1DeviceContext* context, float top
 
 void DrawGlass(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float radius) {
     if (ComPtr<ID2D1LinearGradientBrush> body =
-            Vertical(context, rect.top, rect.bottom, D2D1::ColorF(0x23394A, 0.76f), D2D1::ColorF(0x0A141B, 0.90f))) {
+            Vertical(context, rect.top, rect.bottom, theme::GlassTop, theme::GlassBottom)) {
         FillPill(context, body.Get(), RoundedRect(rect, radius));
     }
     const D2D1_RECT_F inset = D2D1::RectF(rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.bottom - 0.5f);
     if (ComPtr<ID2D1LinearGradientBrush> rim =
-            Vertical(context, rect.top, rect.bottom, D2D1::ColorF(0xFFFFFF, 0.40f), D2D1::ColorF(0xFFFFFF, 0.07f))) {
+            Vertical(context, rect.top, rect.bottom, theme::GlassRimTop, theme::GlassRimBottom)) {
         StrokePill(context, rim.Get(), RoundedRect(inset, radius), 1.0f);
     }
     ComPtr<ID2D1SolidColorBrush> light;
-    context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f), light.GetAddressOf());
+    context->CreateSolidColorBrush(theme::GlassHighlight, light.GetAddressOf());
     if (light) {
         context->DrawLine(D2D1::Point2F(rect.left + radius, rect.top + 1.5f),
                           D2D1::Point2F(rect.right - radius, rect.top + 1.5f), light.Get(), 1.0f);

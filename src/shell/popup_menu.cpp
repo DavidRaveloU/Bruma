@@ -142,10 +142,10 @@ void PopupMenu::Impl::Paint() {
 
         ComPtr<ID2D1SolidColorBrush> text, dim, wash, line, danger, dangerWash, accent;
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.94f), text.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.34f), dim.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f), wash.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.12f), line.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.94f), text.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.34f), dim.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.10f), wash.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.12f), line.GetAddressOf());
         context->CreateSolidColorBrush(kDanger, danger.GetAddressOf());
         context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 0.46f, 0.46f, 0.14f), dangerWash.GetAddressOf());
 

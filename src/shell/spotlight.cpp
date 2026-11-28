@@ -706,7 +706,7 @@ struct Spotlight::Impl {
         ID2D1SolidColorBrush* b = brush.Get();
         const D2D1_RECT_F card = D2D1::RectF(kMargin, kMargin, kMargin + kWidth, kMargin + CardHeight());
         const auto rounded = [](const D2D1_RECT_F& r, float radius) { return D2D1::RoundedRect(r, radius, radius); };
-        const D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1, 1);
+        const D2D1_COLOR_F white = th::Ink;
 
         // A soft shadow: rounded rects that grow and fade, pushed down a little.
         for (int i = 0; i < kShadowSteps; ++i) {
@@ -718,7 +718,7 @@ struct Spotlight::Impl {
         }
 
         // The card, with a faint light edge.
-        b->SetColor(D2D1::ColorF(0x10191F, 1.0f));
+        b->SetColor(th::BarBg);
         c->FillRoundedRectangle(rounded(card, kRadius), b);
         b->SetColor(WithAlpha(white, 0.10f));
         c->DrawRoundedRectangle(rounded(D2D1::RectF(card.left + 0.5f, card.top + 0.5f, card.right - 0.5f, card.bottom - 0.5f),

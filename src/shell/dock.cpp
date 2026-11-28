@@ -306,8 +306,8 @@ void Dock::Impl::Paint() {
         const float radius = ui::kDockRadiusDip;
 
         ComPtr<ID2D1SolidColorBrush> text, dim, accent, tile;
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f), text.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.55f), dim.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.96f), text.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.55f), dim.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, tile.GetAddressOf());
 

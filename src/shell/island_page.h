@@ -23,7 +23,7 @@ struct IslandPalette {
         context->CreateSolidColorBrush(th::TextDim, dim.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hoverBg.ReleaseAndGetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f),
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.14f),
                                        shine.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::Danger, danger.ReleaseAndGetAddressOf());
     }

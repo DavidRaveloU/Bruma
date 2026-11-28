@@ -531,7 +531,7 @@ struct Explorer::Impl {
             GetWindowRect(hwnd, &r);
             SetWindowPos(hwnd, nullptr, r.left + offset, r.top + offset, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
-        const BOOL dark = TRUE;
+        const BOOL dark = th::IsLight() ? FALSE : TRUE;
         DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
         const int round = 2; // DWMWCP_ROUND
         DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
@@ -1231,7 +1231,7 @@ struct Explorer::Impl {
             RECT client{};
             GetClientRect(w.hwnd, &client);
             const float k = w.dpi / 96.0f;
-            b->SetColor(Alpha(D2D1::ColorF(1, 1, 1, 1), 0.10f));
+            b->SetColor(Alpha(th::Ink, 0.10f));
             c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, client.right / k - 0.5f, client.bottom / k - 0.5f), 8.0f, 8.0f),
                                     b, 1.0f);
         }
