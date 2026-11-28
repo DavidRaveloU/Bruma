@@ -665,6 +665,33 @@ void FileIconTests() {
         CHECK(a->id != b->id && a->id != 0);
         CHECK(icons.Get(file, false, 32, false, 5) == a); // same type, same answer from the cache
     }
+    // A big picture comes back no larger than asked for, and a network path is not sent to the shell.
+    {
+        const int w = 300, h = 150, stride = w * 3; // 24-bit rows are 4-byte aligned: 900 is already
+        std::string bmp(54, '\0');
+        const auto put = [&](std::size_t at, unsigned v, int n) { for (int i = 0; i < n; ++i) bmp[at + i] = static_cast<char>((v >> (8 * i)) & 0xFF); };
+        bmp[0] = 'B'; bmp[1] = 'M';
+        put(2, 54 + stride * h, 4); put(10, 54, 4); put(14, 40, 4); put(18, w, 4); put(22, h, 4); put(26, 1, 2); put(28, 24, 2);
+        put(34, stride * h, 4);
+        bmp.append(static_cast<std::size_t>(stride) * h, static_cast<char>(0x80));
+        std::ofstream((scratch.dir / L"wide.bmp"), std::ios::binary) << bmp;
+        const std::wstring picture = (scratch.dir / L"wide.bmp").wstring();
+        std::shared_ptr<const FileImage> big;
+        for (int i = 0; i < 100 && !big; ++i) {
+            big = icons.Get(picture, false, 64, true, 1);
+            if (!big) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        CHECK(big != nullptr);
+        if (big) CHECK((std::max)(big->width, big->height) <= 64 && big->width > 0 && big->height > 0);
+        icons.Get(L"\\\\no-such-host\\share\\a.zzqq", false, 32, false, 1);
+        std::shared_ptr<const FileImage> net;
+        for (int i = 0; i < 40; ++i) { // answered with "nothing" quickly, not after a network timeout
+            net = icons.Get(L"\\\\no-such-host\\share\\a.zzqq", false, 32, false, 1);
+            if (net) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        }
+        CHECK(net == nullptr);
+    }
     icons.Cancel();
     icons.Stop();
     icons.Stop(); // twice is fine

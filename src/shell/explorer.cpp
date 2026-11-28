@@ -52,6 +52,7 @@ constexpr UINT kWmOpen = WM_APP + 1;    // lParam: new std::wstring*
 constexpr UINT kWmListed = WM_APP + 2;  // lParam: new Listed*
 constexpr UINT kWmChanged = WM_APP + 3; // wParam: window id (the folder changed on disk)
 constexpr UINT kWmIcons = WM_APP + 4;   // icons or thumbnails arrived: repaint
+constexpr UINT kWmDrives = WM_APP + 5;  // lParam: std::vector<platform::Drive>* the sidebar lists
 constexpr float kIconDip = 20.0f;
 constexpr float kGridCellW = 116.0f;
 constexpr float kGridCellH = 120.0f;
@@ -187,6 +188,7 @@ struct Explorer::Impl {
     ComPtr<IDWriteTextFormat> font, fontBold, fontSmall, fontGrid, iconFont, iconFontSmall;
     platform::FileIcons icons;
     std::atomic<bool> iconsPosted{false};
+    std::vector<platform::Drive> drives; // read off the UI thread: an offline network drive can take a long time
     std::map<std::uint64_t, ComPtr<ID2D1Bitmap>> bitmaps; // GPU copies of icons, by FileImage::id
 
     struct Win {
@@ -243,6 +245,10 @@ struct Explorer::Impl {
         icons.Start([this] {
             if (!iconsPosted.exchange(true)) PostMessageW(messageWindow, kWmIcons, 0, 0);
         });
+        std::thread([notify = messageWindow] {
+            auto found = std::make_unique<std::vector<platform::Drive>>(platform::Drives());
+            if (PostMessageW(notify, kWmDrives, 0, reinterpret_cast<LPARAM>(found.get()))) found.release();
+        }).detach(); // detached on purpose: if Bruma exits first, the post just fails
         threadId = GetCurrentThreadId();
         ready = true;
 
@@ -282,6 +288,15 @@ struct Explorer::Impl {
         if (self && message == kWmListed) {
             std::unique_ptr<Listed> listed(reinterpret_cast<Listed*>(lParam));
             self->OnListed(*listed);
+            return 0;
+        }
+        if (self && message == kWmDrives) {
+            std::unique_ptr<std::vector<platform::Drive>> found(reinterpret_cast<std::vector<platform::Drive>*>(lParam));
+            self->drives = std::move(*found);
+            for (auto& w : self->windows) {
+                self->BuildSidebar(*w);
+                self->Paint(*w);
+            }
             return 0;
         }
         if (self && message == kWmIcons) {
@@ -363,7 +378,7 @@ struct Explorer::Impl {
             w.side.push_back({p.label, p.path, glyph});
         }
         w.side.push_back({L"This PC", L"", nullptr});
-        for (const platform::Drive& d : platform::Drives()) {
+        for (const platform::Drive& d : drives) {
             std::wstring label = d.root.substr(0, 2);
             if (!d.label.empty()) label += L"  " + d.label;
             w.side.push_back({label, d.root, L""});

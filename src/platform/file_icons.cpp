@@ -45,7 +45,38 @@ bool HasThumbnail(const std::wstring& ext) {
 
 bool IsDriveRoot(const std::wstring& path) { return path.size() <= 3 && path.size() >= 2 && path[1] == L':'; }
 
+// Scales a picture down so its longer side is `side`: the shell hands back its cache sizes (96, 256
+// or more), and keeping thousands of those would cost gigabytes. A box average, on premultiplied pixels.
+void ShrinkTo(FileImage& image, int side) {
+    const int longest = std::max(image.width, image.height);
+    if (side <= 0 || longest <= side) return;
+    const int w = std::max(1, image.width * side / longest), h = std::max(1, image.height * side / longest);
+    std::vector<unsigned char> out(static_cast<std::size_t>(w) * h * 4);
+    for (int y = 0; y < h; ++y) {
+        const int y0 = y * image.height / h, y1 = std::max(y0 + 1, (y + 1) * image.height / h);
+        for (int x = 0; x < w; ++x) {
+            const int x0 = x * image.width / w, x1 = std::max(x0 + 1, (x + 1) * image.width / w);
+            unsigned sum[4] = {0, 0, 0, 0};
+            for (int sy = y0; sy < y1; ++sy) {
+                for (int sx = x0; sx < x1; ++sx) {
+                    const unsigned char* p = &image.bgra[(static_cast<std::size_t>(sy) * image.width + sx) * 4];
+                    for (int c = 0; c < 4; ++c) sum[c] += p[c];
+                }
+            }
+            const unsigned n = static_cast<unsigned>((y1 - y0) * (x1 - x0));
+            for (int c = 0; c < 4; ++c) out[(static_cast<std::size_t>(y) * w + x) * 4 + c] = static_cast<unsigned char>(sum[c] / n);
+        }
+    }
+    image.width = w;
+    image.height = h;
+    image.bgra = std::move(out);
+}
+
 std::shared_ptr<FileImage> Extract(const std::wstring& path, int px, bool thumbnail) {
+    // A network path can hold a worker (and the shutdown that joins it) for the length of an SMB
+    // timeout, so the shell is not asked about one: the row keeps its glyph. shortcut: mapped drive
+    // letters are not covered; give the worker a deadline if that ever bites.
+    if (path.rfind(L"\\\\", 0) == 0) return nullptr;
     ComPtr<IShellItemImageFactory> factory;
     if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory)))) return nullptr;
     HBITMAP bitmap = nullptr;
@@ -82,6 +113,7 @@ std::shared_ptr<FileImage> Extract(const std::wstring& path, int px, bool thumbn
             if (!anyAlpha) {
                 for (std::size_t i = 3; i < image->bgra.size(); i += 4) image->bgra[i] = 255;
             }
+            ShrinkTo(*image, px);
         } else if (info.bmWidth == info.bmHeight) {
             NormaliseIconAlpha(image->bgra, info.bmWidth);
         }
