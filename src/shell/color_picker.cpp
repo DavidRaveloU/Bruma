@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "core/color_pick.h"
+#include "core/i18n.h"
 #include "core/log.h"
 #include "platform/clipboard.h"
 #include "platform/focus.h"
@@ -23,6 +24,8 @@ using core::Rgb;
 using core::SnipPoint;
 using core::SnipRect;
 namespace th = ui::theme;
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -306,7 +309,7 @@ struct ColorPicker::Impl {
     // The key hints under the card. The pill is as wide as its text needs (plus padding) and
     // centred on the card, kept inside the monitor, so a long hint is never clipped.
     void DrawHint(const SnipRect& card, const SnipRect& bounds, int top) {
-        static const wchar_t kHint[] = L"Shift  RGB   ·   Ctrl  HSL   ·   Esc";
+        const wchar_t* const kHint = Tr(L"Shift  RGB   \u00B7   Ctrl  HSL   \u00B7   Esc");
         ComPtr<IDWriteTextLayout> layout;
         dwrite->CreateTextLayout(kHint, static_cast<UINT32>(wcslen(kHint)), s.hint.Get(), 1000.0f, 100.0f,
                                  layout.GetAddressOf());

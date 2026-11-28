@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "platform/focus.h"
 #include "platform/window_actions.h"
@@ -12,6 +13,8 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -26,13 +29,13 @@ constexpr float kGapDip = th::BarMarginY;
 const wchar_t* Label(core::WindowAction action) {
     switch (action) {
     case core::WindowAction::Minimize:
-        return L"Minimize";
+        return Tr(L"Minimize");
     case core::WindowAction::Maximize:
-        return L"Maximize";
+        return Tr(L"Maximize");
     case core::WindowAction::Restore:
-        return L"Restore";
+        return Tr(L"Restore");
     case core::WindowAction::Close:
-        return L"Close window";
+        return Tr(L"Close window");
     }
     return L"";
 }

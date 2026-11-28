@@ -1,5 +1,6 @@
 #include "shell/clipboard_page.h"
 
+#include "core/i18n.h"
 #include "platform/clipboard.h"
 #include "ui/clipboard_layout.h"
 #include "ui/primitives.h"
@@ -7,6 +8,8 @@
 namespace bruma::shell {
 
 namespace th = ui::theme;
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -82,17 +85,17 @@ void ClipboardPage::Paint(ID2D1DeviceContext* context, const IslandPalette& pale
                           D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
 
-    drawText(L"Clipboard", title_.Get(), layout.title, palette.text.Get());
+    drawText(Tr(L"Clipboard"), title_.Get(), layout.title, palette.text.Get());
 
     if (items.empty()) {
         D2D1_RECT_F note = layout.empty;
-        drawText(L"Nothing copied yet", row_.Get(), note, palette.dim.Get());
+        drawText(Tr(L"Nothing copied yet"), row_.Get(), note, palette.dim.Get());
     } else {
         // "Clear" lights up under the pointer like the buttons of the other pages.
         if (hover == kClear) {
             ui::FillPill(context, palette.hoverBg.Get(), ui::RoundedRect(layout.clear, kButtonRadius));
         }
-        drawText(L"Clear", button_.Get(), layout.clear,
+        drawText(Tr(L"Clear"), button_.Get(), layout.clear,
                  hover == kClear ? palette.text.Get() : palette.dim.Get());
 
         for (int i = 0; i < layout.rowCount; ++i) {

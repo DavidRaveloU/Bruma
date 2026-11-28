@@ -8,6 +8,7 @@
 #include <string>
 #include <shellapi.h>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/tray_choice.h"
 #include "gfx/device.h"
@@ -76,6 +77,9 @@
 #include "ui/theme.h"
 
 namespace {
+
+using bruma::core::i18n::Format;
+using bruma::core::i18n::Tr;
 
 bruma::gfx::Device gDevice;
 bruma::gfx::Surface gSurface;
@@ -369,7 +373,7 @@ bool SetDriveGoneNotice(unsigned long unitMask) {
     const std::wstring title = known->second;
     gDriveNames.erase(known);
     core::Log(L"island: drive %lc: removed", letters[0]);
-    return gBar.SetNotice({L"", title, L"Disconnected · " + std::wstring(1, letters[0]) + L":"});
+    return gBar.SetNotice({L"", title, Format(Tr(L"Disconnected \u00B7 {0}:"), {std::wstring_view(&letters[0], 1)})});
 }
 
 // A drive was plugged in: "Backup  Connected - E:" on the island. True when the bar changed.
@@ -382,10 +386,10 @@ bool SetDriveNotice(unsigned long unitMask) {
     if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED) return false;
     wchar_t label[MAX_PATH + 1] = L"";
     GetVolumeInformationW(root.c_str(), label, MAX_PATH, nullptr, nullptr, nullptr, nullptr, 0);
-    const std::wstring title = label[0] ? label : (type == DRIVE_REMOVABLE ? L"USB drive" : L"Drive");
+    const std::wstring title = label[0] ? label : (type == DRIVE_REMOVABLE ? Tr(L"USB drive") : Tr(L"Drive"));
     gDriveNames[letters[0]] = title;
     core::Log(L"island: drive %lc: connected", letters[0]);
-    return gBar.SetNotice({L"\uE88E", title, L"Connected \u00B7 " + std::wstring(1, letters[0]) + L":"});
+    return gBar.SetNotice({L"\uE88E", title, Format(Tr(L"Connected \u00B7 {0}:"), {std::wstring_view(&letters[0], 1)})});
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -499,7 +503,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                                        : std::vector<std::wstring>{};
             if (settled && !left.empty()) {
                 PlaySoundW(L"DeviceDisconnect", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
-                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, left.front(), L"Disconnected"})) dirty = true;
+                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, left.front(), Tr(L"Disconnected")})) dirty = true;
             }
             for (const std::wstring& name : arrived) {
                 core::Log(L"island: bluetooth device connected%ls", settled ? L"" : L" (too early to announce)");
@@ -507,7 +511,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 // The sound Windows plays for a USB device, so a Bluetooth connection is heard the same way
                 // (and follows the user's sound scheme).
                 PlaySoundW(L"DeviceConnect", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
-                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, name, L"Connected"})) dirty = true;
+                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, name, Tr(L"Connected")})) dirty = true;
             }
         }
         if (gBar.ExpireNotice()) dirty = true;
@@ -637,7 +641,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         // Closing waits for a running file operation (cutting it short could lose files), and while it
         // waits nothing else answers, so the question comes first.
         if (gExplorer.Busy() &&
-            MessageBoxW(hwnd, L"The file explorer is still working on files.\n\nClosing Bruma now waits until it finishes. Close anyway?",
+            MessageBoxW(hwnd, Tr(L"The file explorer is still working on files.\n\nClosing Bruma now waits until it finishes. Close anyway?"),
                         L"Bruma", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
             return 0;
         }
@@ -740,7 +744,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
 
     if (!gDevice.Create()) {
-        MessageBoxW(nullptr, L"Failed to create the Direct3D/DirectComposition device.", L"Bruma",
+        MessageBoxW(nullptr, Tr(L"Failed to create the Direct3D/DirectComposition device."), L"Bruma",
                     MB_ICONERROR);
         return 1;
     }
@@ -819,7 +823,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gWindowsTaskbar.Init();
     gDock.Start(instance, gDevice, gSettings, &gWindowsTaskbar, &gMedia);
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
-        MessageBoxW(nullptr, L"Failed to create text resources.", L"Bruma", MB_ICONERROR);
+        MessageBoxW(nullptr, Tr(L"Failed to create text resources."), L"Bruma", MB_ICONERROR);
         return 1;
     }
     gBar.SetAccountName(gAccount.Name());
@@ -942,7 +946,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             if (gClipboardHistory.Add(text)) {
                 core::Log(L"clipboard: kept %zu characters", text.size());
                 const std::wstring glance = core::ClipboardGlance(text);
-                if (!glance.empty() && gBar.SetNotice({ui::theme::glyph::Clipboard, L"Copied", glance})) gNoticeFresh = true;
+                if (!glance.empty() && gBar.SetNotice({ui::theme::glyph::Clipboard, Tr(L"Copied"), glance})) gNoticeFresh = true;
             }
         })) {
         core::Log(L"app: clipboard watcher failed");
