@@ -461,6 +461,9 @@ const Entry kEntries[] = {
     {L"{0} item already exists in this folder.|{0} items already exist in this folder.", L"이 폴더에 {0}개 항목이 이미 있습니다."},
     {L"{0} item was already done|{0} items were already done", L"{0}개 항목은 이미 처리되었습니다"},
     {L"{0} selected|{0} selected", L"{0}개 선택됨"},
+    {L"Bar", L"막대"},
+    {L"Show the name of the app in focus", L"활성 앱 이름 표시"},
+    {L"Show the virtual desktop dots", L"가상 데스크톱 점 표시"},
 };
 
 } // namespace

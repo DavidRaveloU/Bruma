@@ -461,6 +461,9 @@ const Entry kEntries[] = {
     {L"{0} item already exists in this folder.|{0} items already exist in this folder.", L"{0} Element ist in diesem Ordner bereits vorhanden.|{0} Elemente sind in diesem Ordner bereits vorhanden."},
     {L"{0} item was already done|{0} items were already done", L"{0} Element war bereits erledigt|{0} Elemente waren bereits erledigt"},
     {L"{0} selected|{0} selected", L"{0} ausgewählt|{0} ausgewählt"},
+    {L"Bar", L"Leiste"},
+    {L"Show the name of the app in focus", L"Namen der aktiven App anzeigen"},
+    {L"Show the virtual desktop dots", L"Punkte für virtuelle Desktops anzeigen"},
 };
 
 } // namespace

@@ -35,6 +35,8 @@ const std::vector<SettingDef> kSchema = {
     {"weather.lat", K::Text, "", "island", true},
     {"weather.lon", K::Text, "", "island", true},
     {"wallpaper.dir", K::Text, "", "island", true},
+    {"bar.app_name", K::Bool, "1", "bar", true},     // the name of the app in focus, in the left pill
+    {"bar.desktop_dots", K::Bool, "1", "bar", true}, // the dots that show the virtual desktops
     // the tray choice is what the user picked on the bar
     {"tray.shown", K::Text, "", "bar", false},
     // dock

@@ -24,16 +24,17 @@ Branch: feat/explorer-ops. Delivery: auto-chain slices, no push. Test runner: bu
 - T2 [partial 722e113, 1788cce: palette, bar/dock/menus/spotlight/glass; explorer, panels, snip, picker, account still to check] theme palette: mutable tokens, Light palette, system detection, repaint-all; migrate the hard-coded colour literals (13 files, ~40 lines) to tokens; every component looks right in both themes (screenshots). Palette inline; file migrations by parallel writers (disjoint file groups).
 - T3 [done b8b1bb4: window, Win+I, General/Appearance/Island/Dock/Spotlight/Files/Screenshots] settings window skeleton + widgets + Win+I + General page (component switches, reset, language, theme). inline.
 - T4 component pages, one commit each, each = schema keys + live apply + page + tests + Tr strings:
-  - T4a Bar: left items (avatar, app name, desktop dots) show/order/spacing; right pill items show/order; clock options.
+  - T4a Bar [partial: app name + desktop dots on/off done; right-pill icons, order and spacing open]: left items (avatar, app name, desktop dots) show/order/spacing; right pill items show/order; clock options.
   - T4b Island [partial: notices (clipboard/drives/bluetooth) + tabs on/off done; master switch, lyrics button, privacy dot, notice duration still open]: master switch, pages (Media, Weather, Timer, Clipboard, Wallpaper) on/off + order, media options (lyrics button, lyrics in the collapsed bar), collapsed notices (clipboard, privacy dot, Bluetooth, drive connect/removal), notice duration.
   - T4c Dock: master switch (exists), icon size, running apps, previews, taskbar takeover.
   - T4d Spotlight: master switch, Win key, result sources (apps, calculator, web, files row, updates row).
   - T4e Files (explorer): Win+E, take folders, file-dialog replacement switch + program list, default view, hidden/extension view prefs, sidebar sections.
   - T4f Control Center tiles show/order; services (weather, lyrics, updates check, snip options, hotkeys).
-- T5 languages: tool that lists the keys, 9 writers in parallel (one language file each), registry lines, completeness test green, language chooser verified live.
+- T5 [done 76cbba3: es fr de pt-BR it ja zh-Hans ko ru; new strings go through addkeys script + audit] languages: tool that lists the keys, 9 writers in parallel (one language file each), registry lines, completeness test green, language chooser verified live.
 - T6 closure: ADRs (settings, theme, i18n), README, installer/uninstaller check (settings.ini untouched), independent verifier over the high-risk items (Win+I hotkey, reset-defaults), final full test + live pass, Risk lines.
 
 ## Log
 - L1 (2026-11-28): "Vale, sabiendo todo el plan por qué cosa quiere comenzar? Mira, haz un plan grande con todo por que voy a salir y no voy a poder estar mandándote y diciendote que hacer, entonces te voy a dejar haciendo todo el trabjo y cuando vuelva solo sea corregir cosas. Voy a demorame horas, así que no quiero que pares de trabajar. Así que harás una plan detallado y llevarás a acabo todo sin que yo te diga que continues"
 - L2 (2026-11-28): settings vision messages (see S2, S3) and the light-mode request (S4); language foundation done in commits f23edc7, 93caaa4, 4c50f8b, 63596fb, 5c1040b.
 - L3 (2026-11-28): window height raised to 660 DIP so the Island page (11 rows) needs no scrolling; the next long page needs a scroll view.
+- L4 (2026-11-28): live checks done: Win+I window, theme light/dark/system (bar, dock, explorer, settings), language switch es, island tabs/notices, bar left items. Still unchecked on screen: panels, Spotlight, popup menus in light; restore-defaults button.

@@ -228,7 +228,7 @@ bool Bar::MarqueeActive() const {
 
 ui::BarLayout Bar::Layout() const {
     return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
-                                trayMore_, ui::LeftSpec{appNameWidth_, desktops_},
+                                trayMore_, ui::LeftSpec{showAppName_ ? appNameWidth_ : 0.0f, showDesktopDots_ ? desktops_ : 0},
                                 idleWidth_, MediaTextAsk());
 }
 
@@ -431,6 +431,13 @@ void Bar::SetMediaArt(std::vector<std::uint8_t> bgra, int px) {
     artPixels_ = std::move(bgra);
     artPx_ = px;
     artBitmap_.Reset();
+}
+
+bool Bar::SetLeftItems(bool appName, bool desktopDots) {
+    if (appName == showAppName_ && desktopDots == showDesktopDots_) return false;
+    showAppName_ = appName;
+    showDesktopDots_ = desktopDots;
+    return true;
 }
 
 bool Bar::SetDesktops(int count, int active) {

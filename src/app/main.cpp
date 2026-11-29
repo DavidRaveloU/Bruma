@@ -1012,10 +1012,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
 
     gBarWindow = hwnd;
+    gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"));
     gSettings.Subscribe([hwnd](const std::string& key) {
         if (key == "appearance.theme") {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
+        }
+        if (key == "bar.app_name" || key == "bar.desktop_dots") {
+            if (gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"))) Paint(hwnd);
         }
         if (key == "lyrics.button") gMediaPage.SetLyricsButton(gSettings.Bool("lyrics.button"));
         if (key == "language") {

@@ -461,6 +461,9 @@ const Entry kEntries[] = {
     {L"{0} item already exists in this folder.|{0} items already exist in this folder.", L"此文件夹中已存在 {0} 项。"},
     {L"{0} item was already done|{0} items were already done", L"{0} 项已处理过"},
     {L"{0} selected|{0} selected", L"已选择 {0} 项"},
+    {L"Bar", L"栏"},
+    {L"Show the name of the app in focus", L"显示当前应用的名称"},
+    {L"Show the virtual desktop dots", L"显示虚拟桌面圆点"},
 };
 
 } // namespace

@@ -58,6 +58,8 @@ public:
     bool SetAccountName(const std::wstring& name);
     void SetAvatar(std::vector<std::uint8_t> bgra, int px);
     bool SetDesktops(int count, int active);
+    // What the left pill shows besides the avatar (the settings); true when the layout changed.
+    bool SetLeftItems(bool appName, bool desktopDots);
     int ActiveDesktop() const { return activeDesktop_; }
     // Which desktop dot lies under the point, or -1.
     int DesktopAt(float xDip, float yDip) const;
@@ -204,6 +206,8 @@ private:
     std::wstring idleText_; // what the idle island says: the date, then the weather
     float idleWidth_ = 0.0f;
     int desktops_ = 0;
+    bool showAppName_ = true;
+    bool showDesktopDots_ = true;
     int activeDesktop_ = 0;
 
     wchar_t clockFull_[128] = L"";
