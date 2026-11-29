@@ -95,6 +95,9 @@ public:
     bool Slide(Device& device, bool opening, int durationMs, float offsetPx);
 
     int WidthPx() const { return widthPx_; }
+    // Moves the picture inside its window, in pixels (0, 0 is the window's top-left). A window that is
+    // about to change size uses it so the old picture does not sit in a corner until the new one is drawn.
+    bool SetOffset(Device& device, float xPx, float yPx);
     int HeightPx() const { return heightPx_; }
     bool Valid() const { return surface_ != nullptr; }
 

@@ -245,6 +245,12 @@ void Dock::Impl::Place() {
     const int height = Px(OriginY() + layout.heightDip + ui::kDockMarginDip);
     const int left = monitor.left + ((monitor.right - monitor.left) - width) / 2;
     const int top = monitor.bottom - height;
+    // The window grows and shrinks about its bottom centre, so the picture already there is kept
+    // bottom-centred until the new one replaces it: left in the corner it would show the dock displaced for a frame.
+    if (surface.Valid()) {
+        surface.SetOffset(*device, static_cast<float>(width - surface.WidthPx()) / 2.0f,
+                          static_cast<float>(height - surface.HeightPx()));
+    }
     SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
                  SWP_NOACTIVATE | (hiddenForFullscreen ? SWP_HIDEWINDOW : SWP_SHOWWINDOW) |
                      // Raised again only when it first appears: raising it every time it resizes put it above
@@ -312,6 +318,7 @@ void Dock::Impl::Paint() {
         return;
     }
 
+    surface.SetOffset(*device, 0.0f, 0.0f); // the picture now fills the window
     surface.Draw(*device, [&](ID2D1DeviceContext* context, float width, float) {
         const ui::DockFrame frame = Frame();
         const float ox = OriginX(), oy = OriginY();

@@ -52,6 +52,12 @@ bool Surface::CreateSurface(Device& device, int widthPx, int heightPx) {
     return true;
 }
 
+bool Surface::SetOffset(Device& device, float xPx, float yPx) {
+    if (!visual_ || !device.comp) return false;
+    if (FAILED(visual_->SetOffsetX(xPx)) || FAILED(visual_->SetOffsetY(yPx))) return false;
+    return SUCCEEDED(device.comp->Commit());
+}
+
 bool Surface::SetMotion(Device& device, float opacity, float scale, float pivotX) {
     if (!visual_ || !device.comp) return false;
 
