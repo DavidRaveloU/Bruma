@@ -4,6 +4,8 @@
 #include <dwmapi.h>
 #include <dwrite.h>
 #include <shellapi.h>
+
+#include <cstring>
 #include <windowsx.h>
 #include <wrl/client.h>
 
@@ -215,6 +217,9 @@ void SettingsWindow::Impl::BuildPages() {
     const auto surfaces = [] {
         return std::vector<Choice>{{"solid", Tr(L"Solid")}, {"soft", Tr(L"Slightly see-through")}, {"glass", Tr(L"See-through")}};
     };
+    // Who made it and which version this is; the row buttons open the project's pages.
+    static const std::wstring version(BRUMA_VERSION, BRUMA_VERSION + std::strlen(BRUMA_VERSION));
+    const auto openPage = [](const wchar_t* url) { ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL); };
     platform::SettingsStore* store = settings;
     pages = {
         {TrMark(L"General"), L"",
@@ -226,7 +231,13 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Button, TrMark(L"Show the tour"), "", TrMark(L"Walk through the main options again"), {},
            [this] { if (onTour) onTour(); }, 0, 0, L"", TrMark(L"Open")},
           {Kind::Button, TrMark(L"Report a problem"), "", TrMark(L"Gathers your log and any crash report, then opens GitHub"), {},
-           [this] { if (onReport) onReport(); }, 0, 0, L"", TrMark(L"Report")}}},
+           [this] { if (onReport) onReport(); }, 0, 0, L"", TrMark(L"Report")},
+          {Kind::Button, TrMark(L"Version"), "", version.c_str(), {},
+           [openPage] { openPage(L"https://github.com/DavidRaveloU/Bruma/releases"); }, 0, 0, L"", TrMark(L"Release notes")},
+          {Kind::Button, TrMark(L"Created by"), "", L"DavidRaveloU", {},
+           [openPage] { openPage(L"https://github.com/DavidRaveloU"); }, 0, 0, L"", TrMark(L"GitHub")},
+          {Kind::Button, TrMark(L"License"), "", L"PolyForm Noncommercial 1.0.0", {},
+           [openPage] { openPage(L"https://github.com/DavidRaveloU/Bruma/blob/main/LICENSE"); }, 0, 0, L"", TrMark(L"View")}}},
         {TrMark(L"Appearance"), L"",
          {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes},
           {Kind::Choice, TrMark(L"Accent colour"), "appearance.accent", L"", accents},

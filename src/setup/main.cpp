@@ -308,7 +308,9 @@ bool RegisterSystem(const std::wstring& dir, const std::wstring& version) {
         const std::wstring setup = Combine(dir, L"BrumaSetup.exe");
         SetString(entry, L"DisplayName", kAppName);
         SetString(entry, L"DisplayVersion", version);
-        SetString(entry, L"Publisher", kAppName);
+        SetString(entry, L"Publisher", L"DavidRaveloU");
+        SetString(entry, L"URLInfoAbout", L"https://github.com/DavidRaveloU/Bruma");
+        SetString(entry, L"HelpLink", L"https://github.com/DavidRaveloU/Bruma/issues");
         SetString(entry, L"InstallLocation", dir);
         SetString(entry, L"DisplayIcon", Combine(dir, L"Bruma.exe"));
         SetString(entry, L"UninstallString", L"\"" + setup + L"\" --uninstall");

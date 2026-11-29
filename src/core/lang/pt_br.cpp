@@ -50,7 +50,6 @@ const Entry kEntries[] = {
     {L"Carousel view", L"Exibição em carrossel"},
     {L"Change view", L"Alterar exibição"},
     {L"Charging", L"Carregando"},
-    {L"Check for Updates", L"Verificar atualizações"},
     {L"Checking the download...", L"Verificando o download..."},
     {L"Choose a folder to put the items in", L"Escolha uma pasta para colocar os itens"},
     {L"Clear", L"Limpar"},
@@ -557,6 +556,12 @@ const Entry kEntries[] = {
     {L"Bruma can start when you sign in. You can open this tour again from Settings.", L"O Bruma pode iniciar quando você entrar. Você pode abrir este tour de novo nas Configurações."},
     {L"Show the tour", L"Mostrar o tour"},
     {L"Walk through the main options again", L"Rever as principais opções"},
+    {L"Version", L"Versão"},
+    {L"Created by", L"Criado por"},
+    {L"License", L"Licença"},
+    {L"Release notes", L"Notas da versão"},
+    {L"GitHub", L"GitHub"},
+    {L"View", L"Ver"},
 };
 
 } // namespace

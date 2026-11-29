@@ -305,28 +305,18 @@ struct Spotlight::Impl {
     }
 
     // ================================================================ results
-    // An available update leads the list when nothing is typed or the query points at it; the
-    // same words offer a manual check when none is known.
+    // An available update is offered only while nothing is typed, like another app in the list; once the
+    // user searches it stays out of the way. Settings > Updates has the manual check.
     void AddUpdateRow(const std::wstring& trimmed) {
-        if (!updates) return;
+        if (!updates || !trimmed.empty()) return;
         const platform::UpdateStatus status = updates->Status();
-        const std::wstring words = L"update bruma software update actualizar actualizacion upgrade";
-        const bool asked = trimmed.size() >= 3 && core::WoxFuzzyMatch(trimmed, words).score > 0;
-        if (status.available) {
-            if (!trimmed.empty() && !asked) return;
-            Result row;
-            row.kind = Kind::Update;
-            row.title = Format(Tr(L"Update Bruma to {0}"), {Widen(status.release.tag)});
-            row.subtitle = Tr(L"Enter to update");
-            row.id = L"update";
-            s.results.push_back(std::move(row));
-        } else if (asked) {
-            Result row;
-            row.kind = Kind::Update;
-            row.title = Tr(L"Check for Updates");
-            row.subtitle = status.checked ? Tr(L"Bruma is up to date") : Tr(L"Not checked yet");
-            s.results.push_back(std::move(row));
-        }
+        if (!status.available) return;
+        Result row;
+        row.kind = Kind::Update;
+        row.title = Format(Tr(L"Update Bruma to {0}"), {Widen(status.release.tag)});
+        row.subtitle = Tr(L"Enter to update");
+        row.id = L"update";
+        s.results.push_back(std::move(row));
     }
 
     // The file explorer leads the list when a word of its name or what it is called elsewhere starts the query.
@@ -842,10 +832,7 @@ struct Spotlight::Impl {
         Close();
         switch (result.kind) {
         case Kind::Update:
-            if (!updates) break;
-            if (result.id.empty()) {
-                updates->CheckNow();
-            } else if (!platform::LaunchUpdater()) {
+            if (!platform::LaunchUpdater()) {
                 // A build tree or a portable copy has no installer beside it: the release page does.
                 ShellExecuteW(nullptr, L"open", L"https://github.com/DavidRaveloU/Bruma/releases/latest", nullptr, nullptr,
                               SW_SHOWNORMAL);

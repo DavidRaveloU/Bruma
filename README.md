@@ -117,7 +117,10 @@ against the SHA-256 that GitHub publishes for the asset (no checksum, or a misma
 nothing), closes Bruma, replaces the files (a failed copy restores the old ones) and starts the new
 version. `BrumaSetup.exe --uninstall` removes it and keeps your settings.
 
-To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt`, then run
+To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt` and push to `main`. The
+`release` workflow (`.github/workflows/release.yml`) builds, tests and packages it, then creates the
+release `vx.y.z` with `Bruma-x.y.z.zip` (what the updater downloads) and `BrumaSetup.exe` (the first
+install). A version that already has a release is skipped. To publish by hand instead, run
 `tools\publish.ps1 -Build` (`-DryRun` shows what would go out). See ADR 0018.
 
 ## Docs

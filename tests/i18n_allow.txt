@@ -221,3 +221,8 @@ remote device has association
 already unpaired
 BrumaSettingsWindow
 BrumaTourWindow
+# Names and registry value names that are not for translation.
+DavidRaveloU
+URLInfoAbout
+HelpLink
+PolyForm Noncommercial 1.0.0
