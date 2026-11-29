@@ -77,7 +77,7 @@ const std::vector<SettingDef> kSchema = {
     {"explorer.win_e", K::Bool, "1", "files", true},
     {"explorer.view", K::Choice, "details", "files", true, 0, 0, "details|icons|large|xl|carousel"}, // what a new window or tab opens in
     {"explorer.dialogs", K::Bool, "0", "files", false},          // Bruma's explorer in Open and Save dialogs
-    {"explorer.dialog_scope", K::Choice, "listed", "files", false, 0, 0, "listed|all"},
+    {"explorer.dialog_scope", K::Choice, "all", "files", false, 0, 0, "listed|all"},
     {"explorer.take_folders", K::Bool, "1", "files", true},
     // services
     {"snip.save", K::Bool, "1", "services", true},
