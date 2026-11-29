@@ -464,6 +464,8 @@ const Entry kEntries[] = {
     {L"Bar", L"Barre"},
     {L"Show the name of the app in focus", L"Afficher le nom de l’application active"},
     {L"Show the virtual desktop dots", L"Afficher les points des bureaux virtuels"},
+    {L"Answer calculations", L"Répondre aux calculs"},
+    {L"Offer to search the web", L"Proposer une recherche sur le Web"},
 };
 
 } // namespace

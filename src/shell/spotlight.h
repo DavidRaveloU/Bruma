@@ -28,6 +28,8 @@ public:
     void SetUpdates(platform::UpdateChecker* updates);
     // What the "Files" result does: opens Bruma's file explorer. Call before Start.
     void SetOpenFiles(std::function<void()> openFiles);
+    // Which extra answers Spotlight offers besides the apps (the settings); safe from any thread.
+    void SetSources(bool calculator, bool web);
 
     bool Start(HINSTANCE instance);
     void Stop();

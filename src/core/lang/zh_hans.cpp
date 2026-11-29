@@ -464,6 +464,8 @@ const Entry kEntries[] = {
     {L"Bar", L"栏"},
     {L"Show the name of the app in focus", L"显示当前应用的名称"},
     {L"Show the virtual desktop dots", L"显示虚拟桌面圆点"},
+    {L"Answer calculations", L"显示计算结果"},
+    {L"Offer to search the web", L"提供网页搜索"},
 };
 
 } // namespace

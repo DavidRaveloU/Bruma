@@ -44,6 +44,8 @@ const std::vector<SettingDef> kSchema = {
     {"dock.pinned", K::Text, "", "dock", false}, // the pins are the user's own list
     // spotlight
     {"spotlight.win_key", K::Bool, "1", "spotlight", true},
+    {"spotlight.calculator", K::Bool, "1", "spotlight", true}, // the answer to a sum typed in the box
+    {"spotlight.web", K::Bool, "1", "spotlight", true},        // the "Search the web" row
     // files
     {"explorer.win_e", K::Bool, "1", "files", true},
     {"explorer.take_folders", K::Bool, "1", "files", true},

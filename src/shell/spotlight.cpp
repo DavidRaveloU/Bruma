@@ -148,6 +148,8 @@ struct Spotlight::Impl {
     std::thread thread;
     platform::UpdateChecker* updates = nullptr;
     std::function<void()> openFiles;
+    std::atomic<bool> calculator{true}; // read on the Spotlight thread, set from the UI thread
+    std::atomic<bool> web{true};
     std::atomic<DWORD> threadId{0};
     HWND messageWindow = nullptr;
 
@@ -372,7 +374,7 @@ struct Spotlight::Impl {
         }
 
         double answer = 0.0;
-        if (core::Evaluate(s.query, answer)) {
+        if (calculator && core::Evaluate(s.query, answer)) {
             const std::wstring text = core::FormatNumber(answer);
             s.results.push_back({Kind::Calc, text, Tr(L"Calculator · Enter to copy"), text});
         }
@@ -404,7 +406,7 @@ struct Spotlight::Impl {
 
         // The encoded text is plain ASCII, so widening it byte by byte is exact.
         const std::string encoded = core::UrlEncode(Utf8(s.query));
-        s.results.push_back({Kind::Web, Format(Tr(L"Search the web for “{0}”"), {s.query}), Tr(L"Web"),
+        if (web) s.results.push_back({Kind::Web, Format(Tr(L"Search the web for “{0}”"), {s.query}), Tr(L"Web"),
                              L"https://www.google.com/search?q=" + std::wstring(encoded.begin(), encoded.end())});
         s.selected = 0;
     }
@@ -1016,6 +1018,11 @@ void Spotlight::Stop() {
 }
 
 void Spotlight::SetUpdates(platform::UpdateChecker* updates) { impl_->updates = updates; }
+
+void Spotlight::SetSources(bool calculator, bool web) {
+    impl_->calculator = calculator;
+    impl_->web = web;
+}
 
 void Spotlight::SetOpenFiles(std::function<void()> openFiles) { impl_->openFiles = std::move(openFiles); }
 

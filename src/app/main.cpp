@@ -1021,6 +1021,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         if (key == "bar.app_name" || key == "bar.desktop_dots") {
             if (gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"))) Paint(hwnd);
         }
+        if (key == "spotlight.calculator" || key == "spotlight.web") {
+            gSpotlight.SetSources(gSettings.Bool("spotlight.calculator"), gSettings.Bool("spotlight.web"));
+        }
         if (key == "lyrics.button") gMediaPage.SetLyricsButton(gSettings.Bool("lyrics.button"));
         if (key == "language") {
             platform::ApplyLanguage(gSettings.Text("language"));
@@ -1039,6 +1042,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gPicker.Start(instance);
     gSpotlight.SetUpdates(&gUpdates);
     gSpotlight.SetOpenFiles([] { gExplorer.Open(); });
+    gSpotlight.SetSources(gSettings.Bool("spotlight.calculator"), gSettings.Bool("spotlight.web"));
     gSpotlight.Start(instance);
     gExplorer.Start(instance);
     // Folders other programs open in Windows Explorer ("Show in folder") open here instead;
