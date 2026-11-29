@@ -293,7 +293,7 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Show window previews"), "dock.previews"}}},
         {TrMark(L"Spotlight"), L"",
          {{Kind::Toggle, TrMark(L"Enable Spotlight"), "spotlight.enabled"},
-          {Kind::Toggle, TrMark(L"Open with the Windows key"), "spotlight.win_key", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"},
+          {Kind::Toggle, TrMark(L"Open with the Windows key"), "spotlight.win_key", TrMark(L"Replaces Windows Search"), {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"},
           {Kind::Hotkey, TrMark(L"Shortcut"), "spotlight.hotkey", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled", "spotlight.win_key"},
           {Kind::Toggle, TrMark(L"Answer calculations"), "spotlight.calculator", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"},
           {Kind::Toggle, TrMark(L"Offer to search the web"), "spotlight.web", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"}}},

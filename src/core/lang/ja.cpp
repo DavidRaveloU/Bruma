@@ -567,6 +567,7 @@ const Entry kEntries[] = {
     {L"Press the new shortcut...", L"新しいショートカットを押してください..."},
     {L"Use Ctrl, Alt or Win plus a key", L"Ctrl、Alt、Win のいずれかとキーを組み合わせてください"},
     {L"Turn off 'Open with the Windows key' to use a shortcut", L"ショートカットを使うには「Windows キーで開く」をオフにしてください"},
+    {L"Replaces Windows Search", L"Windows の検索を置き換えます"},
 };
 
 } // namespace
