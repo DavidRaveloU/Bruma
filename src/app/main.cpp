@@ -172,6 +172,7 @@ constexpr UINT_PTR kLyricTimerId = 2;
 constexpr UINT kLyricFrameMs = 16;
 // A global shortcut fired (wParam = the chord id); see platform/hotkeys.
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
+constexpr UINT kWmApplyHotkeys = WM_APP + 3; // a shortcut switch changed: rebuild the table
 constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
 constexpr int kHotkeyWinE = 3;
@@ -428,10 +429,32 @@ bool SetDriveNotice(unsigned long unitMask) {
     return SetNoticeIf("notice.drives", {L"\uE88E", title, Format(Tr(L"Connected \u00B7 {0}:"), {std::wstring_view(&letters[0], 1)})});
 }
 
+bool gSnipHotkey = false; // the snip tool started and may take Win+Shift+S
+
+// Builds the shortcut table from the settings and starts the hook, so a switch takes effect at once:
+// the hook is stopped, refilled and started again (the table never changes while it runs).
+void ApplyHotkeys(HWND hwnd) {
+    using namespace bruma;
+    gHotkeys.Stop();
+    gHotkeys.Clear();
+    const bool snip = gSnipHotkey && gSettings.Bool("snip.intercept");
+    const bool winKey = gSettings.Bool("spotlight.win_key");
+    const bool winE = gSettings.Bool("explorer.win_e");
+    const bool winI = gSettings.Bool("settings.win_i");
+    if (snip) gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
+    if (winKey) gHotkeys.AddWinTap(kHotkeyWinTap);
+    if (winE) gHotkeys.Add({kHotkeyWinE, 'E', core::Modifiers{true, false, false, false}});
+    if (winI) gHotkeys.Add({kHotkeyWinI, 'I', core::Modifiers{true, false, false, false}});
+    if ((snip || winKey || winE || winI) && !gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     using namespace bruma;
 
     switch (message) {
+    case kWmApplyHotkeys:
+        ApplyHotkeys(hwnd);
+        return 0;
     case kWmHotkey:
         // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
         if (wParam == kHotkeySnip) gSnip.Trigger();
@@ -1045,6 +1068,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             gSettingsWindow.Repaint();
         }
         if (key == "dock.size" || key == "dock.running_apps") gDock.Reload();
+        if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "snip.intercept" ||
+            key == "*") {
+            PostMessageW(hwnd, kWmApplyHotkeys, 0, 0); // the listener may run on the settings thread
+        }
         if (key == "explorer.view") gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
         if (key == "island.enabled" && gBar.SetIslandEnabled(gSettings.Bool("island.enabled"))) Paint(hwnd);
         if (key == "notice.seconds") gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
@@ -1086,21 +1113,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     if (gSettings.Bool("updates.check")) gUpdates.Start();
     gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"));
-    const bool snipKey = gSnip.Start(instance) && gSettings.Bool("snip.intercept");
-    // A tap of the Win key opens Spotlight instead of Windows' search; `spotlight.win_key=0` gives it back.
-    const bool winKey = gSettings.Bool("spotlight.win_key");
-    if (snipKey) gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
-    if (winKey) gHotkeys.AddWinTap(kHotkeyWinTap);
-    // Win+E opens Bruma's file explorer instead of Windows'; `explorer.win_e=0` gives it back.
-    const bool winE = gSettings.Bool("explorer.win_e");
-    if (winE) gHotkeys.Add({kHotkeyWinE, 'E', core::Modifiers{true, false, false, false}});
-    // Win+I opens Bruma's settings instead of Windows'; `settings.win_i=0` gives it back.
-    const bool winI = gSettings.Bool("settings.win_i");
+    gSnipHotkey = gSnip.Start(instance);
     if (!gSettingsWindow.Start(instance, gDevice, gSettings)) core::Log(L"app: settings window start failed");
-    if (winI) gHotkeys.Add({kHotkeyWinI, 'I', core::Modifiers{true, false, false, false}});
-    if (snipKey || winKey || winE || winI) {
-        if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
-    }
+    // Win tap -> Spotlight, Win+E -> the file explorer, Win+I -> these settings, Win+Shift+S -> the snip
+    // tool; each switch (`spotlight.win_key`, `explorer.win_e`, `settings.win_i`, `snip.intercept`) gives
+    // its shortcut back to Windows, and takes effect at once.
+    ApplyHotkeys(hwnd);
     // Last: apps that were already running are told to send their icons again, and
     // the bar must be there to receive them.
     if (!gTray.Start(instance, [] { gTrayDirty = true; })) core::Log(L"app: tray start failed");

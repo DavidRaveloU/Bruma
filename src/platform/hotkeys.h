@@ -23,6 +23,7 @@ public:
 
     void Add(const core::Chord& chord);
     void AddWinTap(int id);
+    void Clear(); // empties the table; only while stopped
     bool Start(HWND notify, UINT message);
     void Stop();
 

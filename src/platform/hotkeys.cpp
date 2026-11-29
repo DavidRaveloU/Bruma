@@ -90,6 +90,8 @@ void Hotkeys::Add(const core::Chord& chord) { impl_->machine.Add(chord); }
 
 void Hotkeys::AddWinTap(int id) { impl_->machine.AddWinTap(id); }
 
+void Hotkeys::Clear() { impl_->machine.Clear(); }
+
 bool Hotkeys::Start(HWND notify, UINT message) {
     if (impl_->thread.joinable()) return true;
     impl_->notify = notify;
