@@ -889,6 +889,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
                             gToast, gBrightness)) {
         core::Log(L"app: control center create failed");
     }
+    gControlCenter.SetModuleFilter([](bruma::core::ControlId id) {
+        using bruma::core::ControlId;
+        const char* key = id == ControlId::Wifi        ? "cc.wifi"
+                          : id == ControlId::Bluetooth ? "cc.bluetooth"
+                          : id == ControlId::DarkMode  ? "cc.dark_mode"
+                          : id == ControlId::Mic       ? "cc.mic"
+                          : id == ControlId::Quiet     ? "cc.quiet"
+                          : id == ControlId::Brightness ? "cc.brightness"
+                                                        : "cc.volume";
+        return gSettings.Bool(key);
+    });
     if (!gToast.Create(gDevice, instance)) core::Log(L"app: toast banner create failed");
     if (!gBarTip.Create(gDevice, instance)) core::Log(L"app: tooltip create failed");
     gToast.SetQuietHandler([](bool quiet) {

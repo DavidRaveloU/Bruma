@@ -42,6 +42,13 @@ const std::vector<SettingDef> kSchema = {
     {"bar.app_name", K::Bool, "1", "bar", true},     // the name of the app in focus, in the left pill
     {"bar.desktop_dots", K::Bool, "1", "bar", true}, // the dots that show the virtual desktops
     // the tray choice is what the user picked on the bar
+    {"cc.wifi", K::Bool, "1", "bar", true},
+    {"cc.bluetooth", K::Bool, "1", "bar", true},
+    {"cc.dark_mode", K::Bool, "1", "bar", true},
+    {"cc.mic", K::Bool, "1", "bar", true},
+    {"cc.quiet", K::Bool, "1", "bar", true},
+    {"cc.brightness", K::Bool, "1", "bar", true},
+    {"cc.volume", K::Bool, "1", "bar", true},
     {"tray.shown", K::Text, "", "bar", false},
     // dock
     {"dock.enabled", K::Bool, "1", "dock", true},

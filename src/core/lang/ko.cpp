@@ -489,6 +489,13 @@ const Entry kEntries[] = {
     {L"List of programs", L"프로그램 목록"},
     {L"One program per line; a leading minus leaves one out", L"한 줄에 프로그램 하나, 앞에 - 를 붙이면 제외됩니다"},
     {L"Edit", L"편집"},
+    {L"Control Center: Wi-Fi", L"제어 센터: Wi-Fi"},
+    {L"Control Center: Bluetooth", L"제어 센터: Bluetooth"},
+    {L"Control Center: Dark mode", L"제어 센터: 다크 모드"},
+    {L"Control Center: Microphone", L"제어 센터: 마이크"},
+    {L"Control Center: Do Not Disturb", L"제어 센터: 방해 금지"},
+    {L"Control Center: Brightness", L"제어 센터: 밝기"},
+    {L"Control Center: Volume", L"제어 센터: 볼륨"},
 };
 
 } // namespace

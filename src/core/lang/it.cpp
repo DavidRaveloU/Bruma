@@ -489,6 +489,13 @@ const Entry kEntries[] = {
     {L"List of programs", L"Elenco dei programmi"},
     {L"One program per line; a leading minus leaves one out", L"Un programma per riga; un trattino iniziale lo esclude"},
     {L"Edit", L"Modifica"},
+    {L"Control Center: Wi-Fi", L"Centro di controllo: Wi-Fi"},
+    {L"Control Center: Bluetooth", L"Centro di controllo: Bluetooth"},
+    {L"Control Center: Dark mode", L"Centro di controllo: Modalità scura"},
+    {L"Control Center: Microphone", L"Centro di controllo: Microfono"},
+    {L"Control Center: Do Not Disturb", L"Centro di controllo: Non disturbare"},
+    {L"Control Center: Brightness", L"Centro di controllo: Luminosità"},
+    {L"Control Center: Volume", L"Centro di controllo: Volume"},
 };
 
 } // namespace

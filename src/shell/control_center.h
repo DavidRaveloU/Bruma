@@ -39,6 +39,8 @@ public:
     // slot's own panel; the circle switches the radio.
     // The Control Center does not know the other panels; the app wires the handover.
     void SetDetailHandler(std::function<void(Slot)> handler) { onDetail_ = std::move(handler); }
+    // Which modules are offered (the settings); asked at every open, so a change shows the next time.
+    void SetModuleFilter(std::function<bool(core::ControlId)> filter) { filter_ = std::move(filter); }
 
     // `dpi` and both rects are screen pixels. The panel sits under the bar's right
     // edge and takes the foreground.
@@ -99,6 +101,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> age_;
 
     std::vector<core::ControlModule> controls_;
+    std::function<bool(core::ControlId)> filter_;
     ui::ControlCenterLayout layout_;
     State painted_;
     std::function<void(Slot)> onDetail_;

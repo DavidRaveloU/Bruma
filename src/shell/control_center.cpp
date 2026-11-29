@@ -178,6 +178,7 @@ void ControlCenter::Rebuild() {
         if (module.id == core::ControlId::Brightness && !(brightness_ && brightness_->Available())) {
             continue;
         }
+        if (filter_ && !filter_(module.id)) continue;
         controls_.push_back(module);
     }
     layout_ = ui::ComputeControlCenterLayout(controls_.data(), static_cast<int>(controls_.size()));
