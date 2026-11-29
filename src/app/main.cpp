@@ -383,6 +383,11 @@ void ToggleForemostTimer() {
 }
 
 // A drive was unplugged: it is gone, so the name it had comes from when it arrived.
+// A notice on the collapsed island, unless the user switched that kind off in the settings.
+bool SetNoticeIf(const char* key, const bruma::core::IslandNotice& notice) {
+    return gSettings.Bool(key) && gBar.SetNotice(notice);
+}
+
 bool SetDriveGoneNotice(unsigned long unitMask) {
     using namespace bruma;
     const std::wstring letters = core::DriveLettersFromMask(unitMask);
@@ -392,7 +397,7 @@ bool SetDriveGoneNotice(unsigned long unitMask) {
     const std::wstring title = known->second;
     gDriveNames.erase(known);
     core::Log(L"island: drive %lc: removed", letters[0]);
-    return gBar.SetNotice({L"", title, Format(Tr(L"Disconnected \u00B7 {0}:"), {std::wstring_view(&letters[0], 1)})});
+    return SetNoticeIf("notice.drives", {L"", title, Format(Tr(L"Disconnected \u00B7 {0}:"), {std::wstring_view(&letters[0], 1)})});
 }
 
 // A drive was plugged in: "Backup  Connected - E:" on the island. True when the bar changed.
@@ -408,7 +413,7 @@ bool SetDriveNotice(unsigned long unitMask) {
     const std::wstring title = label[0] ? label : (type == DRIVE_REMOVABLE ? Tr(L"USB drive") : Tr(L"Drive"));
     gDriveNames[letters[0]] = title;
     core::Log(L"island: drive %lc: connected", letters[0]);
-    return gBar.SetNotice({L"\uE88E", title, Format(Tr(L"Connected \u00B7 {0}:"), {std::wstring_view(&letters[0], 1)})});
+    return SetNoticeIf("notice.drives", {L"\uE88E", title, Format(Tr(L"Connected \u00B7 {0}:"), {std::wstring_view(&letters[0], 1)})});
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -523,7 +528,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                                        : std::vector<std::wstring>{};
             if (settled && !left.empty()) {
                 PlaySoundW(L"DeviceDisconnect", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
-                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, left.front(), Tr(L"Disconnected")})) dirty = true;
+                if (SetNoticeIf("notice.bluetooth", {bruma::ui::theme::glyph::Bluetooth, left.front(), Tr(L"Disconnected")})) dirty = true;
             }
             for (const std::wstring& name : arrived) {
                 core::Log(L"island: bluetooth device connected%ls", settled ? L"" : L" (too early to announce)");
@@ -531,7 +536,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 // The sound Windows plays for a USB device, so a Bluetooth connection is heard the same way
                 // (and follows the user's sound scheme).
                 PlaySoundW(L"DeviceConnect", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
-                if (gBar.SetNotice({bruma::ui::theme::glyph::Bluetooth, name, Tr(L"Connected")})) dirty = true;
+                if (SetNoticeIf("notice.bluetooth", {bruma::ui::theme::glyph::Bluetooth, name, Tr(L"Connected")})) dirty = true;
             }
         }
         if (gBar.ExpireNotice()) dirty = true;
@@ -970,7 +975,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             if (gClipboardHistory.Add(text)) {
                 core::Log(L"clipboard: kept %zu characters", text.size());
                 const std::wstring glance = core::ClipboardGlance(text);
-                if (!glance.empty() && gBar.SetNotice({ui::theme::glyph::Clipboard, Tr(L"Copied"), glance})) gNoticeFresh = true;
+                if (!glance.empty() && SetNoticeIf("notice.clipboard", {ui::theme::glyph::Clipboard, Tr(L"Copied"), glance})) gNoticeFresh = true;
             }
         })) {
         core::Log(L"app: clipboard watcher failed");
