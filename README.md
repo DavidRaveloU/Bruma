@@ -91,6 +91,21 @@ Rest the pointer on a running app to see a live preview of each of its windows a
 that plays media (Spotify) also shows its track and previous / play / next. Pins live in `dock.pinned`
 in `settings.ini`; `dock.enabled=0` turns the Dock off.
 
+## Settings
+
+Win+I opens Bruma's settings window (`settings.win_i=0` gives the key back to Windows). Pages: General
+(language, restore defaults), Appearance (system, light or dark theme), Bar (app name, desktop dots, the
+icons of the right pill: show, hide, reorder, spacing; which Control Center modules), Island (the island as
+a whole, its tabs, lyrics, notices and how long they stay), Dock (size, magnification, pinned only, previews),
+Spotlight, Files (Win+E, folder handoff, Bruma's explorer in Open and Save dialogs and which programs get
+it) and Screenshots. Most changes apply at once; the ones that say so need a restart. "Restore" puts every
+option back to its default and keeps your pins, tray choices and credentials.
+
+The language is "system" by default and falls back to English; English, Spanish, French, German,
+Brazilian Portuguese, Italian, Japanese, Simplified Chinese, Korean and Russian are included. A new one is a
+file in `src/core/lang/` and a line in `registry.cpp`; a test fails when it misses a text. Design notes:
+`docs/adr/0024-settings-window-theme-and-languages.md`.
+
 ## Install and updates
 
 `BrumaSetup.exe` installs Bruma for the current user, with no admin rights, to

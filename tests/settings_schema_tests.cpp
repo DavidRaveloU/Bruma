@@ -69,6 +69,7 @@ void RunSettingsSchemaTests() {
     r.Set("tray.shown", "x");
     r.Set("quiet", "1");
     r.Set("not.in.the.schema", "keep");
+    r.Set("explorer.dialogs", "1"); // mirrors the registry, which Restore does not touch
     const std::vector<std::string> changed = ResetSettings(r, "dock");
     CHECK(changed == std::vector<std::string>{"dock.enabled"}); // one group: only its resettable keys
     CHECK(SettingBool(r, "dock.enabled") && r.Get("dock.pinned") == "C:\\a.exe" && r.Get("lyrics.offset") == "300");
@@ -78,6 +79,7 @@ void RunSettingsSchemaTests() {
     CHECK(r.Get("dock.pinned") == "C:\\a.exe");            // the pins stay
     CHECK(r.Get("spotify.client_id") == "abc");            // the credential stays
     CHECK(r.Get("tray.shown") == "x" && r.Get("quiet") == "1");
+    CHECK(r.Get("explorer.dialogs") == "1");
     CHECK(r.Get("not.in.the.schema") == "keep");           // a key we do not know is not ours to remove
     CHECK(ResetSettings(r).empty());                       // already at the defaults: nothing to report
     CHECK(ResetSettings(r, "no.such.group").empty());

@@ -30,8 +30,23 @@ every text was English.
 - **Languages**: see ADR notes in `odd/tasks/bruma-i18n.md`; each language is one file in `src/core/lang/` and
   one line in the registry; the source audit test fails when a language misses a key or a placeholder.
 
+## Later additions
+
+- **Right pill**: `core/system_icons` holds the user's list (`bar.icons`), the drop order when the bar is narrow
+  and the battery's position; `ui::SystemSpec` hands the arrangement to the layout, which no longer assumes
+  the default row. `bar.spacing` is the gap between those icons.
+- **Island**: `island.enabled` removes the island (idle, media, timer and notices) from the layout;
+  `notice.seconds` sets a notice's time.
+- **Dock**: `dock.size`, `dock.magnify`, `dock.running_apps`, `dock.previews`; `Dock::Reload` lays out again.
+- **Files**: the Open and Save dialog switch is the registry state of `platform/dialog_hook`, not a stored
+  value, so `explorer.dialogs` and `explorer.dialog_scope` are not resettable and are re-read at start; the
+  program list stays the text file `dialog-programs.txt`, edited from the window.
+- **Control Center**: `cc.*` switches filter the modules at every open.
+
 ## Known limits
 
 - Colours that sit on top of screenshots or user content (snip overlay, colour picker, account banner) keep
   fixed colours.
-- Reordering bar icons, hiding single bar items and master switches for the bar and island are not built yet.
+- The Control Center grid cannot be reordered; the bar itself cannot be switched off (only the dock, the
+  island and Spotlight's Windows key can).
+- Translations were written without a native reviewer.
