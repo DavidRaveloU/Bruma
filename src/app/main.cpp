@@ -64,6 +64,7 @@
 #include "platform/ui_language.h"
 #include "platform/toast_suppressor.h"
 #include "platform/tray.h"
+#include "platform/report.h"
 #include "platform/startup_task.h"
 #include "platform/update_check.h"
 #include "shell/control_center.h"
@@ -781,12 +782,24 @@ int RunChooser(HINSTANCE instance) {
 
 } // namespace
 
+// Packs the report, shows it in a file explorer with the zip selected, and opens the GitHub issue form.
+void SendReport(bool crash) {
+    std::thread([crash] {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const std::wstring zip = bruma::platform::BuildReport();
+        if (!zip.empty()) gExplorer.Open(zip.substr(0, zip.rfind(L'\\')), zip);
+        ShellExecuteW(nullptr, L"open", bruma::platform::IssueUrl(crash).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        CoUninitialize();
+    }).detach();
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     using namespace bruma;
 
     if (commandLine && wcsncmp(commandLine, L"--choose", 8) == 0 && (commandLine[8] == L' ' || commandLine[8] == 0)) return RunChooser(instance); // no bar, no instance check
 
     core::Log(L"app: start, log at %s", core::LogPath());
+    platform::InstallCrashHandler();
     platform::RemoveStaleDialogHook(); // a dialog hook whose dll was deleted would break every Open/Save dialog
 
     // A bar owns an appbar reservation, a topmost window per monitor and global
@@ -1136,6 +1149,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"));
     gSnipHotkey = gSnip.Start(instance);
     gSettingsWindow.SetUpdates(&gUpdates);
+    gSettingsWindow.SetReportHandler([] { SendReport(false); });
+    if (platform::HasNewCrash()) {
+        core::NotificationEntry entry;
+        entry.app = L"Bruma";
+        entry.title = Tr(L"Bruma closed unexpectedly");
+        entry.body = Tr(L"Click to report the problem");
+        gToast.Announce(entry, [] { SendReport(true); });
+    }
     if (!gSettingsWindow.Start(instance, gDevice, gSettings)) core::Log(L"app: settings window start failed");
     // Win tap -> Spotlight, Win+E -> the file explorer, Win+I -> these settings, Win+Shift+S -> the snip
     // tool; each switch (`spotlight.win_key`, `explorer.win_e`, `settings.win_i`, `snip.intercept`) gives

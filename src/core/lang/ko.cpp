@@ -519,6 +519,11 @@ const Entry kEntries[] = {
     {L"The installer was not found next to Bruma", L"Bruma 옆에서 설치 프로그램을 찾을 수 없습니다"},
     {L"Click to see what's new and update", L"클릭하여 새로운 기능을 보고 업데이트하세요"},
     {L"Start Bruma with the system", L"시스템과 함께 Bruma 시작"},
+    {L"Report a problem", L"문제 신고"},
+    {L"Gathers your log and any crash report, then opens GitHub", L"로그와 충돌 보고서를 모아 GitHub를 엽니다"},
+    {L"Report", L"신고"},
+    {L"Bruma closed unexpectedly", L"Bruma가 예기치 않게 종료되었습니다"},
+    {L"Click to report the problem", L"클릭하여 문제를 신고하세요"},
 };
 
 } // namespace

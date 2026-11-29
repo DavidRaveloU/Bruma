@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include <functional>
 #include <memory>
 
 namespace bruma::gfx {
@@ -32,6 +33,8 @@ public:
     bool Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStore& settings);
     // Where the Updates page reads what was found, and what its "Check now" asks. May be null.
     void SetUpdates(platform::UpdateChecker* updates);
+    // Called when "Report a problem" is pressed; the app gathers the report and opens GitHub.
+    void SetReportHandler(std::function<void()> handler);
     void Stop();
 
     // Opens the window, or closes it when it is already the open one.

@@ -112,6 +112,7 @@ add_library(bruma_platform STATIC
     src/platform/app_icons.cpp
     src/platform/update_check.cpp
     src/platform/startup_task.cpp
+    src/platform/report.cpp
     src/platform/package_fetch.cpp
     src/platform/guard_launch.cpp
     src/platform/screen_capture.cpp
@@ -253,7 +254,7 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs propsys shlwapi bcrypt crypt32 ws2_32 dwmapi)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs propsys shlwapi bcrypt crypt32 ws2_32 dwmapi dbghelp)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32 dwmapi)

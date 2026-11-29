@@ -108,6 +108,7 @@ struct SettingsWindow::Impl {
     ComPtr<IDWriteTextFormat> body, fine, title, icon, notesText;
     platform::UpdateChecker* updates = nullptr;
     platform::UpdateStatus status; // a snapshot taken when the window is drawn
+    std::function<void()> onReport;
     unsigned seenRevision = 0;
     std::wstring updateNote;       // what went wrong starting the installer
     std::wstring NotesText() const {
@@ -210,7 +211,9 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Start Bruma with the system"), "startup.run", L""},
           {Kind::Toggle, TrMark(L"Open these settings with Win+I"), "settings.win_i", L""},
           {Kind::Button, TrMark(L"Restore default settings"), "", TrMark(L"Your pins and tray choices stay"), {},
-           [store] { store->Reset(); }}}},
+           [store] { store->Reset(); }},
+          {Kind::Button, TrMark(L"Report a problem"), "", TrMark(L"Gathers your log and any crash report, then opens GitHub"), {},
+           [this] { if (onReport) onReport(); }, 0, 0, L"", TrMark(L"Report")}}},
         {TrMark(L"Appearance"), L"", {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes}}},
         {TrMark(L"Bar"), L"",
          {{Kind::Bar, L"", "", L"", {}, {}, 0, 0, L"", L"", kBarRowHeight},
@@ -1002,6 +1005,8 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
     Repaint();
     return true;
 }
+
+void SettingsWindow::SetReportHandler(std::function<void()> handler) { impl_->onReport = std::move(handler); }
 
 void SettingsWindow::SetUpdates(platform::UpdateChecker* updates) { impl_->updates = updates; }
 

@@ -2729,7 +2729,7 @@ struct Explorer::Impl {
     }
 
     // The keys of a text field. Returns true when the key was used.
-    bool EditKey(core::TextEdit& edit, WPARAM key, bool ctrl, bool shift, bool& changed) {
+    bool EditKey(HWND owner, core::TextEdit& edit, WPARAM key, bool ctrl, bool shift, bool& changed) {
         changed = false;
         switch (key) {
         case VK_LEFT: edit.Left(ctrl, shift); return true;
@@ -2741,6 +2741,15 @@ struct Explorer::Impl {
         case 'A':
             if (!ctrl) return false;
             edit.SelectAll();
+            return true;
+        case 'C':
+        case 'X':
+            if (!ctrl) return false;
+            if (edit.HasSelection()) platform::SetClipboardText(owner, edit.Selected());
+            if (key == 'X' && edit.HasSelection()) {
+                edit.Insert(L"");
+                changed = true;
+            }
             return true;
         case 'V':
             if (!ctrl) return false;
@@ -2770,7 +2779,7 @@ struct Explorer::Impl {
         if (w.focus != Focus::List) {
             core::TextEdit& edit = FieldEdit(w);
             bool changed = false;
-            if (!alt && EditKey(edit, key, ctrl, shift, changed)) {
+            if (!alt && EditKey(w.hwnd, edit, key, ctrl, shift, changed)) {
                 if (changed && w.focus == Focus::Filter) FilterChanged(w);
                 Paint(w);
                 return 0;
