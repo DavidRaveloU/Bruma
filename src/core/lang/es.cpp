@@ -525,6 +525,17 @@ const Entry kEntries[] = {
     {L"Click to report the problem", L"Hacé clic para reportar el problema"},
     {L"That path does not exist", L"Esa ruta no existe"},
     {L"Keep the bar's side margins on maximised windows", L"Mantener los márgenes laterales de la barra en ventanas maximizadas"},
+    {L"Accent colour", L"Color de acento"},
+    {L"Corners", L"Esquinas"},
+    {L"Default", L"Predeterminado"},
+    {L"Blue", L"Azul"},
+    {L"Violet", L"Violeta"},
+    {L"Green", L"Verde"},
+    {L"Orange", L"Naranja"},
+    {L"Rose", L"Rosa"},
+    {L"Match Windows", L"Igual que Windows"},
+    {L"Rounder", L"Más redondeadas"},
+    {L"Sharper", L"Más rectas"},
 };
 
 } // namespace

@@ -204,6 +204,14 @@ void SettingsWindow::Impl::BuildPages() {
     const auto themes = [] {
         return std::vector<Choice>{{"system", Tr(L"Use the system setting")}, {"light", Tr(L"Light")}, {"dark", Tr(L"Dark")}};
     };
+    const auto accents = [] {
+        return std::vector<Choice>{{"default", Tr(L"Default")}, {"blue", Tr(L"Blue")}, {"violet", Tr(L"Violet")},
+                                   {"green", Tr(L"Green")},     {"orange", Tr(L"Orange")}, {"rose", Tr(L"Rose")},
+                                   {"windows", Tr(L"Match Windows")}};
+    };
+    const auto corners = [] {
+        return std::vector<Choice>{{"sharp", Tr(L"Sharper")}, {"normal", Tr(L"Normal")}, {"round", Tr(L"Rounder")}};
+    };
     platform::SettingsStore* store = settings;
     pages = {
         {TrMark(L"General"), L"",
@@ -214,7 +222,10 @@ void SettingsWindow::Impl::BuildPages() {
            [store] { store->Reset(); }},
           {Kind::Button, TrMark(L"Report a problem"), "", TrMark(L"Gathers your log and any crash report, then opens GitHub"), {},
            [this] { if (onReport) onReport(); }, 0, 0, L"", TrMark(L"Report")}}},
-        {TrMark(L"Appearance"), L"", {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes}}},
+        {TrMark(L"Appearance"), L"",
+         {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes},
+          {Kind::Choice, TrMark(L"Accent colour"), "appearance.accent", L"", accents},
+          {Kind::Choice, TrMark(L"Corners"), "appearance.corners", L"", corners}}},
         {TrMark(L"Bar"), L"",
          {{Kind::Bar, L"", "", L"", {}, {}, 0, 0, L"", L"", kBarRowHeight},
           {Kind::Choice, TrMark(L"Space between the icons on the right"), "bar.spacing", L"", spacings},
@@ -299,7 +310,7 @@ void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColo
     const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
     const auto fill = [&](const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& color) {
         b->SetColor(color);
-        c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+        c->FillRoundedRectangle(ui::RoundedRect(r, radius), b);
     };
     const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& r, const D2D1_COLOR_F& color) {
         b->SetColor(color);
@@ -351,7 +362,7 @@ void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColo
         if (width > 20.0f) {
             fill(D2D1::RectF(mid - width / 2, cy - 10, mid + width / 2, cy + 10), 10, D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.85f));
             b->SetColor(mix(th::Ink, 0.22f));
-            c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(mid - width / 2 + 0.5f, cy - 9.5f, mid + width / 2 - 0.5f, cy + 9.5f), 9.5f, 9.5f), b, 1.0f);
+            c->DrawRoundedRectangle(ui::RoundedRect(D2D1::RectF(mid - width / 2 + 0.5f, cy - 9.5f, mid + width / 2 - 0.5f, cy + 9.5f), 9.5f), b, 1.0f);
         }
     }
 }
@@ -376,7 +387,7 @@ void SettingsWindow::Impl::PaintUpdates(ID2D1DeviceContext* c, ID2D1SolidColorBr
     const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
     const auto fill = [&](const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color) {
         b->SetColor(color);
-        c->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), b);
+        c->FillRoundedRectangle(ui::RoundedRect(rect, radius), b);
     };
     const std::wstring current = Widen(BRUMA_VERSION);
     std::wstring headline, detail;
@@ -458,7 +469,7 @@ void SettingsWindow::Impl::Paint() {
         ID2D1SolidColorBrush* b = brush.Get();
         const auto fill = [&](const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& color) {
             b->SetColor(color);
-            c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+            c->FillRoundedRectangle(ui::RoundedRect(r, radius), b);
         };
         const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
         const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& r, const D2D1_COLOR_F& color) {
@@ -579,7 +590,7 @@ void SettingsWindow::Impl::Paint() {
         glyph(L"", closeRect, closeHover ? D2D1::ColorF(1, 1, 1, 1) : th::TextDim);
 
         b->SetColor(mix(th::Ink, 0.10f)); // a hairline so the window reads against any wallpaper
-        c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f), 8, 8), b, 1.0f);
+        c->DrawRoundedRectangle(ui::RoundedRect(D2D1::RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f), 8), b, 1.0f);
     });
 }
 
@@ -589,7 +600,7 @@ void SettingsWindow::Impl::PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColor
     const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
     const auto fill = [&](const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color) {
         b->SetColor(color);
-        c->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), b);
+        c->FillRoundedRectangle(ui::RoundedRect(rect, radius), b);
     };
     const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& rect, const D2D1_COLOR_F& color) {
         b->SetColor(color);

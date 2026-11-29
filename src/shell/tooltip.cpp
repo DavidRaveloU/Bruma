@@ -129,7 +129,7 @@ void Tooltip::Paint(int widthPx, int heightPx) {
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
         context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
-        const D2D1_ROUNDED_RECT card = D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f), kRadius, kRadius);
+        const D2D1_ROUNDED_RECT card = ui::RoundedRect(D2D1::RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f), kRadius);
         context->FillRoundedRectangle(card, background.Get());
         context->DrawRoundedRectangle(card, border.Get(), 1.0f);
 

@@ -525,6 +525,17 @@ const Entry kEntries[] = {
     {L"Click to report the problem", L"点击报告问题"},
     {L"That path does not exist", L"该路径不存在"},
     {L"Keep the bar's side margins on maximised windows", L"最大化窗口保留与顶栏相同的左右边距"},
+    {L"Accent colour", L"强调色"},
+    {L"Corners", L"圆角"},
+    {L"Default", L"默认"},
+    {L"Blue", L"蓝色"},
+    {L"Violet", L"紫色"},
+    {L"Green", L"绿色"},
+    {L"Orange", L"橙色"},
+    {L"Rose", L"玫红"},
+    {L"Match Windows", L"跟随 Windows"},
+    {L"Rounder", L"更圆"},
+    {L"Sharper", L"更方"},
 };
 
 } // namespace

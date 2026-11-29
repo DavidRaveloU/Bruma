@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <dwmapi.h>
 #include <dbt.h>
 #include <mmsystem.h>
 
@@ -242,12 +243,40 @@ float BarIconGap() {
     return spacing == "compact" ? 5.0f : spacing == "wide" ? 12.0f : 8.0f;
 }
 
+int gAppliedAccent = -2; // what the palette was last built with; -1 is the palette's own colour
+
+// The accent the user chose as 0xRRGGBB, or -1 for the palette's own.
+int AccentChoice() {
+    const std::string name = gSettings.Text("appearance.accent");
+    if (name == "blue") return 0x5B9CF0;
+    if (name == "violet") return 0xA088EC;
+    if (name == "green") return 0x5FBE86;
+    if (name == "orange") return 0xE8984F;
+    if (name == "rose") return 0xE8869F;
+    if (name == "windows") {
+        DWORD argb = 0;
+        BOOL opaque = FALSE;
+        if (SUCCEEDED(DwmGetColorizationColor(&argb, &opaque))) return static_cast<int>(argb & 0xFFFFFF);
+    }
+    return -1;
+}
+
+float CornerChoice() {
+    const std::string name = gSettings.Text("appearance.corners");
+    return name == "sharp" ? 0.3f : name == "round" ? 1.4f : 1.0f;
+}
+
 // Picks the dark or light palette from the user's choice (and Windows' own setting when it is "system"),
 // then has every window draw again. Cheap when nothing changed.
 void ApplyTheme(HWND bar) {
     const bool light = bruma::core::UseLightTheme(
         bruma::core::ParseThemeMode(gSettings.Text("appearance.theme")), !bruma::platform::AppsUseDarkTheme());
-    if (light == bruma::ui::theme::IsLight() && bar) return;
+    const int accent = AccentChoice();
+    const float corners = CornerChoice();
+    if (bar && light == bruma::ui::theme::IsLight() && accent == gAppliedAccent && corners == bruma::ui::theme::CornerScale()) return;
+    gAppliedAccent = accent;
+    bruma::ui::theme::SetAccent(accent);
+    bruma::ui::theme::SetCornerScale(corners);
     bruma::ui::theme::Apply(light);
     if (bar) Paint(bar);
     gDock.Repaint();
@@ -1127,6 +1156,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             if (gBar.SetSystemIcons(BarIcons(), BarIconGap())) Paint(hwnd);
         }
         if (key == "bar.maximized_margin") ApplyMaximizedMargin(hwnd);
+        if (key == "appearance.accent" || key == "appearance.corners") ApplyTheme(hwnd);
         if (key == "bar.app_name" || key == "bar.desktop_dots") {
             if (gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"))) Paint(hwnd);
         }

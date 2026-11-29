@@ -525,6 +525,17 @@ const Entry kEntries[] = {
     {L"Click to report the problem", L"Нажмите, чтобы сообщить о проблеме"},
     {L"That path does not exist", L"Такого пути не существует"},
     {L"Keep the bar's side margins on maximised windows", L"Сохранять боковые отступы панели у развёрнутых окон"},
+    {L"Accent colour", L"Цвет акцента"},
+    {L"Corners", L"Углы"},
+    {L"Default", L"По умолчанию"},
+    {L"Blue", L"Синий"},
+    {L"Violet", L"Фиолетовый"},
+    {L"Green", L"Зелёный"},
+    {L"Orange", L"Оранжевый"},
+    {L"Rose", L"Розовый"},
+    {L"Match Windows", L"Как в Windows"},
+    {L"Rounder", L"Круглее"},
+    {L"Sharper", L"Угловатее"},
 };
 
 } // namespace

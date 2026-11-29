@@ -12,6 +12,12 @@ namespace bruma::ui::theme {
 void Apply(bool light);
 bool IsLight();
 
+// The user's accent colour as 0xRRGGBB, or -1 for the palette's own. Takes effect with the next Apply().
+void SetAccent(int rgb);
+// How round every corner is, as a factor of the designed radius (1 = as designed). Read by ui::RoundedRect.
+void SetCornerScale(float scale);
+float CornerScale();
+
 inline D2D1_COLOR_F BarBg = D2D1::ColorF(0x0E1A22, 1.0f);
 inline D2D1_COLOR_F BarBorder = D2D1::ColorF(0x4A6673, 1.0f);
 inline D2D1_COLOR_F GroupBg = D2D1::ColorF(0x162731, 1.0f);

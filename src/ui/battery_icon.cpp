@@ -1,3 +1,4 @@
+#include "ui/primitives.h"
 #include "ui/battery_icon.h"
 
 #include <algorithm>
@@ -77,12 +78,12 @@ void DrawBatteryIcon(ID2D1DeviceContext* context, const D2D1_RECT_F& slot,
         return;
     }
 
-    const D2D1_ROUNDED_RECT body = D2D1::RoundedRect(parts.body, kBodyRadius, kBodyRadius);
+    const D2D1_ROUNDED_RECT body = ui::RoundedRect(parts.body, kBodyRadius);
     context->DrawRoundedRectangle(body, outline, kStroke);
-    context->FillRoundedRectangle(D2D1::RoundedRect(parts.nub, 1.0f, 1.0f), outline);
+    context->FillRoundedRectangle(ui::RoundedRect(parts.nub, 1.0f), outline);
     if (parts.fill.right > parts.fill.left) {
         ID2D1Brush* charge = state.Low() && !state.charging ? warn : fill;
-        context->FillRoundedRectangle(D2D1::RoundedRect(parts.fill, 1.0f, 1.0f), charge);
+        context->FillRoundedRectangle(ui::RoundedRect(parts.fill, 1.0f), charge);
     }
     if (state.charging && makeBolt(parts.bolt)) {
         context->DrawGeometry(bolt.Get(), halo, 2.0f);

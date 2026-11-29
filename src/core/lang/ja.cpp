@@ -525,6 +525,17 @@ const Entry kEntries[] = {
     {L"Click to report the problem", L"クリックして問題を報告します"},
     {L"That path does not exist", L"そのパスは存在しません"},
     {L"Keep the bar's side margins on maximised windows", L"最大化したウィンドウにバーの左右の余白を残す"},
+    {L"Accent colour", L"アクセントカラー"},
+    {L"Corners", L"角"},
+    {L"Default", L"既定"},
+    {L"Blue", L"青"},
+    {L"Violet", L"紫"},
+    {L"Green", L"緑"},
+    {L"Orange", L"オレンジ"},
+    {L"Rose", L"ピンク"},
+    {L"Match Windows", L"Windows に合わせる"},
+    {L"Rounder", L"より丸く"},
+    {L"Sharper", L"より角ばって"},
 };
 
 } // namespace

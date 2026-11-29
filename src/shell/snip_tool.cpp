@@ -1,3 +1,4 @@
+#include "ui/primitives.h"
 #include "shell/snip_tool.h"
 
 #include <d2d1.h>
@@ -330,7 +331,7 @@ struct SnipTool::Impl {
     }
 
     void DrawRounded(const SnipRect& rect, float radius, const D2D1_COLOR_F& color, bool outline = false) {
-        const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(ToF(rect, s.frame.x, s.frame.y), radius, radius);
+        const D2D1_ROUNDED_RECT shape = ui::RoundedRect(ToF(rect, s.frame.x, s.frame.y), radius);
         s.brush->SetColor(color);
         if (outline) s.target->DrawRoundedRectangle(shape, s.brush.Get(), 1.0f);
         else s.target->FillRoundedRectangle(shape, s.brush.Get());

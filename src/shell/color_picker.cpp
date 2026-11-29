@@ -1,3 +1,4 @@
+#include "ui/primitives.h"
 #include "shell/color_picker.h"
 
 #include <d2d1.h>
@@ -257,13 +258,13 @@ struct ColorPicker::Impl {
         // Shadow and frame.
         s.brush->SetColor(D2D1::ColorF(0, 0, 0, 0.35f));
         s.target->FillRoundedRectangle(
-            D2D1::RoundedRect(ToF({gridRect.left - 2, gridRect.top + 2, gridRect.right + 2, labelRect.bottom + 4}),
-                              radius + 2, radius + 2),
+            ui::RoundedRect(ToF({gridRect.left - 2, gridRect.top + 2, gridRect.right + 2, labelRect.bottom + 4}),
+                              radius + 2),
             s.brush.Get());
 
         // The magnified pixels, clipped to the rounded box.
         ComPtr<ID2D1RoundedRectangleGeometry> clip;
-        d2d->CreateRoundedRectangleGeometry(D2D1::RoundedRect(ToF(gridRect), radius, radius), clip.GetAddressOf());
+        d2d->CreateRoundedRectangleGeometry(ui::RoundedRect(ToF(gridRect), radius), clip.GetAddressOf());
         ID2D1Layer* layer = nullptr;
         ComPtr<ID2D1Layer> layerHolder;
         s.target->CreateLayer(nullptr, layerHolder.GetAddressOf());
@@ -291,14 +292,14 @@ struct ColorPicker::Impl {
         s.brush->SetColor(D2D1::ColorF(1, 1, 1, 1));
         s.target->DrawRectangle(ToF(centre), s.brush.Get(), 1.5f * s.scale);
         s.brush->SetColor(D2D1::ColorF(1, 1, 1, 0.35f));
-        s.target->DrawRoundedRectangle(D2D1::RoundedRect(ToF(gridRect), radius, radius), s.brush.Get(), 1.0f);
+        s.target->DrawRoundedRectangle(ui::RoundedRect(ToF(gridRect), radius), s.brush.Get(), 1.0f);
 
         // The value, on the colour itself so it reads as the swatch.
         const Rgb colour = PixelAt(s.cursor);
         s.brush->SetColor(ToColor(colour));
-        s.target->FillRoundedRectangle(D2D1::RoundedRect(ToF(labelRect), radius, radius), s.brush.Get());
+        s.target->FillRoundedRectangle(ui::RoundedRect(ToF(labelRect), radius), s.brush.Get());
         s.brush->SetColor(D2D1::ColorF(1, 1, 1, 0.35f));
-        s.target->DrawRoundedRectangle(D2D1::RoundedRect(ToF(labelRect), radius, radius), s.brush.Get(), 1.0f);
+        s.target->DrawRoundedRectangle(ui::RoundedRect(ToF(labelRect), radius), s.brush.Get(), 1.0f);
         const D2D1_COLOR_F ink = core::PrefersDarkText(colour) ? D2D1::ColorF(0.07f, 0.09f, 0.1f, 1.0f)
                                                                : D2D1::ColorF(1, 1, 1, 1);
         DrawText(core::FormatHex(colour), s.label.Get(), labelRect, ink);
@@ -321,7 +322,7 @@ struct ColorPicker::Impl {
         left = std::clamp(left, bounds.left, std::max(bounds.left, bounds.right - width));
         const SnipRect pill{left, top, left + width, top + height};
         s.brush->SetColor(D2D1::ColorF(th::BarBg.r, th::BarBg.g, th::BarBg.b, 0.92f));
-        s.target->FillRoundedRectangle(D2D1::RoundedRect(ToF(pill), height * 0.5f, height * 0.5f), s.brush.Get());
+        s.target->FillRoundedRectangle(ui::RoundedRect(ToF(pill), height * 0.5f), s.brush.Get());
         DrawText(kHint, s.hint.Get(), pill, th::TextDim);
     }
 

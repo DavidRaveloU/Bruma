@@ -4,10 +4,19 @@ namespace bruma::ui::theme {
 namespace {
 
 bool gLight = false;
+int gAccent = -1;
+float gCorners = 1.0f;
+
+D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float toB) {
+    return D2D1::ColorF(a.r + (b.r - a.r) * toB, a.g + (b.g - a.g) * toB, a.b + (b.b - a.b) * toB, 1.0f);
+}
 
 } // namespace
 
 bool IsLight() { return gLight; }
+void SetAccent(int rgb) { gAccent = rgb; }
+void SetCornerScale(float scale) { gCorners = scale; }
+float CornerScale() { return gCorners; }
 
 void Apply(bool light) {
     gLight = light;
@@ -45,6 +54,12 @@ void Apply(bool light) {
         GlassRimTop = D2D1::ColorF(0xFFFFFF, 0.40f);
         GlassRimBottom = D2D1::ColorF(0xFFFFFF, 0.07f);
         GlassHighlight = D2D1::ColorF(0xFFFFFF, 0.14f);
+    }
+    if (gAccent >= 0) {
+        const D2D1_COLOR_F chosen = D2D1::ColorF(static_cast<UINT32>(gAccent), 1.0f);
+        // On the light palette the same hue is darkened so it keeps its contrast on white.
+        Accent = light ? Mix(chosen, D2D1::ColorF(0x000000, 1.0f), 0.22f) : chosen;
+        AccentSoft = light ? Mix(Accent, D2D1::ColorF(0xFFFFFF, 1.0f), 0.78f) : Mix(chosen, GroupBg, 0.58f);
     }
 }
 

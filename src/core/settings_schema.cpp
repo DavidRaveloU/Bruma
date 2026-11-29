@@ -18,6 +18,8 @@ const std::vector<SettingDef> kSchema = {
     {"quiet", K::Bool, "0", "general", false}, // the Do Not Disturb switch is a state, not a preference
     // appearance
     {"appearance.theme", K::Choice, "system", "appearance", true, 0, 0, "system|light|dark"},
+    {"appearance.accent", K::Choice, "default", "appearance", true, 0, 0, "default|blue|violet|green|orange|rose|windows"},
+    {"appearance.corners", K::Choice, "normal", "appearance", true, 0, 0, "sharp|normal|round"},
     // island and what it shows
     {"island.enabled", K::Bool, "1", "island", true},               // the whole island
     {"notice.seconds", K::Int, "3", "island", true, 1, 10},         // how long a notice stays

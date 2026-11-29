@@ -525,6 +525,17 @@ const Entry kEntries[] = {
     {L"Click to report the problem", L"클릭하여 문제를 신고하세요"},
     {L"That path does not exist", L"해당 경로가 없습니다"},
     {L"Keep the bar's side margins on maximised windows", L"최대화한 창에 막대의 좌우 여백 유지"},
+    {L"Accent colour", L"강조 색상"},
+    {L"Corners", L"모서리"},
+    {L"Default", L"기본값"},
+    {L"Blue", L"파랑"},
+    {L"Violet", L"보라"},
+    {L"Green", L"초록"},
+    {L"Orange", L"주황"},
+    {L"Rose", L"장미"},
+    {L"Match Windows", L"Windows와 동일"},
+    {L"Rounder", L"더 둥글게"},
+    {L"Sharper", L"더 각지게"},
 };
 
 } // namespace

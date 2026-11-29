@@ -1,3 +1,4 @@
+#include "ui/primitives.h"
 #include "shell/explorer.h"
 
 #include <d2d1_3.h>
@@ -1200,7 +1201,7 @@ struct Explorer::Impl {
 
         const auto fill = [&](const D2D1_RECT_F& r, float radius, D2D1_COLOR_F color) {
             b->SetColor(color);
-            c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+            c->FillRoundedRectangle(ui::RoundedRect(r, radius), b);
         };
         const auto text = [&](const std::wstring& s, IDWriteTextFormat* f, const D2D1_RECT_F& r, D2D1_COLOR_F color,
                               DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
@@ -1242,7 +1243,7 @@ struct Explorer::Impl {
             GetClientRect(w.hwnd, &client);
             const float k = w.dpi / 96.0f;
             b->SetColor(Alpha(th::Ink, 0.10f));
-            c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, client.right / k - 0.5f, client.bottom / k - 0.5f), 8.0f, 8.0f),
+            c->DrawRoundedRectangle(ui::RoundedRect(D2D1::RectF(0.5f, 0.5f, client.right / k - 0.5f, client.bottom / k - 0.5f), 8.0f),
                                     b, 1.0f);
         }
 
@@ -1399,7 +1400,7 @@ struct Explorer::Impl {
                               D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             } else {
                 b->SetColor(Alpha(th::HoverBg, cover.alpha));
-                c->FillRoundedRectangle(D2D1::RoundedRect(cover.box, 8.0f, 8.0f), b);
+                c->FillRoundedRectangle(ui::RoundedRect(cover.box, 8.0f), b);
             }
         }
         const core::FsEntry& e = w.view[covers.front().index];
@@ -1426,7 +1427,7 @@ struct Explorer::Impl {
             const std::size_t chosen = w.sel.SelectedCount();
             const float cy = (l.header.top + l.header.bottom) * 0.5f;
             const D2D1_RECT_F box = D2D1::RectF(l.header.left + 17.0f, cy - 6.5f, l.header.left + 30.0f, cy + 6.5f);
-            const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(box, 3.0f, 3.0f);
+            const D2D1_ROUNDED_RECT shape = ui::RoundedRect(box, 3.0f);
             if (!w.view.empty() && chosen >= w.view.size()) { // all: filled, with a tick
                 b->SetColor(th::Accent);
                 c->FillRoundedRectangle(shape, b);
@@ -1494,15 +1495,15 @@ struct Explorer::Impl {
             const bool faded = !selected && IsFaded(e);
             if (selected || static_cast<int>(i) == w.hoverRow) {
                 b->SetColor(selected ? th::AccentSoft : th::HoverBg);
-                c->FillRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b);
+                c->FillRoundedRectangle(ui::RoundedRect(cell, 10.0f), b);
             }
             if (static_cast<int>(i) == w.dropRow) {
                 b->SetColor(th::Accent);
-                c->DrawRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b, 2.0f);
+                c->DrawRoundedRectangle(ui::RoundedRect(cell, 10.0f), b, 2.0f);
             }
             if (static_cast<long>(i) == w.sel.Focus() && w.focus == Focus::List) {
                 b->SetColor(th::Accent);
-                c->DrawRoundedRectangle(D2D1::RoundedRect(cell, 10.0f, 10.0f), b, 1.5f);
+                c->DrawRoundedRectangle(ui::RoundedRect(cell, 10.0f), b, 1.5f);
             }
             const float boxX = (cell.left + cell.right - kThumbDip) * 0.5f;
             const D2D1_RECT_F box = D2D1::RectF(boxX, cell.top + 8.0f, boxX + kThumbDip, cell.top + 8.0f + kThumbDip);
@@ -1516,14 +1517,14 @@ struct Explorer::Impl {
             } else {
                 b->SetColor(Alpha(th::TextDim, 0.12f));
                 c->FillRoundedRectangle(
-                    D2D1::RoundedRect(D2D1::RectF(box.left + 14.0f, box.top + 14.0f, box.right - 14.0f, box.bottom - 14.0f), 10.0f, 10.0f), b);
+                    ui::RoundedRect(D2D1::RectF(box.left + 14.0f, box.top + 14.0f, box.right - 14.0f, box.bottom - 14.0f), 10.0f), b);
             }
             if (static_cast<long>(i) == renaming) {
                 const D2D1_RECT_F field = D2D1::RectF(cell.left + 2.0f, box.bottom + 3.0f, cell.right - 2.0f, cell.bottom - 3.0f);
                 b->SetColor(th::HoverBg);
-                c->FillRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b);
+                c->FillRoundedRectangle(ui::RoundedRect(field, 6.0f), b);
                 b->SetColor(th::Accent);
-                c->DrawRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b, 1.5f);
+                c->DrawRoundedRectangle(ui::RoundedRect(field, 6.0f), b, 1.5f);
                 DrawEdit(c, b, w.renameEdit, field, fontGrid.Get(), true);
             } else {
                 b->SetColor(Faded(th::Text, faded));
@@ -1536,9 +1537,9 @@ struct Explorer::Impl {
         const ui::Thumb thumb = ui::ScrollThumb(m, scroll);
         if (thumb.height > 0) {
             b->SetColor(Alpha(th::TextDim, 0.4f));
-            c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l.list.right - 8.0f, l.list.top + thumb.top + 2.0f, l.list.right - 4.0f,
+            c->FillRoundedRectangle(ui::RoundedRect(D2D1::RectF(l.list.right - 8.0f, l.list.top + thumb.top + 2.0f, l.list.right - 4.0f,
                                                                   l.list.top + thumb.top + thumb.height - 2.0f),
-                                                      2.0f, 2.0f),
+                                                      2.0f),
                                     b);
         }
         c->PopAxisAlignedClip();
@@ -1569,16 +1570,16 @@ struct Explorer::Impl {
             const bool faded = !selected && IsFaded(e);
             if (selected || static_cast<int>(i) == w.hoverRow) {
                 b->SetColor(selected ? Alpha(th::Accent, 0.2f) : th::HoverBg);
-                c->FillRoundedRectangle(D2D1::RoundedRect(row, 3.0f, 3.0f), b);
+                c->FillRoundedRectangle(ui::RoundedRect(row, 3.0f), b);
             }
             if (static_cast<int>(i) == w.dropRow) { // a folder files are being dragged over
                 b->SetColor(th::Accent);
-                c->DrawRoundedRectangle(D2D1::RoundedRect(row, 3.0f, 3.0f), b, 2.0f);
+                c->DrawRoundedRectangle(ui::RoundedRect(row, 3.0f), b, 2.0f);
             }
             if (static_cast<long>(i) == w.sel.Focus() && w.focus == Focus::List) {
                 b->SetColor(th::Accent);
                 c->FillRoundedRectangle(
-                    D2D1::RoundedRect(D2D1::RectF(row.left, row.top + 6.0f, row.left + 3.0f, row.bottom - 6.0f), 1.5f, 1.5f), b);
+                    ui::RoundedRect(D2D1::RectF(row.left, row.top + 6.0f, row.left + 3.0f, row.bottom - 6.0f), 1.5f), b);
             }
             float x = l.list.left + 14.0f;
             const auto image = icons.Get(JoinPath(Path(w), e.name), e.dir, iconPx, false, e.modified);
@@ -1603,9 +1604,9 @@ struct Explorer::Impl {
             if (static_cast<long>(i) == renaming) {
                 const D2D1_RECT_F field = D2D1::RectF(x + 26.0f, row.top + 3.0f, x + cols.name - 20.0f, row.bottom - 3.0f);
                 b->SetColor(th::HoverBg);
-                c->FillRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b);
+                c->FillRoundedRectangle(ui::RoundedRect(field, 6.0f), b);
                 b->SetColor(th::Accent);
-                c->DrawRoundedRectangle(D2D1::RoundedRect(field, 6.0f, 6.0f), b, 1.5f);
+                c->DrawRoundedRectangle(ui::RoundedRect(field, 6.0f), b, 1.5f);
                 DrawEdit(c, b, w.renameEdit, field, font.Get(), true);
             } else {
                 cell(Shown(e), x + 32.0f, cols.name - 14.0f - 32.0f, th::Text, false);
@@ -1621,9 +1622,9 @@ struct Explorer::Impl {
         const ui::Thumb thumb = ui::ScrollThumb(m, scroll);
         if (thumb.height > 0) {
             b->SetColor(Alpha(th::TextDim, 0.4f));
-            c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l.list.right - 8.0f, l.list.top + thumb.top + 2.0f, l.list.right - 4.0f,
+            c->FillRoundedRectangle(ui::RoundedRect(D2D1::RectF(l.list.right - 8.0f, l.list.top + thumb.top + 2.0f, l.list.right - 4.0f,
                                                                   l.list.top + thumb.top + thumb.height - 2.0f),
-                                                      2.0f, 2.0f),
+                                                      2.0f),
                                     b);
         }
         c->PopAxisAlignedClip();
@@ -1661,7 +1662,7 @@ struct Explorer::Impl {
         const core::ExplorerTab& tab = Tab(w);
         const auto fillRound = [&](const D2D1_RECT_F& r, float radius, D2D1_COLOR_F color) {
             b->SetColor(color);
-            c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+            c->FillRoundedRectangle(ui::RoundedRect(r, radius), b);
         };
         const auto glyphIn = [&](const wchar_t* g, const D2D1_RECT_F& r, D2D1_COLOR_F color) {
             b->SetColor(color);
@@ -2189,7 +2190,7 @@ struct Explorer::Impl {
         const core::ChooseRequest& r = ch.request;
         const auto fillRound = [&](const D2D1_RECT_F& rect, D2D1_COLOR_F color) {
             b->SetColor(color);
-            c->FillRoundedRectangle(D2D1::RoundedRect(rect, 7.0f, 7.0f), b);
+            c->FillRoundedRectangle(ui::RoundedRect(rect, 7.0f), b);
         };
         const auto textIn = [&](const std::wstring& t, const D2D1_RECT_F& rect, D2D1_COLOR_F color, DWRITE_TEXT_ALIGNMENT align) {
             b->SetColor(color);
@@ -2214,7 +2215,7 @@ struct Explorer::Impl {
             }
             if (focused) {
                 b->SetColor(th::Accent);
-                c->DrawRoundedRectangle(D2D1::RoundedRect(l.chooseName, 7.0f, 7.0f), b, 1.0f);
+                c->DrawRoundedRectangle(ui::RoundedRect(l.chooseName, 7.0f), b, 1.0f);
             }
         }
         if (l.chooseType.right > l.chooseType.left && !r.filters.empty()) {
