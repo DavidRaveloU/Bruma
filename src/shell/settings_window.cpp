@@ -574,10 +574,10 @@ void SettingsWindow::Impl::Paint() {
                 const bool on = settings->Bool(row.key);
                 const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 40, r.top + 11, r.right - 16, r.top + 31);
                 fill(t, 10, on ? th::Accent : mix(th::Ink, 0.18f));
-                // The same switch the panels draw: a 8 DIP knob inset 2 DIP, light on the accent, dim when off.
+                // The same switch the panels draw: a 6 DIP knob inset 4 DIP on a 40x20 track, light on the accent, dim when off.
                 const float knob = on ? t.right - 10 : t.left + 10;
                 b->SetColor(on ? th::Text : th::TextDim);
-                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knob, (t.top + t.bottom) / 2), 8, 8), b);
+                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knob, (t.top + t.bottom) / 2), 6, 6), b);
             } else if (row.kind == Kind::Slider) {
                 const int value = std::clamp(settings->Int(row.key), row.min, row.max);
                 const float cy = (r.top + r.bottom) / 2;
