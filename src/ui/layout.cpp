@@ -156,6 +156,7 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
         out.content.batterySlot = system.batterySlot;
     }
     if (system.gap > 0.0f) out.content.iconGap = system.gap;
+    if (!system.island) out.content.media = false;
     const float iconGap = out.content.iconGap;
 
     out.bar = D2D1::RectF(theme::BarMarginX, theme::BarMarginY,

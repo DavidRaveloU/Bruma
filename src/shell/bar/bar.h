@@ -63,6 +63,9 @@ public:
     bool SetLeftItems(bool appName, bool desktopDots);
     // The right pill: which icons, in which order, and the gap between them (the settings).
     bool SetSystemIcons(const std::vector<int>& icons, float gap);
+    // The island as a whole (the settings): off, the centre of the bar stays empty and notices are dropped.
+    bool SetIslandEnabled(bool enabled);
+    void SetNoticeSeconds(int seconds);
     int ActiveDesktop() const { return activeDesktop_; }
     // Which desktop dot lies under the point, or -1.
     int DesktopAt(float xDip, float yDip) const;
@@ -211,6 +214,8 @@ private:
     int desktops_ = 0;
     std::vector<int> wantedIcons_ = core::ParseSystemIcons(core::DefaultSystemIcons());
     float iconGap_ = 8.0f;
+    bool islandOn_ = true;
+    long long noticeMs_ = core::kIslandNoticeMs;
     core::SystemIconPlan IconPlan() const;
     ui::SystemSpec SystemSpecNow() const;
     bool showAppName_ = true;

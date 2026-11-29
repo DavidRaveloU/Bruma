@@ -477,6 +477,10 @@ const Entry kEntries[] = {
     {L"Magnify icons under the pointer", L"Увеличивать значки под указателем"},
     {L"Show apps that are open but not pinned", L"Показывать открытые, но не закреплённые приложения"},
     {L"Show window previews", L"Показывать предпросмотр окон"},
+    {L"Show the island", L"Показывать остров"},
+    {L"The centre of the bar stays empty when it is off", L"Если выключить, центр панели остаётся пустым"},
+    {L"How long a notice stays", L"Сколько показывается уведомление"},
+    {L"{0} second|{0} seconds", L"{0} секунда|{0} секунды|{0} секунд"},
 };
 
 } // namespace

@@ -477,6 +477,10 @@ const Entry kEntries[] = {
     {L"Magnify icons under the pointer", L"放大指针下方的图标"},
     {L"Show apps that are open but not pinned", L"显示已打开但未固定的应用"},
     {L"Show window previews", L"显示窗口预览"},
+    {L"Show the island", L"显示灵动岛"},
+    {L"The centre of the bar stays empty when it is off", L"关闭后，栏的中间保持空白"},
+    {L"How long a notice stays", L"通知停留时间"},
+    {L"{0} second|{0} seconds", L"{0} 秒"},
 };
 
 } // namespace

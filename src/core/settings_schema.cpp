@@ -18,6 +18,8 @@ const std::vector<SettingDef> kSchema = {
     // appearance
     {"appearance.theme", K::Choice, "system", "appearance", true, 0, 0, "system|light|dark"},
     // island and what it shows
+    {"island.enabled", K::Bool, "1", "island", true},               // the whole island
+    {"notice.seconds", K::Int, "3", "island", true, 1, 10},         // how long a notice stays
     {"mic.dot", K::Bool, "1", "island", true},
     {"lyrics", K::Bool, "1", "island", true},
     {"lyrics.bar", K::Bool, "1", "island", true},    // the line of lyrics in the collapsed island

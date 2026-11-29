@@ -477,6 +477,10 @@ const Entry kEntries[] = {
     {L"Magnify icons under the pointer", L"ポインターの下のアイコンを拡大する"},
     {L"Show apps that are open but not pinned", L"ピン留めされていない起動中のアプリを表示する"},
     {L"Show window previews", L"ウィンドウのプレビューを表示する"},
+    {L"Show the island", L"アイランドを表示する"},
+    {L"The centre of the bar stays empty when it is off", L"オフにするとバーの中央は空になります"},
+    {L"How long a notice stays", L"通知の表示時間"},
+    {L"{0} second|{0} seconds", L"{0} 秒"},
 };
 
 } // namespace

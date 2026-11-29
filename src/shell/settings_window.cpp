@@ -125,6 +125,11 @@ void SettingsWindow::Impl::BuildPages() {
     const auto dockSizes = [] {
         return std::vector<Choice>{{"small", Tr(L"Small")}, {"medium", Tr(L"Medium")}, {"large", Tr(L"Large")}};
     };
+    const auto noticeTimes = [] {
+        std::vector<Choice> out;
+        for (const int seconds : {2, 3, 5, 8}) out.push_back({std::to_string(seconds), core::i18n::TrN(seconds, L"{0} second|{0} seconds")});
+        return out;
+    };
     const auto themes = [] {
         return std::vector<Choice>{{"system", Tr(L"Use the system setting")}, {"light", Tr(L"Light")}, {"dark", Tr(L"Dark")}};
     };
@@ -146,7 +151,9 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Order, L"", "", L"", {}, {}, 4}, {Kind::Order, L"", "", L"", {}, {}, 5},
           {Kind::Order, L"", "", L"", {}, {}, 6}, {Kind::Order, L"", "", L"", {}, {}, 7}}},
         {TrMark(L"Island"), L"",
-         {{Kind::Toggle, TrMark(L"Media tab"), "island.media", TrMark(L"Applies after restarting Bruma")},
+         {{Kind::Toggle, TrMark(L"Show the island"), "island.enabled", TrMark(L"The centre of the bar stays empty when it is off")},
+          {Kind::Choice, TrMark(L"How long a notice stays"), "notice.seconds", L"", noticeTimes},
+          {Kind::Toggle, TrMark(L"Media tab"), "island.media", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Weather tab"), "island.weather", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Timers tab"), "island.timers", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Clipboard tab"), "island.clipboard", TrMark(L"Applies after restarting Bruma")},

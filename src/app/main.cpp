@@ -1026,12 +1026,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gBarWindow = hwnd;
     gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"));
     gBar.SetSystemIcons(BarIcons(), BarIconGap());
+    gBar.SetIslandEnabled(gSettings.Bool("island.enabled"));
+    gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
     gSettings.Subscribe([hwnd](const std::string& key) {
         if (key == "appearance.theme") {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
         if (key == "dock.size" || key == "dock.running_apps") gDock.Reload();
+        if (key == "island.enabled" && gBar.SetIslandEnabled(gSettings.Bool("island.enabled"))) Paint(hwnd);
+        if (key == "notice.seconds") gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
         if (key == "bar.icons" || key == "bar.spacing") {
             if (gBar.SetSystemIcons(BarIcons(), BarIconGap())) Paint(hwnd);
         }

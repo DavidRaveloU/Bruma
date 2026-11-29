@@ -477,6 +477,10 @@ const Entry kEntries[] = {
     {L"Magnify icons under the pointer", L"Agrandir les icônes sous le pointeur"},
     {L"Show apps that are open but not pinned", L"Afficher les applications ouvertes non épinglées"},
     {L"Show window previews", L"Afficher les aperçus des fenêtres"},
+    {L"Show the island", L"Afficher l’îlot"},
+    {L"The centre of the bar stays empty when it is off", L"Désactivé, le centre de la barre reste vide"},
+    {L"How long a notice stays", L"Durée d’affichage d’une notification"},
+    {L"{0} second|{0} seconds", L"{0} seconde|{0} secondes"},
 };
 
 } // namespace

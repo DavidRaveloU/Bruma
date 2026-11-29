@@ -477,6 +477,10 @@ const Entry kEntries[] = {
     {L"Magnify icons under the pointer", L"포인터 아래 아이콘 확대"},
     {L"Show apps that are open but not pinned", L"고정되지 않은 실행 중인 앱 표시"},
     {L"Show window previews", L"창 미리 보기 표시"},
+    {L"Show the island", L"아일랜드 표시"},
+    {L"The centre of the bar stays empty when it is off", L"끄면 막대 가운데가 비어 있습니다"},
+    {L"How long a notice stays", L"알림 표시 시간"},
+    {L"{0} second|{0} seconds", L"{0}초"},
 };
 
 } // namespace

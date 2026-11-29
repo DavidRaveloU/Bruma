@@ -288,12 +288,13 @@ bool Bar::SetNotice(const core::IslandNotice& notice) {
         }
         return 0.0f;
     };
+    if (!islandOn_) return false;
     notice_ = notice;
     noticeTitleWidth_ = measure(notice.title);
     // The island holds the whole message when it can, and never less than its usual width.
     const float whole = noticeTitleWidth_ + (notice.detail.empty() ? 0.0f : 8.0f + measure(notice.detail));
     noticeAsk_ = std::clamp(whole, kCaptionAskDip, kNoticeMaxDip);
-    noticeUntilMs_ = SteadyMs() + core::kIslandNoticeMs;
+    noticeUntilMs_ = SteadyMs() + noticeMs_;
     hoverPlay_ = false;
     hoverIdle_ = false;
     return true;
@@ -413,8 +414,16 @@ core::SystemIconPlan Bar::IconPlan() const {
 
 ui::SystemSpec Bar::SystemSpecNow() const {
     const core::SystemIconPlan plan = IconPlan();
-    return ui::SystemSpec{static_cast<int>(plan.shown.size()), plan.batteryPosition, iconGap_};
+    return ui::SystemSpec{static_cast<int>(plan.shown.size()), plan.batteryPosition, iconGap_, islandOn_};
 }
+
+bool Bar::SetIslandEnabled(bool enabled) {
+    if (enabled == islandOn_) return false;
+    islandOn_ = enabled;
+    return true;
+}
+
+void Bar::SetNoticeSeconds(int seconds) { noticeMs_ = std::clamp(seconds, 1, 10) * 1000LL; }
 
 bool Bar::SetSystemIcons(const std::vector<int>& icons, float gap) {
     if (icons == wantedIcons_ && gap == iconGap_) return false;

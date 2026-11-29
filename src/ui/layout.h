@@ -74,6 +74,7 @@ struct SystemSpec {
     int count = -1; // -1 keeps the default row for the width
     int batterySlot = -1;
     float gap = 0.0f;
+    bool island = true; // false: no island at all (idle, media, timer or notice)
 };
 
 // How many virtual-desktop dots the left pill can show; more desktops than this are
