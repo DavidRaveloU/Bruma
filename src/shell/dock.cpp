@@ -138,8 +138,11 @@ struct Dock::Impl {
     ui::DockFrame Frame() const { return ui::ArrangeFrame(layout, scales); }
     // Where the pill's top-left corner is in the window: the big window has room for the icons that
     // grow and their name; the idle one holds just the pill and its shadow.
-    float OriginX() const { return expanded ? ui::kDockSpreadDip : ui::kDockIdleSideDip; }
-    float OriginY() const { return expanded ? ui::kDockRiseDip : ui::kDockIdleTopDip; }
+    // The window is always the big one, so nothing on screen moves when the pointer comes or goes;
+    // `expanded` only decides how much of it takes the mouse (see ApplyRegion).
+    float OriginX() const { return ui::kDockSpreadDip; }
+    float OriginY() const { return ui::kDockRiseDip; }
+    void ApplyRegion();
     void SetExpanded(bool value);
     void ShowPreview(int index);
     void StopPreviewTimer();
@@ -245,17 +248,12 @@ void Dock::Impl::Place() {
     const int height = Px(OriginY() + layout.heightDip + ui::kDockMarginDip);
     const int left = monitor.left + ((monitor.right - monitor.left) - width) / 2;
     const int top = monitor.bottom - height;
-    // The window grows and shrinks about its bottom centre, so the picture already there is kept
-    // bottom-centred until the new one replaces it: left in the corner it would show the dock displaced for a frame.
-    if (surface.Valid()) {
-        surface.SetOffset(*device, static_cast<float>(width - surface.WidthPx()) / 2.0f,
-                          static_cast<float>(height - surface.HeightPx()));
-    }
     SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
                  SWP_NOACTIVATE | (hiddenForFullscreen ? SWP_HIDEWINDOW : SWP_SHOWWINDOW) |
                      // Raised again only when it first appears: raising it every time it resizes put it above
                      // a menu or a card that opened after it.
                      (IsWindowVisible(hwnd) ? SWP_NOZORDER : 0));
+    ApplyRegion();
     platform::ReserveBottomOfPrimary(Px(ui::DockReservedDip(layout)));
     // The window just changed size and the caller paints once. Without the magnification there are no
     // animation frames after that, so a paint that failed or came before the system finished resizing
@@ -318,7 +316,6 @@ void Dock::Impl::Paint() {
         return;
     }
 
-    surface.SetOffset(*device, 0.0f, 0.0f); // the picture now fills the window
     surface.Draw(*device, [&](ID2D1DeviceContext* context, float width, float) {
         const ui::DockFrame frame = Frame();
         const float ox = OriginX(), oy = OriginY();
@@ -453,11 +450,28 @@ void Dock::Impl::StartAnimation() {
     SetTimer(hwnd, kAnimTimer, kAnimMs, nullptr);
 }
 
+// What of the big window takes the mouse: the pill and its shadow while the pointer is away, all of it
+// while it is on the Dock (the lifted icons and their names need the room). The rest is not part of the
+// window, so clicks go to whatever is underneath. Only this changes when the pointer comes or goes: the
+// window and the picture stay put, so there is no frame in which the two disagree.
+void Dock::Impl::ApplyRegion() {
+    if (!hwnd) return;
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    if (client.right <= 0 || client.bottom <= 0) return;
+    RECT area = client;
+    if (!expanded) {
+        area.left = Px(ui::kDockSpreadDip - ui::kDockIdleSideDip);
+        area.top = Px(ui::kDockRiseDip - ui::kDockIdleTopDip);
+        area.right = client.right - area.left;
+    }
+    SetWindowRgn(hwnd, CreateRectRgn(area.left, area.top, area.right, area.bottom), FALSE); // the system owns it now
+}
+
 void Dock::Impl::SetExpanded(bool value) {
     if (expanded == value) return;
     expanded = value;
-    Place();
-    Paint();
+    ApplyRegion();
 }
 
 void Dock::Impl::SetPointer(float x, float y) {
