@@ -3063,6 +3063,13 @@ struct Explorer::Impl {
             auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
             info->ptMinTrackSize.x = static_cast<LONG>(480 * scale);
             info->ptMinTrackSize.y = static_cast<LONG>(320 * scale);
+            // Maximised means the work area: the screen minus the bar above and the Dock below (a popup window
+            // would otherwise take the whole monitor and slide under both).
+            MONITORINFO monitor{sizeof(monitor)};
+            if (GetMonitorInfoW(MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+                info->ptMaxPosition = {monitor.rcWork.left - monitor.rcMonitor.left, monitor.rcWork.top - monitor.rcMonitor.top};
+                info->ptMaxSize = {monitor.rcWork.right - monitor.rcWork.left, monitor.rcWork.bottom - monitor.rcWork.top};
+            }
             return 0;
         }
         case WM_DESTROY: platform::RevokeFileDrop(w.hwnd); break;
@@ -3106,16 +3113,7 @@ struct Explorer::Impl {
             break;
         case WM_NCCALCSIZE:
             if (wParam) {
-                if (IsZoomed(w.hwnd)) { // a maximized window overhangs the screen by its frame: pull the client back in
-                    auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
-                    const UINT dpi = GetDpiForWindow(w.hwnd);
-                    const int frame = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                    params->rgrc[0].left += frame;
-                    params->rgrc[0].right -= frame;
-                    params->rgrc[0].top += frame;
-                    params->rgrc[0].bottom -= frame;
-                }
-                return 0; // otherwise the client is the whole window: there is no system title bar
+                return 0; // the client is the whole window (there is no system title bar), maximised or not
             }
             break;
         case WM_NCHITTEST: {
