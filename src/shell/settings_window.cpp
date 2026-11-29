@@ -224,6 +224,8 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Magnify icons under the pointer"), "dock.magnify"},
           {Kind::Slider, TrMark(L"Magnify strength"), "dock.magnify_amount", L"", {}, {}, 110, 180, L"%", L"", 0.0f, "dock.magnify"},
           {Kind::Toggle, TrMark(L"Show the Recycle Bin"), "dock.trash"},
+          {Kind::Toggle, TrMark(L"Separate pinned apps from the others"), "dock.separator"},
+          {Kind::Toggle, TrMark(L"Lock the order of the icons"), "dock.lock_drag", TrMark(L"Drag a pinned icon to move it")},
           {Kind::Toggle, TrMark(L"Show apps that are open but not pinned"), "dock.running_apps"},
           {Kind::Toggle, TrMark(L"Show window previews"), "dock.previews"}}},
         {TrMark(L"Spotlight"), L"", {{Kind::Toggle, TrMark(L"Open with the Windows key"), "spotlight.win_key", L""},
@@ -881,7 +883,8 @@ void SettingsWindow::Toggle() {
     Repaint();
     ShowWindow(impl_->hwnd, SW_SHOW);
     if (IsIconic(impl_->hwnd)) ShowWindow(impl_->hwnd, SW_RESTORE);
-    SetWindowPos(impl_->hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    // Above everything, whatever had the focus (a plain HWND_TOP stays behind some windows).
+    SetWindowPos(impl_->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     platform::BringToFront(impl_->hwnd); // from the hotkey Bruma is not the foreground process: a plain call is refused
     impl_->Paint();
 }

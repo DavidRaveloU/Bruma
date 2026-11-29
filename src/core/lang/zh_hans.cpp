@@ -498,6 +498,11 @@ const Entry kEntries[] = {
     {L"Drag to change the order; the eye shows or hides an icon", L"拖动以更改顺序；眼睛图标可显示或隐藏图标"},
     {L"Magnify strength", L"放大强度"},
     {L"Show the Recycle Bin", L"显示回收站"},
+    {L"Separate pinned apps from the others", L"将固定的应用与其他应用分隔开"},
+    {L"Lock the order of the icons", L"锁定图标顺序"},
+    {L"Drag a pinned icon to move it", L"拖动已固定的图标即可移动"},
+    {L"Lock icon order", L"锁定图标顺序"},
+    {L"Unlock icon order", L"解锁图标顺序"},
 };
 
 } // namespace

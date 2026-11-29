@@ -498,6 +498,11 @@ const Entry kEntries[] = {
     {L"Drag to change the order; the eye shows or hides an icon", L"Arraste para mudar a ordem; o olho mostra ou oculta um ícone"},
     {L"Magnify strength", L"Intensidade do efeito"},
     {L"Show the Recycle Bin", L"Mostrar a Lixeira"},
+    {L"Separate pinned apps from the others", L"Separar os apps fixados dos demais"},
+    {L"Lock the order of the icons", L"Bloquear a ordem dos ícones"},
+    {L"Drag a pinned icon to move it", L"Arraste um ícone fixado para movê-lo"},
+    {L"Lock icon order", L"Bloquear a ordem dos ícones"},
+    {L"Unlock icon order", L"Desbloquear a ordem dos ícones"},
 };
 
 } // namespace

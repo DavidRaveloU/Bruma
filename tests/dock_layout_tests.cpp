@@ -16,6 +16,10 @@ void RunDockLayoutTests() {
         CHECK(ComputeDockLayout(3, 0, 1920.0f, kDockIconDip, true).separatorX < 0.0f);      // no pinned: only the bin's line
         const DockFrame frame = ArrangeFrame(bin, std::vector<float>(5, 1.0f));
         CHECK_NEAR(frame.trashSeparatorX, bin.trashSeparatorX, 0.01f);
+        // The line between pinned and open apps is optional; the bin keeps its own.
+        const DockLayout flat = ComputeDockLayout(5, 2, 1920.0f, kDockIconDip, true, false);
+        CHECK(flat.separatorX < 0.0f && flat.trashBefore == 4);
+        CHECK_NEAR(flat.widthDip, bin.widthDip - kDockSeparatorDip, 0.01f);
         // Without the bin the layout is what it always was.
         CHECK(ComputeDockLayout(5, 2, 1920.0f).trashBefore < 0);
     }

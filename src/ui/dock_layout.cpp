@@ -21,12 +21,12 @@ int DockLayout::ItemAt(float x, float y) const {
     return -1;
 }
 
-DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip, float iconDip, bool trash) {
+DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip, float iconDip, bool trash, bool divider) {
     DockLayout layout;
     if (itemCount <= 0) return layout;
     const int apps = itemCount - (trash ? 1 : 0);
     pinnedCount = std::clamp(pinnedCount, 0, apps);
-    const bool separator = pinnedCount > 0 && pinnedCount < apps;
+    const bool separator = divider && pinnedCount > 0 && pinnedCount < apps;
     const bool trashSeparator = trash && apps > 0;
 
     const float fixed = 2.0f * kDockPadXDip + (itemCount - 1) * kDockGapDip + (separator ? kDockSeparatorDip : 0.0f) +

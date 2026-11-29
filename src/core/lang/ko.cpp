@@ -498,6 +498,11 @@ const Entry kEntries[] = {
     {L"Drag to change the order; the eye shows or hides an icon", L"끌어서 순서를 바꾸세요. 눈 아이콘으로 아이콘을 표시하거나 숨깁니다"},
     {L"Magnify strength", L"확대 강도"},
     {L"Show the Recycle Bin", L"휴지통 표시"},
+    {L"Separate pinned apps from the others", L"고정한 앱과 나머지를 구분"},
+    {L"Lock the order of the icons", L"아이콘 순서 잠금"},
+    {L"Drag a pinned icon to move it", L"고정한 아이콘을 끌어 이동"},
+    {L"Lock icon order", L"아이콘 순서 잠금"},
+    {L"Unlock icon order", L"아이콘 순서 잠금 해제"},
 };
 
 } // namespace

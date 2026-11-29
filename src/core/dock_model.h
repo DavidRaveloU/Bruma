@@ -60,6 +60,10 @@ std::vector<std::wstring> ParseDockPins(const std::string& utf8);
 // Pins `entry` (at the end) when it is not pinned, unpins it when it is.
 std::vector<std::wstring> TogglePin(std::vector<std::wstring> pins, const std::wstring& entry);
 
+// Moves the pin at `from` so that it ends up at `to` (the others keep their order). Out-of-range
+// or equal positions change nothing.
+std::vector<std::wstring> MovePin(std::vector<std::wstring> pins, int from, int to);
+
 // What a click on an item does.
 enum class DockClick {
     Launch,   // not running: start it

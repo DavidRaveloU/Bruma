@@ -67,7 +67,9 @@ constexpr int kIconRequestPx = 96;
 constexpr float kDotRadiusDip = 2.5f;
 constexpr char kPinsKey[] = "dock.pinned";
 
-enum MenuCommand : UINT { kOpen = 1, kPin, kClose, kEmptyBin };
+enum MenuCommand : UINT { kOpen = 1, kPin, kClose, kEmptyBin, kLockDrag };
+
+constexpr float kDragStartDip = 6.0f; // how far the pointer must move before a press becomes a drag
 
 // The icons the worker threads have fetched, shared with the window so that a thread that
 // finishes after the Dock closed has somewhere safe to write.
@@ -126,6 +128,18 @@ struct Dock::Impl {
     std::chrono::steady_clock::time_point lastTick;
     std::map<std::wstring, ComPtr<ID2D1Bitmap>> bitmaps;
     bool tracking = false;
+    // Dragging a pinned icon to a new place: `pressed` is the item under the button, `dragging` once the
+    // pointer moved far enough; the items are reordered live and `dragX` is where the icon follows the pointer.
+    int pressed = -1;
+    float pressX = 0.0f;
+    bool dragging = false;
+    float dragX = 0.0f;
+    int PinnedCount() const {
+        return static_cast<int>(std::count_if(items.begin(), items.end(), [](const core::DockItem& i) { return i.pinned; }));
+    }
+    void BeginPress(int index, float layoutX);
+    void MoveDrag(float layoutX);
+    void EndPress(bool commit);
     bool hiddenForFullscreen = false;
     bool running = false;
 
@@ -198,6 +212,7 @@ bool Dock::Impl::Create() {
 
 // What is open now, laid out; repainted only when something the user would see changed.
 void Dock::Impl::Refresh() {
+    if (dragging) return; // the order on screen is the user's, until the icon is dropped
     std::vector<core::DockItem> next = core::BuildDockItems(pins, platform::ListOpenWindows(), openOrder);
     // "Only pinned apps": the others are left out, running or not.
     if (!settings->Bool("dock.running_apps")) {
@@ -245,7 +260,7 @@ void Dock::Impl::Relayout() {
     const float available = static_cast<float>(monitor.right - monitor.left) / scale - 2.0f * ui::kDockSpreadDip;
     const int pinned = static_cast<int>(std::count_if(items.begin(), items.end(), [](const core::DockItem& i) { return i.pinned; }));
     layout = ui::ComputeDockLayout(static_cast<int>(items.size()), pinned, available,
-                                   static_cast<float>(settings->Int("dock.size")), HasTrash());
+                                   static_cast<float>(settings->Int("dock.size")), HasTrash(), settings->Bool("dock.separator"));
     hover = -1;
     scales.assign(items.size(), 1.0f);
     targets = scales;
@@ -374,14 +389,21 @@ void Dock::Impl::Paint() {
         // The hovered icon last, so a growing one is never covered by its neighbour.
         std::vector<size_t> order;
         for (size_t i = 0; i < items.size() && i < frame.icon.size(); ++i) {
-            if (static_cast<int>(i) != hover) order.push_back(i);
+            if (static_cast<int>(i) != hover && !(dragging && static_cast<int>(i) == pressed)) order.push_back(i);
         }
         if (hover >= 0 && hover < static_cast<int>(frame.icon.size())) order.push_back(static_cast<size_t>(hover));
+        if (dragging && pressed >= 0 && pressed < static_cast<int>(frame.icon.size())) order.push_back(static_cast<size_t>(pressed));
 
         for (const size_t i : order) {
             const core::DockItem& item = items[i];
-            const D2D1_RECT_F rect = D2D1::RectF(ox + frame.icon[i].left, oy + frame.icon[i].top,
-                                                 ox + frame.icon[i].right, oy + frame.icon[i].bottom);
+            D2D1_RECT_F rect = D2D1::RectF(ox + frame.icon[i].left, oy + frame.icon[i].top,
+                                           ox + frame.icon[i].right, oy + frame.icon[i].bottom);
+            if (dragging && static_cast<int>(i) == pressed) {
+                // The icon being moved follows the pointer, a little raised.
+                const float half = (rect.right - rect.left) / 2.0f;
+                const float centre = std::clamp(ox + dragX, ox + frame.left + half, ox + frame.right - half);
+                rect = D2D1::RectF(centre - half, rect.top - 8.0f, centre + half, rect.bottom - 8.0f);
+            }
 
             const std::wstring key = IconKey(item);
             ComPtr<ID2D1Bitmap> bitmap;
@@ -587,6 +609,65 @@ void Dock::Impl::Animate() {
     }
 }
 
+// A press on a pinned icon may become a drag; anything else is a plain click (see WM_LBUTTONUP).
+void Dock::Impl::BeginPress(int index, float layoutX) {
+    pressed = -1;
+    dragging = false;
+    if (settings->Bool("dock.lock_drag") || index < 0 || index >= static_cast<int>(items.size())) return;
+    if (!items[static_cast<size_t>(index)].pinned) return;
+    pressed = index;
+    pressX = layoutX;
+    SetCapture(hwnd);
+}
+
+// The icon follows the pointer; the pinned icons around it step aside, so the gap shows where it lands.
+void Dock::Impl::MoveDrag(float layoutX) {
+    if (pressed < 0) return;
+    if (!dragging) {
+        if (std::fabs(layoutX - pressX) < kDragStartDip) return;
+        dragging = true;
+        preview.Hide();
+        StopPreviewTimer();
+        hover = -1;
+        shownHover = -1;
+        scales.assign(items.size(), 1.0f);
+        targets = scales;
+    }
+    dragX = layoutX;
+    const int pinned = PinnedCount();
+    int target = pressed;
+    for (int i = 0; i < pinned; ++i) {
+        const float centre = (layout.icon[static_cast<size_t>(i)].left + layout.icon[static_cast<size_t>(i)].right) / 2.0f;
+        if (i < pressed && layoutX < centre) { target = i; break; }
+        if (i > pressed && layoutX > centre) target = i;
+    }
+    if (target != pressed) {
+        core::DockItem moved = std::move(items[static_cast<size_t>(pressed)]);
+        items.erase(items.begin() + pressed);
+        items.insert(items.begin() + target, std::move(moved));
+        pressed = target;
+    }
+    Paint();
+}
+
+// Letting go drops the icon where it is; losing the capture (Esc, another window) puts it back.
+void Dock::Impl::EndPress(bool commit) {
+    const bool wasDragging = dragging;
+    pressed = -1;
+    dragging = false;
+    if (GetCapture() == hwnd) ReleaseCapture();
+    if (!wasDragging) return;
+    if (commit) {
+        pins.clear();
+        for (const core::DockItem& item : items) {
+            if (item.pinned) pins.push_back(item.entry);
+        }
+        SavePins();
+    }
+    items.clear(); // rebuilt from the pins, so the icon settles
+    Refresh();
+}
+
 void Dock::Impl::OnClick(int index) {
     preview.Hide();
     if (index < 0 || index >= static_cast<int>(items.size())) return;
@@ -620,10 +701,25 @@ void Dock::Impl::OnClick(int index) {
     Refresh();
 }
 
-void Dock::Impl::OnContextMenu(int index, POINT) {
-    if (index < 0 || index >= static_cast<int>(items.size()) || layout.icon.empty()) return;
-    const core::DockItem item = items[static_cast<size_t>(index)];
+void Dock::Impl::OnContextMenu(int index, POINT screen) {
+    if (index >= static_cast<int>(items.size()) || layout.icon.empty() || dragging) return;
     preview.Hide();
+    const bool locked = settings->Bool("dock.lock_drag");
+    const MenuItem lock{kLockDrag, locked ? Tr(L"Unlock icon order") : Tr(L"Lock icon order")};
+
+    if (index < 0) {
+        // The empty part of the pill: the only thing to do there is the lock.
+        RECT window{};
+        GetWindowRect(hwnd, &window);
+        menu.ShowAbove({lock}, screen.x, window.top + Px(OriginY()) - Px(14.0f), platform::MonitorRect(hwnd),
+                       [this, locked](int id) {
+                           if (id == kLockDrag) settings->SetBool("dock.lock_drag", !locked);
+                       });
+        Paint();
+        return;
+    }
+
+    const core::DockItem item = items[static_cast<size_t>(index)];
 
     std::vector<MenuItem> rows;
     rows.push_back({kOpen, item.running() ? Tr(L"Show") : Tr(L"Open")});
@@ -636,6 +732,8 @@ void Dock::Impl::OnContextMenu(int index, POINT) {
         rows.push_back({0, L"", true});
         rows.push_back({kPin, item.pinned ? Tr(L"Remove from Dock") : Tr(L"Keep in Dock")});
     }
+    rows.push_back({0, L"", true});
+    rows.push_back(lock);
     if (item.running()) {
         rows.push_back({0, L"", true});
         MenuItem close{kClose, item.windows.size() > 1 ? Tr(L"Close all windows") : Tr(L"Close window")};
@@ -651,8 +749,11 @@ void Dock::Impl::OnContextMenu(int index, POINT) {
     const int anchorX = window.left + Px(OriginX() + (icon.left + icon.right) / 2.0f);
     const int bottomY = window.top + Px(OriginY()) - Px(14.0f);
 
-    menu.ShowAbove(std::move(rows), anchorX, bottomY, platform::MonitorRect(hwnd), [this, item](int id) {
+    menu.ShowAbove(std::move(rows), anchorX, bottomY, platform::MonitorRect(hwnd), [this, item, locked](int id) {
         switch (id) {
+        case kLockDrag:
+            settings->SetBool("dock.lock_drag", !locked);
+            break;
         case kOpen:
             if (item.running()) {
                 platform::ActivateWindow(reinterpret_cast<HWND>(item.windows.front()));
@@ -726,6 +827,10 @@ LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, L
             self->tracking = TrackMouseEvent(&track) != FALSE;
         }
         D2D1_POINT_2F point = toDip(lParam);
+        if (self->pressed >= 0) {
+            self->MoveDrag(point.x - self->OriginX());
+            if (self->dragging) return 0;
+        }
         if (!self->InHitZone(point)) {
             // The clear part of the big window, or the shadow of the small one: not the Dock's.
             if (self->pointerActive) self->ClearPointer();
@@ -746,13 +851,37 @@ LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, L
         self->tracking = false;
         self->ClearPointer();
         return 0;
+    case WM_LBUTTONDOWN: {
+        const D2D1_POINT_2F point = toDip(lParam);
+        self->BeginPress(self->ItemAtPoint(point), point.x - self->OriginX());
+        return 0;
+    }
     case WM_LBUTTONUP:
+        if (self->dragging) {
+            self->EndPress(true); // dropped: no click
+            return 0;
+        }
+        self->EndPress(false);
         self->OnClick(self->ItemAtPoint(toDip(lParam)));
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (self->dragging) self->EndPress(false);
         return 0;
     case WM_RBUTTONUP: {
         POINT screen{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         ClientToScreen(window, &screen);
-        self->OnContextMenu(self->ItemAtPoint(toDip(lParam)), screen);
+        const D2D1_POINT_2F point = toDip(lParam);
+        if (self->InHitZone(point)) {
+            // The margins and the gaps between icons belong to a neighbour for hovering, but a right click there
+            // is on the Dock itself, not on an app.
+            int index = self->ItemAtPoint(point);
+            if (index >= 0 && index < static_cast<int>(self->layout.icon.size())) {
+                const D2D1_RECT_F r = self->Frame().icon[static_cast<size_t>(index)];
+                const float x = point.x - self->OriginX(), y = point.y - self->OriginY();
+                if (x < r.left || x > r.right || y < r.top || y > r.bottom) index = -1;
+            }
+            self->OnContextMenu(index, screen);
+        }
         return 0;
     }
     case WM_MOUSEACTIVATE:

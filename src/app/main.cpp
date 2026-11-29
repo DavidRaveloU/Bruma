@@ -1068,7 +1068,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
-        if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash") gDock.Reload();
+        if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator") gDock.Reload();
         if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "snip.intercept" ||
             key == "*") {
             PostMessageW(hwnd, kWmApplyHotkeys, 0, 0); // the listener may run on the settings thread

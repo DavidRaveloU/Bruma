@@ -52,9 +52,9 @@ struct DockLayout {
 // between them and the rest when both groups exist. The icons shrink, down to kDockMinIconDip,
 // so that the whole Dock fits `availableWidthDip`. No items, no Dock (zero size). With `trash`, the
 // last of the `itemCount` icons is the Recycle Bin: it is not counted among the apps and is set
-// apart by its own separator.
+// apart by its own separator. Without `divider` there is no line between the pinned apps and the rest.
 DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip,
-                             float iconDip = kDockIconDip, bool trash = false);
+                             float iconDip = kDockIconDip, bool trash = false, bool divider = true);
 
 // How big each icon is while the pointer is at `pointerX` (in the layout's own DIPs): 1 for every
 // icon when it is negative, up to `maxScale` (kDockMaxScale by default) for the one closest to it,
