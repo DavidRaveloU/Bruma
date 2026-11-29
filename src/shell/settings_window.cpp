@@ -214,11 +214,13 @@ void SettingsWindow::Impl::Paint() {
             if (r.bottom > kTop) hits.push_back({r, static_cast<int>(i)}); // a row scrolled out above is not clickable
 
             const bool hasHint = row.hint && row.hint[0];
+            // The text stops where the control starts: a toggle is narrow, a button wider, a choice widest.
+            const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : 230.0f);
             b->SetColor(th::Text);
-            Text(c, b, body.Get(), Tr(row.label), D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), r.right - 230, r.bottom - (hasHint ? 14 : 0)));
+            Text(c, b, body.Get(), Tr(row.label), D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
             if (hasHint) {
                 b->SetColor(th::TextDim);
-                Text(c, b, fine.Get(), Tr(row.hint), D2D1::RectF(r.left + 16, r.bottom - 22, r.right - 230, r.bottom - 4));
+                Text(c, b, fine.Get(), Tr(row.hint), D2D1::RectF(r.left + 16, r.bottom - 22, textRight, r.bottom - 4));
             }
             if (row.kind == Kind::Toggle) {
                 const bool on = settings->Bool(row.key);

@@ -1054,7 +1054,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (winE) gHotkeys.Add({kHotkeyWinE, 'E', core::Modifiers{true, false, false, false}});
     // Win+I opens Bruma's settings instead of Windows'; `settings.win_i=0` gives it back.
     const bool winI = gSettings.Bool("settings.win_i");
-    gSettingsWindow.Start(instance, gDevice, gSettings);
+    if (!gSettingsWindow.Start(instance, gDevice, gSettings)) core::Log(L"app: settings window start failed");
     if (winI) gHotkeys.Add({kHotkeyWinI, 'I', core::Modifiers{true, false, false, false}});
     if (snipKey || winKey || winE || winI) {
         if (!gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
