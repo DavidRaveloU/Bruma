@@ -496,6 +496,8 @@ const Entry kEntries[] = {
     {L"New windows and tabs open as", L"새 창과 새 탭 보기 방식"},
     {L"Icons on the right", L"오른쪽 아이콘"},
     {L"Drag to change the order; the eye shows or hides an icon", L"끌어서 순서를 바꾸세요. 눈 아이콘으로 아이콘을 표시하거나 숨깁니다"},
+    {L"Magnify strength", L"확대 강도"},
+    {L"Show the Recycle Bin", L"휴지통 표시"},
 };
 
 } // namespace

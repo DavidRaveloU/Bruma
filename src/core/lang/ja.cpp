@@ -496,6 +496,8 @@ const Entry kEntries[] = {
     {L"New windows and tabs open as", L"新しいウィンドウとタブの表示形式"},
     {L"Icons on the right", L"右側のアイコン"},
     {L"Drag to change the order; the eye shows or hides an icon", L"ドラッグで順番を変更。目のアイコンで表示と非表示を切り替えます"},
+    {L"Magnify strength", L"拡大の強さ"},
+    {L"Show the Recycle Bin", L"ごみ箱を表示"},
 };
 
 } // namespace

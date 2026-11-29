@@ -53,6 +53,8 @@ const std::vector<SettingDef> kSchema = {
     // dock
     {"dock.enabled", K::Bool, "1", "dock", true},
     {"dock.size", K::Int, "48", "dock", true, 32, 72},                 // icon size in DIPs
+    {"dock.magnify_amount", K::Int, "155", "dock", true, 110, 180},    // how big the icon under the pointer gets, in percent
+    {"dock.trash", K::Bool, "1", "dock", true},
     {"dock.magnify", K::Bool, "1", "dock", true},      // icons grow under the pointer
     {"dock.running_apps", K::Bool, "1", "dock", true}, // apps that are open but not pinned
     {"dock.previews", K::Bool, "1", "dock", true},     // the window cards over a running app

@@ -496,6 +496,8 @@ const Entry kEntries[] = {
     {L"New windows and tabs open as", L"Новые окна и вкладки открываются как"},
     {L"Icons on the right", L"Значки справа"},
     {L"Drag to change the order; the eye shows or hides an icon", L"Перетащите, чтобы изменить порядок; глаз показывает или скрывает значок"},
+    {L"Magnify strength", L"Степень увеличения"},
+    {L"Show the Recycle Bin", L"Показывать корзину"},
 };
 
 } // namespace

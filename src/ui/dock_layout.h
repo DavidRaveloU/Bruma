@@ -22,8 +22,8 @@ inline constexpr float kDockMaxScale = 1.55f;
 inline constexpr float kDockReachDip = 120.0f;
 // Room the window keeps around the pill: to each side for the growth and the shadow, above it for
 // the icons that rise and the name label.
-inline constexpr float kDockSpreadDip = 56.0f;
-inline constexpr float kDockRiseDip = 72.0f;
+inline constexpr float kDockSpreadDip = 110.0f;
+inline constexpr float kDockRiseDip = 120.0f;
 // The same room while the pointer is away: only the shadow.
 inline constexpr float kDockIdleSideDip = 22.0f;
 inline constexpr float kDockIdleTopDip = 12.0f;
@@ -38,6 +38,9 @@ struct DockLayout {
     float separatorX = -1.0f;
     // Index of the first icon after the separator, or -1 when there is none.
     int separatorBefore = -1;
+    // The Recycle Bin is the last icon and has a line of its own before it (none when it is alone).
+    float trashSeparatorX = -1.0f;
+    int trashBefore = -1;
     // Where the running dot of icon `i` is centred.
     D2D1_POINT_2F DotCentre(int i) const;
     // Which icon is at the point, or -1. The gaps between icons belong to the icon next to them,
@@ -47,13 +50,16 @@ struct DockLayout {
 
 // Pure geometry, no GPU. `pinnedCount` of the `itemCount` icons come first; a separator sits
 // between them and the rest when both groups exist. The icons shrink, down to kDockMinIconDip,
-// so that the whole Dock fits `availableWidthDip`. No items, no Dock (zero size).
+// so that the whole Dock fits `availableWidthDip`. No items, no Dock (zero size). With `trash`, the
+// last of the `itemCount` icons is the Recycle Bin: it is not counted among the apps and is set
+// apart by its own separator.
 DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip,
-                             float iconDip = kDockIconDip);
+                             float iconDip = kDockIconDip, bool trash = false);
 
 // How big each icon is while the pointer is at `pointerX` (in the layout's own DIPs): 1 for every
-// icon when it is negative, up to kDockMaxScale for the one closest to it, with a smooth fall-off.
-std::vector<float> MagnifyScales(const DockLayout& layout, float pointerX);
+// icon when it is negative, up to `maxScale` (kDockMaxScale by default) for the one closest to it,
+// with a smooth fall-off.
+std::vector<float> MagnifyScales(const DockLayout& layout, float pointerX, float maxScale = kDockMaxScale);
 
 // The pill and the icons once each icon has its scale: the icons keep their baseline, grow upward,
 // push their neighbours aside, and the pill widens about its centre.
@@ -61,6 +67,7 @@ struct DockFrame {
     float left = 0.0f;
     float right = 0.0f;
     float separatorX = -1.0f;
+    float trashSeparatorX = -1.0f;
     std::vector<D2D1_RECT_F> icon;
     // The icon at (x, y), or -1; the gaps belong to the icon beside them.
     int ItemAt(float x, float y, float baselineDip) const;

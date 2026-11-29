@@ -38,7 +38,8 @@ constexpr wchar_t kClassName[] = L"BrumaSettingsWindow";
 constexpr float kWidth = 780.0f;
 constexpr float kHeight = 700.0f;
 constexpr float kCaption = 44.0f; // the strip that drags the window; it holds the minimise and close buttons
-constexpr float kButtonWidth = 46.0f;
+constexpr UINT kWmCheckFocus = WM_APP + 1;
+constexpr float kCloseSize = 28.0f; // the close button: small, in the corner
 constexpr float kSidebar = 200.0f;
 constexpr float kPad = 28.0f;
 constexpr float kRowHeight = 50.0f;
@@ -78,6 +79,7 @@ struct Row {
     const wchar_t* unit = L"";             // Slider only: a TrMark'd word after the value ("{0} px" is not needed: plain "px")
     const wchar_t* button = L"";           // Button only: its caption, "Restore" when empty
     float height = 0.0f;                   // 0 is the usual row; the bar editor is taller
+    const char* needs = "";                // Slider only: a Toggle setting that must be on, or the slider is dimmed and does nothing
 };
 
 struct Page {
@@ -113,8 +115,8 @@ struct SettingsWindow::Impl {
     std::vector<Hit> hits;
     std::vector<D2D1_RECT_F> items;
 
-    D2D1_RECT_F minimizeRect{}, closeRect{};
-    int captionHover = 0; // 1 minimise, 2 close
+    D2D1_RECT_F closeRect{};
+    bool closeHover = false;
     bool tracking = false;
     // A press that is held: a slider being set, or an icon of the bar editor being dragged.
     enum class Drag { None, Slider, Icon } drag = Drag::None;
@@ -220,6 +222,8 @@ void SettingsWindow::Impl::BuildPages() {
          {{Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled", TrMark(L"Applies after restarting Bruma")},
           {Kind::Slider, TrMark(L"Icon size"), "dock.size", L"", {}, {}, 32, 72, L"px"},
           {Kind::Toggle, TrMark(L"Magnify icons under the pointer"), "dock.magnify"},
+          {Kind::Slider, TrMark(L"Magnify strength"), "dock.magnify_amount", L"", {}, {}, 110, 180, L"%", L"", 0.0f, "dock.magnify"},
+          {Kind::Toggle, TrMark(L"Show the Recycle Bin"), "dock.trash"},
           {Kind::Toggle, TrMark(L"Show apps that are open but not pinned"), "dock.running_apps"},
           {Kind::Toggle, TrMark(L"Show window previews"), "dock.previews"}}},
         {TrMark(L"Spotlight"), L"", {{Kind::Toggle, TrMark(L"Open with the Windows key"), "spotlight.win_key", L""},
@@ -394,7 +398,8 @@ void SettingsWindow::Impl::Paint() {
             const bool hasHint = row.hint && row.hint[0];
             // The text stops where the control starts: a toggle is narrow, a button wider, a choice widest.
             const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : 230.0f);
-            b->SetColor(th::Text);
+            const bool dimmed = row.kind == Kind::Slider && row.needs[0] && !settings->Bool(row.needs);
+            b->SetColor(dimmed ? th::TextDim : th::Text);
             Text(c, b, body.Get(), Tr(row.label), D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
             if (hasHint) {
                 b->SetColor(th::TextDim);
@@ -409,22 +414,25 @@ void SettingsWindow::Impl::Paint() {
                 c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knob, (t.top + t.bottom) / 2), 7, 7), b);
             } else if (row.kind == Kind::Slider) {
                 const int value = std::clamp(settings->Int(row.key), row.min, row.max);
+                const bool enabled = !row.needs[0] || settings->Bool(row.needs);
                 const float cy = (r.top + r.bottom) / 2;
                 const D2D1_RECT_F track = D2D1::RectF(r.right - 16 - 190, cy - 2, r.right - 16 - 62, cy + 2);
                 const float fraction = row.max > row.min ? static_cast<float>(value - row.min) / static_cast<float>(row.max - row.min) : 0.0f;
                 const float knobX = track.left + (track.right - track.left) * fraction;
-                fill(track, 2, mix(th::Ink, 0.18f));
-                fill(D2D1::RectF(track.left, track.top, knobX, track.bottom), 2, th::Accent);
-                const bool grabbed = drag == Drag::Slider && dragRow == static_cast<int>(i);
+                fill(track, 2, mix(th::Ink, enabled ? 0.18f : 0.10f));
+                if (enabled) fill(D2D1::RectF(track.left, track.top, knobX, track.bottom), 2, th::Accent);
+                const bool grabbed = enabled && drag == Drag::Slider && dragRow == static_cast<int>(i);
                 b->SetColor(mix(th::Accent, grabbed ? 0.28f : 0.0f));
                 c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 14, 14), b);
-                b->SetColor(th::Text);
+                b->SetColor(enabled ? th::Text : mix(th::Ink, 0.30f));
                 c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 8, 8), b);
-                b->SetColor(th::Accent);
-                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 4.5f, 4.5f), b);
+                if (enabled) {
+                    b->SetColor(th::Accent);
+                    c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 4.5f, 4.5f), b);
+                }
                 b->SetColor(th::TextDim);
                 Text(c, b, body.Get(), std::to_wstring(value) + L" " + row.unit, D2D1::RectF(track.right + 10, r.top, r.right - 12, r.bottom), DWRITE_TEXT_ALIGNMENT_TRAILING);
-                hits.push_back({D2D1::RectF(track.left, cy - 16, track.right, cy + 16), static_cast<int>(i), 3});
+                if (enabled) hits.push_back({D2D1::RectF(track.left, cy - 16, track.right, cy + 16), static_cast<int>(i), 3});
             } else if (row.kind == Kind::Choice) {
                 std::wstring shown;
                 const std::string value = settings->Text(row.key);
@@ -447,12 +455,10 @@ void SettingsWindow::Impl::Paint() {
         c->PopAxisAlignedClip();
 
         // The window's own buttons, over everything.
-        minimizeRect = D2D1::RectF(width - 2 * kButtonWidth, 0, width - kButtonWidth, kCaption);
-        closeRect = D2D1::RectF(width - kButtonWidth, 0, width, kCaption);
-        if (captionHover == 1) fill(minimizeRect, 0, th::HoverBg);
-        if (captionHover == 2) fill(closeRect, 0, th::Danger);
-        glyph(L"", minimizeRect, th::Text);
-        glyph(L"", closeRect, captionHover == 2 ? D2D1::ColorF(1, 1, 1, 1) : th::Text);
+        const float margin = (kCaption - kCloseSize) / 2;
+        closeRect = D2D1::RectF(width - margin - kCloseSize, margin, width - margin, margin + kCloseSize);
+        if (closeHover) fill(closeRect, 8, th::Danger);
+        glyph(L"", closeRect, closeHover ? D2D1::ColorF(1, 1, 1, 1) : th::TextDim);
 
         b->SetColor(mix(th::Ink, 0.10f)); // a hairline so the window reads against any wallpaper
         c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f), 8, 8), b, 1.0f);
@@ -580,10 +586,6 @@ void SettingsWindow::Impl::Click(float x, float y) {
         ShowWindow(hwnd, SW_HIDE);
         return;
     }
-    if (inside(minimizeRect)) {
-        ShowWindow(hwnd, SW_MINIMIZE);
-        return;
-    }
     for (size_t i = 0; i < items.size(); ++i) {
         const D2D1_RECT_F& r = items[i];
         if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
@@ -688,10 +690,18 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         const float k = GetDpiForWindow(window) / 96.0f;
         const float x = p.x / k, y = p.y / k;
         const auto inside = [&](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
-        // The top strip drags the window, except on its two buttons. The window has a fixed size: no edges.
-        if (y >= 0 && y < kCaption && !inside(self->minimizeRect) && !inside(self->closeRect)) return HTCAPTION;
+        // The top strip drags the window, except on its close button. The window has a fixed size: no edges.
+        if (y >= 0 && y < kCaption && !inside(self->closeRect)) return HTCAPTION;
         return HTCLIENT;
     }
+    case WM_ACTIVATE:
+        // Settings is a quick panel: clicking anywhere else puts it away.
+        // Raising the window from the hotkey bounces the focus for an instant, so look again once it settles.
+        if (LOWORD(wParam) == WA_INACTIVE && IsWindowVisible(window)) PostMessageW(window, kWmCheckFocus, 0, 0);
+        return 0;
+    case kWmCheckFocus:
+        if (GetForegroundWindow() != window && IsWindowVisible(window)) ShowWindow(window, SW_HIDE);
+        return 0;
     case WM_MOUSEMOVE: {
         float x, y;
         dip(lParam, x, y);
@@ -704,7 +714,7 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
             return 0;
         }
         const auto inside = [&](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
-        const int captionHover = inside(self->minimizeRect) ? 1 : inside(self->closeRect) ? 2 : 0;
+        const bool captionHover = inside(self->closeRect);
         int pageHover = -1, rowHover = -1;
         for (size_t i = 0; i < self->items.size(); ++i) {
             if (inside(self->items[i])) pageHover = static_cast<int>(i);
@@ -712,10 +722,10 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         for (const Hit& hit : self->hits) {
             if (inside(hit.rect)) rowHover = hit.row;
         }
-        if (pageHover != self->hoverPage || rowHover != self->hoverRow || captionHover != self->captionHover) {
+        if (pageHover != self->hoverPage || rowHover != self->hoverRow || captionHover != self->closeHover) {
             self->hoverPage = pageHover;
             self->hoverRow = rowHover;
-            self->captionHover = captionHover;
+            self->closeHover = captionHover;
             self->Paint();
         }
         return 0;
@@ -723,8 +733,8 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
     case WM_NCMOUSEMOVE:
     case WM_MOUSELEAVE:
         if (message == WM_MOUSELEAVE) self->tracking = false;
-        if (self->captionHover != 0 || self->hoverRow != -1 || self->hoverPage != -1) {
-            self->captionHover = 0;
+        if (self->closeHover || self->hoverRow != -1 || self->hoverPage != -1) {
+            self->closeHover = false;
             self->hoverRow = -1;
             self->hoverPage = -1;
             self->Paint();

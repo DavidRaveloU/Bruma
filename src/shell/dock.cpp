@@ -31,6 +31,7 @@
 #include "platform/display.h"
 #include "platform/focus.h"
 #include "platform/open_windows.h"
+#include "platform/recycle_bin.h"
 #include "platform/settings_store.h"
 #include "platform/window_actions.h"
 #include "platform/windows_taskbar.h"
@@ -66,7 +67,7 @@ constexpr int kIconRequestPx = 96;
 constexpr float kDotRadiusDip = 2.5f;
 constexpr char kPinsKey[] = "dock.pinned";
 
-enum MenuCommand : UINT { kOpen = 1, kPin, kClose };
+enum MenuCommand : UINT { kOpen = 1, kPin, kClose, kEmptyBin };
 
 // The icons the worker threads have fetched, shared with the window so that a thread that
 // finishes after the Dock closed has somewhere safe to write.
@@ -82,6 +83,9 @@ std::wstring Key(const std::wstring& entry) {
     for (wchar_t& c : key) c = static_cast<wchar_t>(towlower(c));
     return key;
 }
+
+// The icon of an item: the Recycle Bin has one for empty and one for full.
+std::wstring IconKey(const core::DockItem& item) { return Key(item.entry) + (item.trashFull ? L"|full" : L""); }
 
 bool IsAppsFolderEntry(const std::wstring& entry) { return entry.rfind(L"shell:AppsFolder\\", 0) == 0; }
 
@@ -100,6 +104,11 @@ struct Dock::Impl {
 
     std::vector<std::wstring> pins;
     std::vector<std::wstring> openOrder;
+    std::function<void(const std::wstring&)> openFolder;
+    bool trashFull = false;                              // the bin holds something, as of trashChecked
+    std::chrono::steady_clock::time_point trashChecked{};
+    bool TrashFull();
+    bool HasTrash() const { return !items.empty() && items.back().trash; }
     std::vector<core::DockItem> items;
     ui::DockLayout layout;
     std::shared_ptr<IconBank> bank = std::make_shared<IconBank>();
@@ -194,8 +203,17 @@ void Dock::Impl::Refresh() {
     if (!settings->Bool("dock.running_apps")) {
         next.erase(std::remove_if(next.begin(), next.end(), [](const core::DockItem& i) { return !i.pinned; }), next.end());
     }
+    if (settings->Bool("dock.trash")) {
+        core::DockItem bin;
+        bin.entry = core::kDockTrashEntry;
+        bin.label = Tr(L"Recycle Bin");
+        bin.trash = true;
+        bin.trashFull = TrashFull();
+        next.push_back(std::move(bin));
+    }
     const auto same = [](const core::DockItem& a, const core::DockItem& b) {
-        return a.entry == b.entry && a.pinned == b.pinned && a.active == b.active && a.windows == b.windows;
+        return a.entry == b.entry && a.pinned == b.pinned && a.active == b.active && a.windows == b.windows &&
+               a.trash == b.trash && a.trashFull == b.trashFull;
     };
     if (next.size() == items.size() && std::equal(next.begin(), next.end(), items.begin(), same)) return;
     const std::wstring open = preview.Visible() ? previewEntry : std::wstring();
@@ -210,13 +228,24 @@ void Dock::Impl::Refresh() {
     }
 }
 
+// Asking the shell costs a little, and the bin changes rarely: once every couple of seconds is plenty.
+bool Dock::Impl::TrashFull() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - trashChecked >= std::chrono::seconds(2)) {
+        SHQUERYRBINFO info{sizeof(info)};
+        trashFull = SUCCEEDED(SHQueryRecycleBinW(nullptr, &info)) && info.i64NumItems > 0;
+        trashChecked = now;
+    }
+    return trashFull;
+}
+
 void Dock::Impl::Relayout() {
     const RECT monitor = platform::MonitorRect(hwnd);
     const float scale = Dpi() / 96.0f;
     const float available = static_cast<float>(monitor.right - monitor.left) / scale - 2.0f * ui::kDockSpreadDip;
     const int pinned = static_cast<int>(std::count_if(items.begin(), items.end(), [](const core::DockItem& i) { return i.pinned; }));
     layout = ui::ComputeDockLayout(static_cast<int>(items.size()), pinned, available,
-                                   static_cast<float>(settings->Int("dock.size")));
+                                   static_cast<float>(settings->Int("dock.size")), HasTrash());
     hover = -1;
     scales.assign(items.size(), 1.0f);
     targets = scales;
@@ -277,25 +306,25 @@ void Dock::Impl::UpdateFullscreen() {
 // Icons come from the shell, which is slow for a Store app; they are fetched on a thread and the
 // window repaints when they arrive. An entry is asked for once.
 void Dock::Impl::RequestIcons() {
-    std::vector<std::wstring> wanted;
+    std::vector<std::pair<std::wstring, std::wstring>> wanted; // icon key, entry
     {
         std::lock_guard<std::mutex> lock(bank->mutex);
         for (const core::DockItem& item : items) {
-            const std::wstring key = Key(item.entry);
+            const std::wstring key = IconKey(item);
             if (std::find(bank->asked.begin(), bank->asked.end(), key) != bank->asked.end()) continue;
             bank->asked.push_back(key);
-            wanted.push_back(item.entry);
+            wanted.emplace_back(key, item.entry);
         }
     }
     if (wanted.empty()) return;
     bank->window = hwnd;
     std::thread([bank = bank, wanted = std::move(wanted)] {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        for (const std::wstring& entry : wanted) {
+        for (const auto& [key, entry] : wanted) {
             std::shared_ptr<const platform::AppIconPixels> icon = platform::AppIconForItem(entry, kIconRequestPx);
             {
                 std::lock_guard<std::mutex> lock(bank->mutex);
-                bank->icons[Key(entry)] = std::move(icon);
+                bank->icons[key] = std::move(icon);
             }
             if (HWND window = bank->window.load()) PostMessageW(window, kIconsReady, 0, 0);
         }
@@ -335,10 +364,10 @@ void Dock::Impl::Paint() {
         shadow(D2D1::RectF(left, top, right, bottom), radius, 0.032f, 7.0f);
         glass(D2D1::RectF(left, top, right, bottom), radius);
 
-        if (frame.separatorX >= 0.0f) {
+        for (const float lineX : {frame.separatorX, frame.trashSeparatorX}) {
+            if (lineX < 0.0f) continue;
             dim->SetOpacity(0.18f);
-            context->DrawLine(D2D1::Point2F(ox + frame.separatorX, top + 14.0f),
-                              D2D1::Point2F(ox + frame.separatorX, bottom - 18.0f), dim.Get(), 1.0f);
+            context->DrawLine(D2D1::Point2F(ox + lineX, top + 14.0f), D2D1::Point2F(ox + lineX, bottom - 18.0f), dim.Get(), 1.0f);
             dim->SetOpacity(0.55f);
         }
 
@@ -354,7 +383,7 @@ void Dock::Impl::Paint() {
             const D2D1_RECT_F rect = D2D1::RectF(ox + frame.icon[i].left, oy + frame.icon[i].top,
                                                  ox + frame.icon[i].right, oy + frame.icon[i].bottom);
 
-            const std::wstring key = Key(item.entry);
+            const std::wstring key = IconKey(item);
             ComPtr<ID2D1Bitmap> bitmap;
             bool known = false;
             {
@@ -475,7 +504,9 @@ void Dock::Impl::SetExpanded(bool value) {
 
 void Dock::Impl::SetPointer(float x, float y) {
     pointerActive = true;
-    targets = settings->Bool("dock.magnify") ? ui::MagnifyScales(layout, x) : std::vector<float>(layout.icon.size(), 1.0f);
+    targets = settings->Bool("dock.magnify")
+                  ? ui::MagnifyScales(layout, x, static_cast<float>(settings->Int("dock.magnify_amount")) / 100.0f)
+                  : std::vector<float>(layout.icon.size(), 1.0f);
     hover = layout.icon.empty() ? -1 : Frame().ItemAt(x, y, layout.icon[0].bottom);
     if (hover != shownHover) {
         shownHover = hover;
@@ -560,6 +591,11 @@ void Dock::Impl::OnClick(int index) {
     preview.Hide();
     if (index < 0 || index >= static_cast<int>(items.size())) return;
     const core::DockItem& item = items[static_cast<size_t>(index)];
+    if (item.trash) {
+        if (openFolder) openFolder(platform::kRecycleBinView);
+        else ShellExecuteW(nullptr, L"open", L"shell:RecycleBinFolder", nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
     switch (core::ClickAction(item)) {
     case core::DockClick::Launch: {
         const std::wstring entry = item.entry;
@@ -591,8 +627,15 @@ void Dock::Impl::OnContextMenu(int index, POINT) {
 
     std::vector<MenuItem> rows;
     rows.push_back({kOpen, item.running() ? Tr(L"Show") : Tr(L"Open")});
-    rows.push_back({0, L"", true});
-    rows.push_back({kPin, item.pinned ? Tr(L"Remove from Dock") : Tr(L"Keep in Dock")});
+    if (item.trash) {
+        rows.push_back({0, L"", true});
+        MenuItem empty{kEmptyBin, Tr(L"Empty Recycle Bin")};
+        empty.danger = true;
+        rows.push_back(empty);
+    } else {
+        rows.push_back({0, L"", true});
+        rows.push_back({kPin, item.pinned ? Tr(L"Remove from Dock") : Tr(L"Keep in Dock")});
+    }
     if (item.running()) {
         rows.push_back({0, L"", true});
         MenuItem close{kClose, item.windows.size() > 1 ? Tr(L"Close all windows") : Tr(L"Close window")};
@@ -617,6 +660,14 @@ void Dock::Impl::OnContextMenu(int index, POINT) {
                 const auto found = std::find_if(items.begin(), items.end(), [&](const core::DockItem& i) { return core::SameEntry(i.entry, item.entry); });
                 if (found != items.end()) OnClick(static_cast<int>(found - items.begin()));
             }
+            break;
+        case kEmptyBin:
+            // Windows asks first and shows its own progress; the dock must not wait for it.
+            std::thread([] {
+                const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+                platform::EmptyRecycleBin(nullptr);
+                if (SUCCEEDED(com)) CoUninitialize();
+            }).detach();
             break;
         case kPin:
             pins = core::TogglePin(pins, item.entry);
@@ -761,8 +812,11 @@ bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStor
     return true;
 }
 
+void Dock::SetOpenFolder(std::function<void(const std::wstring&)> open) { impl_->openFolder = std::move(open); }
+
 void Dock::Reload() {
     if (!impl_->running) return;
+    impl_->trashChecked = {}; // look at the bin again
     impl_->items.clear(); // so the next Refresh lays out again whatever changed
     impl_->Refresh();
     impl_->Paint();

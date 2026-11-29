@@ -1,7 +1,9 @@
 #pragma once
 #include <windows.h>
 
+#include <functional>
 #include <memory>
+#include <string>
 
 namespace bruma::gfx {
 struct Device;
@@ -37,6 +39,9 @@ public:
     void Repaint();
     // Reads the dock settings again (size, magnification, which apps) and lays out.
     void Reload(); // after a theme change
+    // What a click on the Recycle Bin does: opens `path` (the explorer's name for the bin). Without it the
+    // Windows explorer is used.
+    void SetOpenFolder(std::function<void(const std::wstring&)> open);
 
 private:
     struct Impl;

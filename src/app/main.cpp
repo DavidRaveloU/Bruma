@@ -886,6 +886,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gToastSuppressor.Init();
     // The dock replaces the Windows taskbar, which must leave nothing on screen.
     gWindowsTaskbar.Init();
+    gDock.SetOpenFolder([](const std::wstring& path) { gExplorer.Open(path); });
     gDock.Start(instance, gDevice, gSettings, &gWindowsTaskbar, &gMedia);
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, Tr(L"Failed to create text resources."), L"Bruma", MB_ICONERROR);
@@ -1067,7 +1068,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
-        if (key == "dock.size" || key == "dock.running_apps") gDock.Reload();
+        if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash") gDock.Reload();
         if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "snip.intercept" ||
             key == "*") {
             PostMessageW(hwnd, kWmApplyHotkeys, 0, 0); // the listener may run on the settings thread

@@ -26,7 +26,12 @@ struct DockItem {
     bool running() const { return !windows.empty(); }
     bool active = false;                       // one of its windows is in front
     std::vector<unsigned long long> windows;   // topmost first
+    bool trash = false;                        // the Recycle Bin, which is not an app: no pin, no windows
+    bool trashFull = false;                    // ...and it holds something (its icon changes)
 };
+
+// The Recycle Bin's place in the shell, which is also what names its icon.
+inline constexpr wchar_t kDockTrashEntry[] = L"::{645FF040-5081-101B-9F08-00AA002F954E}";
 
 inline constexpr size_t kMaxDockPins = 24;
 

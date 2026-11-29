@@ -496,6 +496,8 @@ const Entry kEntries[] = {
     {L"New windows and tabs open as", L"新窗口和新标签页的显示方式"},
     {L"Icons on the right", L"右侧图标"},
     {L"Drag to change the order; the eye shows or hides an icon", L"拖动以更改顺序；眼睛图标可显示或隐藏图标"},
+    {L"Magnify strength", L"放大强度"},
+    {L"Show the Recycle Bin", L"显示回收站"},
 };
 
 } // namespace
