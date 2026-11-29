@@ -1027,6 +1027,15 @@ void SettingsWindow::Toggle() {
     impl_->Paint();
 }
 
+void SettingsWindow::OpenUpdates() {
+    if (!impl_->hwnd) return;
+    impl_->page = static_cast<int>(impl_->pages.size()) - 1; // Updates is the last page
+    impl_->hoverRow = -1;
+    impl_->scroll = 0.0f;
+    if (IsWindowVisible(impl_->hwnd) && GetForegroundWindow() == impl_->hwnd) impl_->Paint();
+    else Toggle();
+}
+
 void SettingsWindow::Stop() {
     if (!impl_->hwnd) return;
     impl_->menu.Destroy();

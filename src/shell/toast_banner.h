@@ -51,6 +51,14 @@ public:
         onClick_ = std::move(handler);
     }
 
+    // Shows a banner of the app's own (not one Windows sent) the next time one can be shown; a click on
+    // it runs `onClick` instead of the notification click handler. A newer announcement replaces one still waiting.
+    void Announce(const core::NotificationEntry& entry, std::function<void()> onClick) {
+        pending_ = entry;
+        pendingClick_ = std::move(onClick);
+        hasPending_ = true;
+    }
+
 private:
     enum class Phase { Idle, Opening, Closing };
 
@@ -77,6 +85,10 @@ private:
     core::NotificationEntry entry_;
     std::function<void(const core::NotificationEntry&)> onClick_;
     std::function<void(bool)> onQuiet_;
+    core::NotificationEntry pending_;
+    std::function<void()> pendingClick_;
+    std::function<void()> ownClick_; // set while the banner on screen is an announcement
+    bool hasPending_ = false;
     unsigned revision_ = 0;
     ULONGLONG deadline_ = 0;
     Phase phase_ = Phase::Idle;

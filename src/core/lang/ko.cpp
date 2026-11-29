@@ -517,6 +517,7 @@ const Entry kEntries[] = {
     {L"What's new", L"새로운 기능"},
     {L"No release notes.", L"릴리스 노트가 없습니다."},
     {L"The installer was not found next to Bruma", L"Bruma 옆에서 설치 프로그램을 찾을 수 없습니다"},
+    {L"Click to see what's new and update", L"클릭하여 새로운 기능을 보고 업데이트하세요"},
 };
 
 } // namespace

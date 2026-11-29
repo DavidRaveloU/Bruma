@@ -584,6 +584,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             UINT dpi = GetDpiForWindow(hwnd);
             RECT barRect{};
             GetWindowRect(hwnd, &barRect);
+            // A new release found by the automatic check is announced once, with a click that opens Updates.
+            static std::string announced;
+            const platform::UpdateStatus found = gUpdates.Status();
+            if (found.available && gSettings.Bool("updates.check") && found.release.tag != announced) {
+                announced = found.release.tag;
+                const std::string& tag = found.release.tag;
+                const std::wstring version(tag.begin() + (tag.size() > 1 && tag[0] == 'v' ? 1 : 0), tag.end());
+                core::NotificationEntry entry;
+                entry.app = L"Bruma";
+                entry.title = Format(Tr(L"Bruma {0} is available"), {version});
+                entry.body = Tr(L"Click to see what's new and update");
+                gToast.Announce(entry, [] { gSettingsWindow.OpenUpdates(); });
+            }
             gToast.Tick(gNotifications, static_cast<float>(dpi ? dpi : 96), barRect,
                         !gControlCenter.Visible() && !gHiddenForFullscreen);
         }

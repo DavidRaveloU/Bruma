@@ -36,6 +36,8 @@ public:
 
     // Opens the window, or closes it when it is already the open one.
     void Toggle();
+    // Opens the window on the Updates page (it comes to the front if it was open elsewhere).
+    void OpenUpdates();
     // Draws again: after the theme or the language changed.
     void Repaint();
 
