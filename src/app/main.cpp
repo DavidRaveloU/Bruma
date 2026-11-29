@@ -1045,6 +1045,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             gSettingsWindow.Repaint();
         }
         if (key == "dock.size" || key == "dock.running_apps") gDock.Reload();
+        if (key == "explorer.view") gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
         if (key == "island.enabled" && gBar.SetIslandEnabled(gSettings.Bool("island.enabled"))) Paint(hwnd);
         if (key == "notice.seconds") gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
         if (key == "bar.icons" || key == "bar.spacing") {
@@ -1074,6 +1075,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gPicker.Start(instance);
     gSpotlight.SetUpdates(&gUpdates);
     gSpotlight.SetOpenFiles([] { gExplorer.Open(); });
+    gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
     gSpotlight.SetSources(gSettings.Bool("spotlight.calculator"), gSettings.Bool("spotlight.web"));
     gSpotlight.Start(instance);
     gExplorer.Start(instance);

@@ -132,6 +132,9 @@ D2D1_COLOR_F Faded(D2D1_COLOR_F color, bool faded) {
 
 std::wstring PinsPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-pins.txt"); }
 
+std::atomic<int> gDefaultView{0}; // core::ViewMode as an int, set from the UI thread
+core::ViewMode DefaultView() { return static_cast<core::ViewMode>(gDefaultView.load()); }
+
 std::wstring SessionPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-session.txt"); }
 
 std::wstring ReadSession(const std::wstring& path = SessionPath()) {
@@ -492,12 +495,16 @@ struct Explorer::Impl {
         const bool first = windows.empty();
         auto win = std::make_unique<Win>(start);
         if (choose) win->choose = std::move(choose);
+        bool restored = false;
         if (first && requested.empty() && !win->choose) {
             const core::SessionState saved = core::ParseSession(ReadSession());
             if (!saved.tabs.empty()) {
                 win->tabs = core::RestoreSession(saved, start);
+                restored = true;
             }
         }
+        win->tabs.SetOpenView(DefaultView());
+        if (!restored && !win->choose) win->tabs.Active().view = DefaultView(); // a restored session keeps its own views
         const ViewPrefs prefs = LoadViewPrefs();
         showExtensions = prefs.extensions;
         showSystem = prefs.system;
@@ -3288,6 +3295,14 @@ bool Explorer::Start(HINSTANCE instance) {
     impl_->thread = std::thread([this, &ready] { impl_->Run(ready); });
     while (!ready) std::this_thread::yield();
     return impl_->messageWindow != nullptr;
+}
+
+void Explorer::SetDefaultView(const std::string& name) {
+    gDefaultView = static_cast<int>(name == "icons"      ? core::ViewMode::Grid
+                                    : name == "large"    ? core::ViewMode::GridLarge
+                                    : name == "xl"       ? core::ViewMode::GridXL
+                                    : name == "carousel" ? core::ViewMode::Carousel
+                                                         : core::ViewMode::Details);
 }
 
 void Explorer::Stop() {

@@ -496,6 +496,7 @@ const Entry kEntries[] = {
     {L"Control Center: Do Not Disturb", L"제어 센터: 방해 금지"},
     {L"Control Center: Brightness", L"제어 센터: 밝기"},
     {L"Control Center: Volume", L"제어 센터: 볼륨"},
+    {L"New windows and tabs open as", L"새 창과 새 탭 보기 방식"},
 };
 
 } // namespace

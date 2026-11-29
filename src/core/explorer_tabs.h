@@ -39,6 +39,8 @@ public:
 
     // Opens a tab next to the active one and makes it active. Returns its index.
     std::size_t Open(const std::wstring& path);
+    // The view a tab opened from now on starts with (the settings); a duplicate keeps its source's.
+    void SetOpenView(ViewMode view) { openView_ = view; }
     // A copy of the active tab (its history, sort and view too), placed after it and made active.
     std::size_t Duplicate();
     void Activate(std::size_t i);
@@ -56,6 +58,7 @@ private:
     std::vector<ExplorerTab> tabs_;
     std::size_t active_ = 0;
     std::vector<std::wstring> closed_;
+    ViewMode openView_ = ViewMode::Details;
 };
 
 } // namespace bruma::core

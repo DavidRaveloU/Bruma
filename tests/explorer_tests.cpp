@@ -546,6 +546,14 @@ void TabsAndCommandsTests() {
 
     ExplorerTabs t(L"A");
     CHECK(t.Count() == 1 && t.ActiveIndex() == 0);
+    // A new tab starts in the view the settings chose; a duplicate keeps its source's; the first tab is untouched.
+    t.SetOpenView(ViewMode::Grid);
+    t.Open(L"V");
+    CHECK(t.Active().view == ViewMode::Grid && t.At(0).view == ViewMode::Details);
+    CHECK(t.Duplicate() == 2 && t.Active().view == ViewMode::Grid);
+    t.Close(2);
+    t.Close(1);
+    t.SetOpenView(ViewMode::Details);
     CHECK(!t.Close(0)); // the last tab stays
     t.Open(L"B");
     t.Open(L"C");

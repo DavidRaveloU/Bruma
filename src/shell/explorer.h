@@ -24,6 +24,8 @@ public:
 
     bool Start(HINSTANCE instance);
     void Stop();
+    // The view a new window or tab opens in: "details", "icons", "large", "xl" or "carousel" (the settings).
+    void SetDefaultView(const std::string& name);
     // True while a file operation (copy, delete, empty the bin ...) is running in any window. Safe from any thread.
     bool Busy() const;
 

@@ -12,7 +12,9 @@ std::ptrdiff_t D(std::size_t i) { return static_cast<std::ptrdiff_t>(i); }
 ExplorerTabs::ExplorerTabs(std::wstring startPath) { tabs_.emplace_back(std::move(startPath)); }
 
 std::size_t ExplorerTabs::Open(const std::wstring& path) {
-    tabs_.insert(tabs_.begin() + D(active_) + 1, ExplorerTab(path));
+    ExplorerTab tab(path);
+    tab.view = openView_;
+    tabs_.insert(tabs_.begin() + D(active_) + 1, std::move(tab));
     return active_ = active_ + 1;
 }
 

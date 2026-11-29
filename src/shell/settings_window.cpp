@@ -133,6 +133,10 @@ void SettingsWindow::Impl::BuildPages() {
         for (const int seconds : {2, 3, 5, 8}) out.push_back({std::to_string(seconds), core::i18n::TrN(seconds, L"{0} second|{0} seconds")});
         return out;
     };
+    const auto explorerViews = [] {
+        return std::vector<Choice>{{"details", Tr(L"Details")}, {"icons", Tr(L"Icons")}, {"large", Tr(L"Large icons")},
+                                   {"xl", Tr(L"Extra large")}, {"carousel", Tr(L"Carousel")}};
+    };
     const auto dialogScopes = [] {
         return std::vector<Choice>{{"listed", Tr(L"Only the listed ones")}, {"all", Tr(L"Every program")}};
     };
@@ -191,6 +195,7 @@ void SettingsWindow::Impl::BuildPages() {
         {TrMark(L"Files"), L"",
          {{Kind::Toggle, TrMark(L"Open the file explorer with Win+E"), "explorer.win_e", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Choice, TrMark(L"New windows and tabs open as"), "explorer.view", L"", explorerViews},
           {Kind::Toggle, TrMark(L"Use Bruma's explorer in Open and Save dialogs"), "explorer.dialogs", TrMark(L"Hold Shift on a dialog for the system one")},
           {Kind::Choice, TrMark(L"Programs that use it"), "explorer.dialog_scope", L"", dialogScopes},
           {Kind::Button, TrMark(L"List of programs"), "", TrMark(L"One program per line; a leading minus leaves one out"), {},

@@ -496,6 +496,7 @@ const Entry kEntries[] = {
     {L"Control Center: Do Not Disturb", L"控制中心: 勿扰模式"},
     {L"Control Center: Brightness", L"控制中心: 亮度"},
     {L"Control Center: Volume", L"控制中心: 音量"},
+    {L"New windows and tabs open as", L"新窗口和新标签页的显示方式"},
 };
 
 } // namespace

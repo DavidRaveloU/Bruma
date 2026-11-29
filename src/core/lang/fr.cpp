@@ -496,6 +496,7 @@ const Entry kEntries[] = {
     {L"Control Center: Do Not Disturb", L"Centre de contrôle: Ne pas déranger"},
     {L"Control Center: Brightness", L"Centre de contrôle: Luminosité"},
     {L"Control Center: Volume", L"Centre de contrôle: Volume"},
+    {L"New windows and tabs open as", L"Les nouvelles fenêtres et onglets s’ouvrent en"},
 };
 
 } // namespace

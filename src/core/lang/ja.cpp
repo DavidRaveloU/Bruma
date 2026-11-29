@@ -496,6 +496,7 @@ const Entry kEntries[] = {
     {L"Control Center: Do Not Disturb", L"コントロールセンター: おやすみモード"},
     {L"Control Center: Brightness", L"コントロールセンター: 明るさ"},
     {L"Control Center: Volume", L"コントロールセンター: 音量"},
+    {L"New windows and tabs open as", L"新しいウィンドウとタブの表示形式"},
 };
 
 } // namespace
