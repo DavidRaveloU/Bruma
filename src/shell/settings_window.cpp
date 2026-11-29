@@ -39,6 +39,7 @@ constexpr float kWidth = 780.0f;
 constexpr float kHeight = 700.0f;
 constexpr float kCaption = 44.0f; // the strip that drags the window; it holds the minimise and close buttons
 constexpr UINT kWmCheckFocus = WM_APP + 1;
+constexpr UINT_PTR kFocusTimer = 1;
 constexpr float kCloseSize = 28.0f; // the close button: small, in the corner
 constexpr float kSidebar = 200.0f;
 constexpr float kPad = 28.0f;
@@ -576,6 +577,7 @@ void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int p
         const std::string key = row.key;
         menu.ShowAt(menuItems, anchor, info.rcMonitor, [this, list, key](int id) {
             if (id >= 0 && id < static_cast<int>(list.size())) settings->Change(key, list[static_cast<size_t>(id)].value);
+            platform::BringToFront(hwnd); // the menu had the focus; give it back so the window stays open
         });
         return;
     }
@@ -702,6 +704,13 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         if (LOWORD(wParam) == WA_INACTIVE && IsWindowVisible(window)) PostMessageW(window, kWmCheckFocus, 0, 0);
         return 0;
     case kWmCheckFocus:
+    case WM_TIMER:
+        // Its own dropdown takes the focus while it is open: that is not leaving. Look again when it closes.
+        if (self->menu.Visible()) {
+            SetTimer(window, kFocusTimer, 150, nullptr);
+            return 0;
+        }
+        KillTimer(window, kFocusTimer);
         if (GetForegroundWindow() != window && IsWindowVisible(window)) ShowWindow(window, SW_HIDE);
         return 0;
     case WM_MOUSEMOVE: {
