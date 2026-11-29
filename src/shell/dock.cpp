@@ -185,6 +185,10 @@ bool Dock::Impl::Create() {
 // What is open now, laid out; repainted only when something the user would see changed.
 void Dock::Impl::Refresh() {
     std::vector<core::DockItem> next = core::BuildDockItems(pins, platform::ListOpenWindows(), openOrder);
+    // "Only pinned apps": the others are left out, running or not.
+    if (!settings->Bool("dock.running_apps")) {
+        next.erase(std::remove_if(next.begin(), next.end(), [](const core::DockItem& i) { return !i.pinned; }), next.end());
+    }
     const auto same = [](const core::DockItem& a, const core::DockItem& b) {
         return a.entry == b.entry && a.pinned == b.pinned && a.active == b.active && a.windows == b.windows;
     };
@@ -206,7 +210,9 @@ void Dock::Impl::Relayout() {
     const float scale = Dpi() / 96.0f;
     const float available = static_cast<float>(monitor.right - monitor.left) / scale - 2.0f * ui::kDockSpreadDip;
     const int pinned = static_cast<int>(std::count_if(items.begin(), items.end(), [](const core::DockItem& i) { return i.pinned; }));
-    layout = ui::ComputeDockLayout(static_cast<int>(items.size()), pinned, available);
+    const std::string size = settings->Text("dock.size");
+    layout = ui::ComputeDockLayout(static_cast<int>(items.size()), pinned, available,
+                                   size == "small" ? 36.0f : size == "large" ? 60.0f : ui::kDockIconDip);
     hover = -1;
     scales.assign(items.size(), 1.0f);
     targets = scales;
@@ -442,7 +448,7 @@ void Dock::Impl::SetExpanded(bool value) {
 
 void Dock::Impl::SetPointer(float x, float y) {
     pointerActive = true;
-    targets = ui::MagnifyScales(layout, x);
+    targets = settings->Bool("dock.magnify") ? ui::MagnifyScales(layout, x) : std::vector<float>(layout.icon.size(), 1.0f);
     hover = layout.icon.empty() ? -1 : Frame().ItemAt(x, y, layout.icon[0].bottom);
     if (hover != shownHover) {
         shownHover = hover;
@@ -471,7 +477,7 @@ void Dock::Impl::StopPreviewTimer() {
 void Dock::Impl::ShowPreview(int index) {
     if (index < 0 || index >= static_cast<int>(items.size()) || layout.icon.empty()) return;
     const core::DockItem& item = items[static_cast<size_t>(index)];
-    if (!item.running() || menu.Visible()) return;
+    if (!item.running() || menu.Visible() || !settings->Bool("dock.previews")) return;
     RECT window{};
     GetWindowRect(hwnd, &window);
     const ui::DockFrame plain = ui::ArrangeFrame(layout, std::vector<float>(layout.icon.size(), 1.0f));
@@ -723,6 +729,13 @@ bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStor
     SetTimer(impl_->hwnd, kPollTimer, kPollMs, nullptr);
     core::Log(L"dock: started with %zu pinned apps", impl_->pins.size());
     return true;
+}
+
+void Dock::Reload() {
+    if (!impl_->running) return;
+    impl_->items.clear(); // so the next Refresh lays out again whatever changed
+    impl_->Refresh();
+    impl_->Paint();
 }
 
 void Dock::Repaint() {

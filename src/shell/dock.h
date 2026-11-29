@@ -34,7 +34,9 @@ public:
                platform::WindowsTaskbar* taskbar, platform::Media* media);
     // Gives the bottom of the screen back and closes the window.
     void Stop();
-    void Repaint(); // after a theme change
+    void Repaint();
+    // Reads the dock settings again (size, magnification, which apps) and lays out.
+    void Reload(); // after a theme change
 
 private:
     struct Impl;

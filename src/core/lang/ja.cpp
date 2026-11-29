@@ -470,6 +470,13 @@ const Entry kEntries[] = {
     {L"Normal", L"標準"},
     {L"Wide", L"広い"},
     {L"Space between the icons on the right", L"右側のアイコンの間隔"},
+    {L"Icon size", L"アイコンのサイズ"},
+    {L"Small", L"小"},
+    {L"Medium", L"中"},
+    {L"Large", L"大"},
+    {L"Magnify icons under the pointer", L"ポインターの下のアイコンを拡大する"},
+    {L"Show apps that are open but not pinned", L"ピン留めされていない起動中のアプリを表示する"},
+    {L"Show window previews", L"ウィンドウのプレビューを表示する"},
 };
 
 } // namespace

@@ -1031,6 +1031,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
+        if (key == "dock.size" || key == "dock.running_apps") gDock.Reload();
         if (key == "bar.icons" || key == "bar.spacing") {
             if (gBar.SetSystemIcons(BarIcons(), BarIconGap())) Paint(hwnd);
         }

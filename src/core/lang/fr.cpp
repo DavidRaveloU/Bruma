@@ -470,6 +470,13 @@ const Entry kEntries[] = {
     {L"Normal", L"Normal"},
     {L"Wide", L"Large"},
     {L"Space between the icons on the right", L"Espacement des icônes de droite"},
+    {L"Icon size", L"Taille des icônes"},
+    {L"Small", L"Petite"},
+    {L"Medium", L"Moyenne"},
+    {L"Large", L"Grande"},
+    {L"Magnify icons under the pointer", L"Agrandir les icônes sous le pointeur"},
+    {L"Show apps that are open but not pinned", L"Afficher les applications ouvertes non épinglées"},
+    {L"Show window previews", L"Afficher les aperçus des fenêtres"},
 };
 
 } // namespace

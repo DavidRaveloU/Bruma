@@ -21,7 +21,7 @@ int DockLayout::ItemAt(float x, float y) const {
     return -1;
 }
 
-DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip) {
+DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip, float iconDip) {
     DockLayout layout;
     if (itemCount <= 0) return layout;
     pinnedCount = std::clamp(pinnedCount, 0, itemCount);
@@ -29,7 +29,7 @@ DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidt
 
     const float fixed = 2.0f * kDockPadXDip + (itemCount - 1) * kDockGapDip + (separator ? kDockSeparatorDip : 0.0f);
     const float fit = (availableWidthDip - fixed) / static_cast<float>(itemCount);
-    layout.iconDip = std::clamp(fit, kDockMinIconDip, kDockIconDip);
+    layout.iconDip = std::clamp(fit, kDockMinIconDip, (std::max)(iconDip, kDockMinIconDip));
 
     layout.widthDip = fixed + itemCount * layout.iconDip;
     layout.heightDip = kDockPadTopDip + layout.iconDip + kDockDotRowDip;

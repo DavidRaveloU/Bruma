@@ -48,7 +48,8 @@ struct DockLayout {
 // Pure geometry, no GPU. `pinnedCount` of the `itemCount` icons come first; a separator sits
 // between them and the rest when both groups exist. The icons shrink, down to kDockMinIconDip,
 // so that the whole Dock fits `availableWidthDip`. No items, no Dock (zero size).
-DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip);
+DockLayout ComputeDockLayout(int itemCount, int pinnedCount, float availableWidthDip,
+                             float iconDip = kDockIconDip);
 
 // How big each icon is while the pointer is at `pointerX` (in the layout's own DIPs): 1 for every
 // icon when it is negative, up to kDockMaxScale for the one closest to it, with a smooth fall-off.

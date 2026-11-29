@@ -470,6 +470,13 @@ const Entry kEntries[] = {
     {L"Normal", L"标准"},
     {L"Wide", L"宽松"},
     {L"Space between the icons on the right", L"右侧图标的间距"},
+    {L"Icon size", L"图标大小"},
+    {L"Small", L"小"},
+    {L"Medium", L"中"},
+    {L"Large", L"大"},
+    {L"Magnify icons under the pointer", L"放大指针下方的图标"},
+    {L"Show apps that are open but not pinned", L"显示已打开但未固定的应用"},
+    {L"Show window previews", L"显示窗口预览"},
 };
 
 } // namespace

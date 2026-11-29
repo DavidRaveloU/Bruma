@@ -122,6 +122,9 @@ void SettingsWindow::Impl::BuildPages() {
     const auto spacings = [] {
         return std::vector<Choice>{{"compact", Tr(L"Compact")}, {"normal", Tr(L"Normal")}, {"wide", Tr(L"Wide")}};
     };
+    const auto dockSizes = [] {
+        return std::vector<Choice>{{"small", Tr(L"Small")}, {"medium", Tr(L"Medium")}, {"large", Tr(L"Large")}};
+    };
     const auto themes = [] {
         return std::vector<Choice>{{"system", Tr(L"Use the system setting")}, {"light", Tr(L"Light")}, {"dark", Tr(L"Dark")}};
     };
@@ -156,7 +159,12 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Notice when something is copied"), "notice.clipboard"},
           {Kind::Toggle, TrMark(L"Notice when a drive is connected or removed"), "notice.drives"},
           {Kind::Toggle, TrMark(L"Notice when a Bluetooth device connects"), "notice.bluetooth"}}},
-        {TrMark(L"Dock"), L"", {{Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled", TrMark(L"Applies after restarting Bruma")}}},
+        {TrMark(L"Dock"), L"",
+         {{Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Choice, TrMark(L"Icon size"), "dock.size", L"", dockSizes},
+          {Kind::Toggle, TrMark(L"Magnify icons under the pointer"), "dock.magnify"},
+          {Kind::Toggle, TrMark(L"Show apps that are open but not pinned"), "dock.running_apps"},
+          {Kind::Toggle, TrMark(L"Show window previews"), "dock.previews"}}},
         {TrMark(L"Spotlight"), L"", {{Kind::Toggle, TrMark(L"Open with the Windows key"), "spotlight.win_key", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Answer calculations"), "spotlight.calculator"},
           {Kind::Toggle, TrMark(L"Offer to search the web"), "spotlight.web"}}},

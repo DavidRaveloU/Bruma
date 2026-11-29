@@ -470,6 +470,13 @@ const Entry kEntries[] = {
     {L"Normal", L"Обычно"},
     {L"Wide", L"Широко"},
     {L"Space between the icons on the right", L"Расстояние между значками справа"},
+    {L"Icon size", L"Размер значков"},
+    {L"Small", L"Маленький"},
+    {L"Medium", L"Средний"},
+    {L"Large", L"Большой"},
+    {L"Magnify icons under the pointer", L"Увеличивать значки под указателем"},
+    {L"Show apps that are open but not pinned", L"Показывать открытые, но не закреплённые приложения"},
+    {L"Show window previews", L"Показывать предпросмотр окон"},
 };
 
 } // namespace

@@ -43,6 +43,10 @@ const std::vector<SettingDef> kSchema = {
     {"tray.shown", K::Text, "", "bar", false},
     // dock
     {"dock.enabled", K::Bool, "1", "dock", true},
+    {"dock.size", K::Choice, "medium", "dock", true, 0, 0, "small|medium|large"},
+    {"dock.magnify", K::Bool, "1", "dock", true},      // icons grow under the pointer
+    {"dock.running_apps", K::Bool, "1", "dock", true}, // apps that are open but not pinned
+    {"dock.previews", K::Bool, "1", "dock", true},     // the window cards over a running app
     {"dock.pinned", K::Text, "", "dock", false}, // the pins are the user's own list
     // spotlight
     {"spotlight.win_key", K::Bool, "1", "spotlight", true},
