@@ -436,7 +436,7 @@ const Entry kEntries[] = {
     {L"{0} already exists.\nDo you want to replace it?", L"{0} は既に存在します。\n置き換えますか?"},
     {L"{0} d", L"{0} 日"},
     {L"{0} device|{0} devices", L"{0} 台のデバイス"},
-    {L"{0} file", L"{0} 個のファイル"},
+    {L"{0} file", L"{0} ファイル"},
     {L"{0} h", L"{0} 時間"},
     {L"{0} h {1} min remaining", L"残り {0} 時間 {1} 分"},
     {L"{0} is still paired in Windows", L"{0} は Windows でまだペアリングされています"},

@@ -436,7 +436,7 @@ const Entry kEntries[] = {
     {L"{0} already exists.\nDo you want to replace it?", L"{0} уже существует.\nЗаменить его?"},
     {L"{0} d", L"{0} д"},
     {L"{0} device|{0} devices", L"{0} устройство|{0} устройства|{0} устройств"},
-    {L"{0} file", L"Файлов: {0}"},
+    {L"{0} file", L"Файл {0}"},
     {L"{0} h", L"{0} ч"},
     {L"{0} h {1} min remaining", L"Осталось {0} ч {1} мин"},
     {L"{0} is still paired in Windows", L"{0}: сопряжение в Windows сохранено"},
