@@ -83,7 +83,7 @@ std::wstring EnsureDialogProgramList() {
         core::EnsureDirectory(folder);
         WriteTextFile(list, std::wstring(Tr(L"# Programs whose Open and Save dialogs use Bruma's explorer, one per line.")) + L"\n" +
                                 Tr(L"# \"*\" is every program; \"-name.exe\" leaves one out. Hold Shift on a dialog for the system one.") +
-                                L"\nnotepad.exe\n");
+                                L"\n*\n");
     }
     return list;
 }
