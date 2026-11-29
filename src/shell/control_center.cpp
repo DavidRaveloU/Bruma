@@ -354,7 +354,7 @@ void ControlCenter::Paint() {
         surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
             ComPtr<ID2D1SolidColorBrush> background, border, tile, accent, accentSoft, hover, text,
                 dim;
-            context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+            context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
             context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
             context->CreateSolidColorBrush(th::GroupBg, tile.GetAddressOf());
             context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());

@@ -207,7 +207,7 @@ void PowerPanel::Paint() {
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> background, border, group, accent, dim, text, hover, onAccent;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());

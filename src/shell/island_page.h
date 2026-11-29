@@ -15,7 +15,7 @@ struct IslandPalette {
 
     void Create(ID2D1DeviceContext* context) {
         namespace th = ui::theme;
-        context->CreateSolidColorBrush(th::BarBg, background.ReleaseAndGetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, track.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.ReleaseAndGetAddressOf());

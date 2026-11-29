@@ -212,6 +212,9 @@ void SettingsWindow::Impl::BuildPages() {
     const auto corners = [] {
         return std::vector<Choice>{{"sharp", Tr(L"Sharper")}, {"normal", Tr(L"Normal")}, {"round", Tr(L"Rounder")}};
     };
+    const auto surfaces = [] {
+        return std::vector<Choice>{{"solid", Tr(L"Solid")}, {"soft", Tr(L"Slightly see-through")}, {"glass", Tr(L"See-through")}};
+    };
     platform::SettingsStore* store = settings;
     pages = {
         {TrMark(L"General"), L"",
@@ -225,7 +228,8 @@ void SettingsWindow::Impl::BuildPages() {
         {TrMark(L"Appearance"), L"",
          {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes},
           {Kind::Choice, TrMark(L"Accent colour"), "appearance.accent", L"", accents},
-          {Kind::Choice, TrMark(L"Corners"), "appearance.corners", L"", corners}}},
+          {Kind::Choice, TrMark(L"Corners"), "appearance.corners", L"", corners},
+          {Kind::Choice, TrMark(L"Bar and panels"), "appearance.surfaces", L"", surfaces}}},
         {TrMark(L"Bar"), L"",
          {{Kind::Bar, L"", "", L"", {}, {}, 0, 0, L"", L"", kBarRowHeight},
           {Kind::Choice, TrMark(L"Space between the icons on the right"), "bar.spacing", L"", spacings},

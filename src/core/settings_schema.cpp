@@ -19,6 +19,7 @@ const std::vector<SettingDef> kSchema = {
     // appearance
     {"appearance.theme", K::Choice, "system", "appearance", true, 0, 0, "system|light|dark"},
     {"appearance.accent", K::Choice, "default", "appearance", true, 0, 0, "default|blue|violet|green|orange|rose|windows"},
+    {"appearance.surfaces", K::Choice, "solid", "appearance", true, 0, 0, "solid|soft|glass"},
     {"appearance.corners", K::Choice, "normal", "appearance", true, 0, 0, "sharp|normal|round"},
     // island and what it shows
     {"island.enabled", K::Bool, "1", "island", true},               // the whole island

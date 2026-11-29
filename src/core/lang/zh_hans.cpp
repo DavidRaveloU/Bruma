@@ -536,6 +536,10 @@ const Entry kEntries[] = {
     {L"Match Windows", L"跟随 Windows"},
     {L"Rounder", L"更圆"},
     {L"Sharper", L"更方"},
+    {L"Bar and panels", L"顶栏和面板"},
+    {L"Solid", L"不透明"},
+    {L"Slightly see-through", L"略微透明"},
+    {L"See-through", L"透明"},
 };
 
 } // namespace

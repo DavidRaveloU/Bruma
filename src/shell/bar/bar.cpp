@@ -716,9 +716,9 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
 
         ComPtr<ID2D1SolidColorBrush> background, border, group, hover, accent, accentSoft, text,
             dim, danger;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
-        context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
+        context->CreateSolidColorBrush(th::GroupSurface(), group.GetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::AccentSoft, accentSoft.GetAddressOf());

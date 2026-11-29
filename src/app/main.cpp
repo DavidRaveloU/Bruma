@@ -243,6 +243,7 @@ float BarIconGap() {
     return spacing == "compact" ? 5.0f : spacing == "wide" ? 12.0f : 8.0f;
 }
 
+float gAppliedOpacity = -1.0f;
 int gAppliedAccent = -2; // what the palette was last built with; -1 is the palette's own colour
 
 // The accent the user chose as 0xRRGGBB, or -1 for the palette's own.
@@ -261,6 +262,11 @@ int AccentChoice() {
     return -1;
 }
 
+float OpacityChoice() {
+    const std::string name = gSettings.Text("appearance.surfaces");
+    return name == "glass" ? 0.72f : name == "soft" ? 0.88f : 1.0f;
+}
+
 float CornerChoice() {
     const std::string name = gSettings.Text("appearance.corners");
     return name == "sharp" ? 0.3f : name == "round" ? 1.4f : 1.0f;
@@ -273,8 +279,14 @@ void ApplyTheme(HWND bar) {
         bruma::core::ParseThemeMode(gSettings.Text("appearance.theme")), !bruma::platform::AppsUseDarkTheme());
     const int accent = AccentChoice();
     const float corners = CornerChoice();
-    if (bar && light == bruma::ui::theme::IsLight() && accent == gAppliedAccent && corners == bruma::ui::theme::CornerScale()) return;
+    const float opacity = OpacityChoice();
+    if (bar && light == bruma::ui::theme::IsLight() && accent == gAppliedAccent && corners == bruma::ui::theme::CornerScale() &&
+        opacity == gAppliedOpacity) {
+        return;
+    }
     gAppliedAccent = accent;
+    gAppliedOpacity = opacity;
+    bruma::ui::theme::SetOpacity(opacity);
     bruma::ui::theme::SetAccent(accent);
     bruma::ui::theme::SetCornerScale(corners);
     bruma::ui::theme::Apply(light);
@@ -1156,7 +1168,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             if (gBar.SetSystemIcons(BarIcons(), BarIconGap())) Paint(hwnd);
         }
         if (key == "bar.maximized_margin") ApplyMaximizedMargin(hwnd);
-        if (key == "appearance.accent" || key == "appearance.corners") ApplyTheme(hwnd);
+        if (key == "appearance.accent" || key == "appearance.corners" || key == "appearance.surfaces") ApplyTheme(hwnd);
         if (key == "bar.app_name" || key == "bar.desktop_dots") {
             if (gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"))) Paint(hwnd);
         }

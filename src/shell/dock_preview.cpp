@@ -323,7 +323,7 @@ void DockPreview::Impl::Paint() {
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.93f), text.GetAddressOf());
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.56f), dim.GetAddressOf());
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.09f), wash.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(bruma::ui::theme::BarBg.r, bruma::ui::theme::BarBg.g, bruma::ui::theme::BarBg.b, 0.88f), backing.GetAddressOf());
+        context->CreateSolidColorBrush(D2D1::ColorF(bruma::ui::theme::BarBg.r, bruma::ui::theme::BarBg.g, bruma::ui::theme::BarBg.b, 0.88f * bruma::ui::theme::Surface().a), backing.GetAddressOf());
 
         for (size_t i = 0; i < layout.cards.size(); ++i) {
             const ui::PreviewCard& card = layout.cards[i];

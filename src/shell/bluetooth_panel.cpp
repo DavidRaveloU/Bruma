@@ -650,7 +650,7 @@ void BluetoothPanel::Paint() {
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float) {
         ComPtr<ID2D1SolidColorBrush> background, border, hover, group, text, dim, accent, danger;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
@@ -856,7 +856,7 @@ void BluetoothPanel::MenuPaint() {
 
     menuSurface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> background, border, hover, text;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.GetAddressOf());

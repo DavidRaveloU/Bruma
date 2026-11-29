@@ -6,6 +6,7 @@ namespace {
 bool gLight = false;
 int gAccent = -1;
 float gCorners = 1.0f;
+float gOpacity = 1.0f;
 
 D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float toB) {
     return D2D1::ColorF(a.r + (b.r - a.r) * toB, a.g + (b.g - a.g) * toB, a.b + (b.b - a.b) * toB, 1.0f);
@@ -17,6 +18,9 @@ bool IsLight() { return gLight; }
 void SetAccent(int rgb) { gAccent = rgb; }
 void SetCornerScale(float scale) { gCorners = scale; }
 float CornerScale() { return gCorners; }
+void SetOpacity(float opacity) { gOpacity = opacity; }
+D2D1_COLOR_F Surface() { return D2D1::ColorF(BarBg.r, BarBg.g, BarBg.b, gOpacity); }
+D2D1_COLOR_F GroupSurface() { return D2D1::ColorF(GroupBg.r, GroupBg.g, GroupBg.b, 0.5f + 0.5f * gOpacity); }
 
 void Apply(bool light) {
     gLight = light;
@@ -55,6 +59,9 @@ void Apply(bool light) {
         GlassRimBottom = D2D1::ColorF(0xFFFFFF, 0.07f);
         GlassHighlight = D2D1::ColorF(0xFFFFFF, 0.14f);
     }
+    // The glass of the dock and the menus thins out with the rest; a solid choice leaves it as designed.
+    GlassTop.a *= gOpacity;
+    GlassBottom.a *= gOpacity;
     if (gAccent >= 0) {
         const D2D1_COLOR_F chosen = D2D1::ColorF(static_cast<UINT32>(gAccent), 1.0f);
         // On the light palette the same hue is darkened so it keeps its contrast on white.

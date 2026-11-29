@@ -17,6 +17,13 @@ void SetAccent(int rgb);
 // How round every corner is, as a factor of the designed radius (1 = as designed). Read by ui::RoundedRect.
 void SetCornerScale(float scale);
 float CornerScale();
+// How opaque the bar, the panels and the dock are, from 0.3 to 1. Takes effect with the next Apply().
+void SetOpacity(float opacity);
+
+// The fill of the bar and of every floating panel: BarBg at the chosen opacity (BarBg itself stays opaque
+// for the windows that paint a whole surface). GroupSurface is the pills on the bar, which stay a little firmer.
+D2D1_COLOR_F Surface();
+D2D1_COLOR_F GroupSurface();
 
 inline D2D1_COLOR_F BarBg = D2D1::ColorF(0x0E1A22, 1.0f);
 inline D2D1_COLOR_F BarBorder = D2D1::ColorF(0x4A6673, 1.0f);
