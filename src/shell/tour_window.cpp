@@ -335,8 +335,8 @@ void TourWindow::Impl::PaintRow(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, 
         const bool on = settings->Bool(key);
         const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 40, r.top + 10, r.right - 16, r.top + 30);
         Fill(c, b, t, 10, on ? th::Accent : Mix(th::Ink, 0.18f));
-        b->SetColor(on ? th::BarBg : th::Text);
-        c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(on ? t.right - 10 : t.left + 10, (t.top + t.bottom) / 2), 7, 7), b);
+        b->SetColor(on ? th::Text : th::TextDim);
+        c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(on ? t.right - 10 : t.left + 10, (t.top + t.bottom) / 2), 8, 8), b);
         hits.push_back({r, [this, key, on](float) { settings->ChangeBool(key, !on); }});
     }
 }
