@@ -56,9 +56,9 @@ void RunDockLayoutTests() {
     for (size_t i = 1; i < two.icon.size(); ++i) CHECK(two.icon[i].left >= two.icon[i - 1].right + kDockGapDip - 0.01f);
 
     // A narrow screen: icons shrink so the Dock fits, down to the minimum and no further.
-    const DockLayout narrow = ComputeDockLayout(12, 4, 400.0f);
+    const DockLayout narrow = ComputeDockLayout(12, 4, 440.0f);
     CHECK(narrow.iconDip < kDockIconDip && narrow.iconDip >= kDockMinIconDip);
-    CHECK(narrow.widthDip <= 400.0f + 0.01f);
+    CHECK(narrow.widthDip <= 440.0f + 0.01f);
     const DockLayout tiny = ComputeDockLayout(30, 5, 200.0f);
     CHECK(tiny.iconDip == kDockMinIconDip);
 

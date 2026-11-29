@@ -8,8 +8,8 @@ namespace bruma::ui {
 inline constexpr float kDockIconDip = 48.0f;
 inline constexpr float kDockMinIconDip = 24.0f;
 inline constexpr float kDockGapDip = 6.0f;
-inline constexpr float kDockPadXDip = 10.0f;
-inline constexpr float kDockPadTopDip = 8.0f;
+inline constexpr float kDockPadXDip = 18.0f;
+inline constexpr float kDockPadTopDip = 10.0f;
 // Room under the icons for the running dot.
 inline constexpr float kDockDotRowDip = 14.0f;
 inline constexpr float kDockSeparatorDip = 14.0f;
