@@ -334,9 +334,13 @@ void TourWindow::Impl::PaintRow(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, 
     } else {
         const bool on = settings->Bool(key);
         const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 40, r.top + 10, r.right - 16, r.top + 30);
-        Fill(c, b, t, 10, on ? th::Accent : Mix(th::Ink, 0.18f));
+        // Fixed radii, as in the settings window: the scaled ones bend the ends of a 20 DIP track into ovals.
+        b->SetColor(on ? th::Accent : Mix(th::Ink, 0.18f));
+        c->FillRoundedRectangle(D2D1::RoundedRect(t, 6, 6), b);
+        const float knob = on ? t.right - 10 : t.left + 10;
+        const float cy = (t.top + t.bottom) / 2;
         b->SetColor(on ? th::Text : th::TextDim);
-        c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(on ? t.right - 10 : t.left + 10, (t.top + t.bottom) / 2), 6, 6), b);
+        c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(knob - 6, cy - 6, knob + 6, cy + 6), 4, 4), b);
         hits.push_back({r, [this, key, on](float) { settings->ChangeBool(key, !on); }});
     }
 }

@@ -573,11 +573,14 @@ void SettingsWindow::Impl::Paint() {
             if (row.kind == Kind::Toggle) {
                 const bool on = settings->Bool(row.key);
                 const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 40, r.top + 11, r.right - 16, r.top + 31);
-                fill(t, 10, on ? th::Accent : mix(th::Ink, 0.18f));
-                // The same switch the panels draw: a 6 DIP knob inset 4 DIP on a 40x20 track, light on the accent, dim when off.
+                // A rounded rectangle, not a pill, with fixed radii: ui::RoundedRect scales them with the corner
+                // setting, and a radius over half the height bends the ends into ovals.
+                b->SetColor(on ? th::Accent : mix(th::Ink, 0.18f));
+                c->FillRoundedRectangle(D2D1::RoundedRect(t, 6, 6), b);
                 const float knob = on ? t.right - 10 : t.left + 10;
+                const float cy = (t.top + t.bottom) / 2;
                 b->SetColor(on ? th::Text : th::TextDim);
-                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knob, (t.top + t.bottom) / 2), 6, 6), b);
+                c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(knob - 6, cy - 6, knob + 6, cy + 6), 4, 4), b);
             } else if (row.kind == Kind::Slider) {
                 const int value = std::clamp(settings->Int(row.key), row.min, row.max);
                 const float cy = (r.top + r.bottom) / 2;
