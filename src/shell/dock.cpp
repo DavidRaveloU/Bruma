@@ -53,6 +53,8 @@ constexpr wchar_t kClassName[] = L"BrumaDock";
 constexpr UINT_PTR kPollTimer = 1;
 constexpr UINT_PTR kAnimTimer = 2;
 constexpr UINT_PTR kPreviewTimer = 3;
+constexpr UINT_PTR kSettleTimer = 4; // one more paint after the window changed size
+constexpr UINT kSettleMs = 50;
 constexpr UINT kPreviewPollMs = 60;
 constexpr long long kPreviewDelayMs = 350; // how long the pointer rests on an icon before its card opens
 constexpr float kPreviewGapDip = 30.0f;    // between the pill and the card, clear of the lifted icon
@@ -249,6 +251,10 @@ void Dock::Impl::Place() {
                      // a menu or a card that opened after it.
                      (IsWindowVisible(hwnd) ? SWP_NOZORDER : 0));
     platform::ReserveBottomOfPrimary(Px(ui::DockReservedDip(layout)));
+    // The window just changed size and the caller paints once. Without the magnification there are no
+    // animation frames after that, so a paint that failed or came before the system finished resizing
+    // would leave the old picture on screen (a second dock): paint once more shortly after.
+    SetTimer(hwnd, kSettleTimer, kSettleMs, nullptr);
 }
 
 // A fullscreen app (a game, a video) has the whole screen; the Dock steps aside like the bar.
@@ -302,6 +308,7 @@ void Dock::Impl::Paint() {
     if (!surface.Valid()) {
         if (!surface.Attach(*device, hwnd, client.right, client.bottom, Dpi())) return;
     } else if (!surface.Resize(*device, client.right, client.bottom)) {
+        SetTimer(hwnd, kSettleTimer, kSettleMs, nullptr); // try again rather than leave the old frame
         return;
     }
 
@@ -628,6 +635,9 @@ LRESULT CALLBACK Dock::Impl::WndProc(HWND window, UINT message, WPARAM wParam, L
         if (wParam == kPollTimer && self->running) {
             self->UpdateFullscreen();
             self->Refresh();
+        } else if (wParam == kSettleTimer) {
+            KillTimer(window, kSettleTimer);
+            if (self->running) self->Paint();
         } else if (wParam == kAnimTimer && self->running) {
             self->Animate();
         } else if (wParam == kPreviewTimer && self->running) {
