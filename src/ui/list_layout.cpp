@@ -20,7 +20,7 @@ std::size_t RowCount(const ListMetrics& m) {
     return (m.count + c - 1) / c;
 }
 
-float ContentHeight(const ListMetrics& m) { return static_cast<float>(RowCount(m)) * m.cellHeight; }
+float ContentHeight(const ListMetrics& m) { return static_cast<float>(RowCount(m)) * m.cellHeight + m.tail; }
 
 float MaxScroll(const ListMetrics& m) { return std::max(0.0f, ContentHeight(m) - m.viewportHeight); }
 

@@ -91,6 +91,7 @@ GridSpec SpecFor(core::ViewMode mode) {
 }
 
 constexpr float kRowDip = 22.0f;
+constexpr float kGutterDip = 28.0f; // blank strip right of the Size column in the details list: right-clicking it opens the folder menu
 constexpr float kSideRowDip = 24.0f;
 constexpr float kSideHeaderDip = 22.0f;
 constexpr float kRadius = 8.0f;
@@ -825,6 +826,7 @@ struct Explorer::Impl {
         m.count = w.view.size();
         m.viewportWidth = l.list.right - l.list.left;
         m.viewportHeight = l.list.bottom - l.list.top;
+        m.tail = 2.0f * kRowDip;
         if (core::IsIconView(Tab(w).view)) {
             const GridSpec spec = SpecFor(Tab(w).view);
             m.cellWidth = spec.cellW;
@@ -832,6 +834,7 @@ struct Explorer::Impl {
             m.columns = ui::ColumnsFor(m.viewportWidth - 12.0f, spec.cellW);
         } else {
             m.cellHeight = kRowDip;
+            m.viewportWidth -= kGutterDip; // the strip right of Size belongs to the folder, not to a row
         }
         return m;
     }
@@ -1291,7 +1294,7 @@ struct Explorer::Impl {
 
         // The folder card.
         fill(l.content, kRadius, th::GroupBg);
-        const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
+        const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left - kGutterDip);
         if (core::IsIconView(tab.view)) {
             DrawGrid(c, b, w, l);
         } else if (tab.view == core::ViewMode::Carousel) {
@@ -1561,7 +1564,7 @@ struct Explorer::Impl {
         for (std::size_t i = range.last; i-- > range.first;) {
             const core::FsEntry& e = w.view[i];
             const float top = l.list.top + ui::CellTop(m, i, scroll);
-            const D2D1_RECT_F row = D2D1::RectF(l.list.left + 6.0f, top + 1.0f, l.list.right - 12.0f, top + kRowDip - 1.0f);
+            const D2D1_RECT_F row = D2D1::RectF(l.list.left + 6.0f, top + 1.0f, l.list.right - 12.0f - kGutterDip, top + kRowDip - 1.0f);
             const bool selected = w.sel.IsSelected(i);
             const bool faded = !selected && IsFaded(e);
             if (selected || static_cast<int>(i) == w.hoverRow) {
@@ -2589,7 +2592,7 @@ struct Explorer::Impl {
                 const bool all = !w.view.empty() && w.sel.SelectedCount() >= w.view.size();
                 return cmd(box, all ? Tr(L"Clear selection") : Tr(L"Select all"), ExplorerCommand::SelectAll);
             }
-            const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
+            const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left - kGutterDip);
             float edge = l.header.left;
             const auto column = [&](float width, const wchar_t* text, ExplorerCommand c) -> Tip {
                 const D2D1_RECT_F r = D2D1::RectF(edge, l.header.top, edge + width, l.header.bottom);
@@ -3038,7 +3041,7 @@ struct Explorer::Impl {
                 if (!w.view.empty() && w.sel.SelectedCount() >= w.view.size()) w.sel.Clear(); else w.sel.SelectAll();
                 return Paint(w);
             }
-            const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left);
+            const ui::DetailColumns cols = ui::ComputeDetailColumns(l.list.right - l.list.left - kGutterDip);
             float edge = l.header.left + cols.name;
             if (x < edge) return SetSort(w, core::SortKey::Name);
             edge += cols.modified;

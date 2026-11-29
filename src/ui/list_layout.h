@@ -14,6 +14,7 @@ struct ListMetrics {
     float cellHeight = 24;
     float viewportWidth = 0;
     float viewportHeight = 0;
+    float tail = 0;  // empty room kept under the last row, so there is always a place to right-click the folder itself
 };
 
 // How many columns of `cellWidth` fit in `viewportWidth` (at least 1).
