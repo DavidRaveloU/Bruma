@@ -56,6 +56,7 @@ void RunWallpaperTests();
 void RunSpectrumTests();
 void RunSpotifyTests();
 void RunHotkeyTests();
+void RunChordTextTests();
 void RunSnipTests();
 void RunSpotlightTests();
 void RunExplorerTests();
@@ -125,6 +126,7 @@ int main() {
     RunSpectrumTests();
     RunSpotifyTests();
     RunHotkeyTests();
+    RunChordTextTests();
     RunSnipTests();
     RunSpotlightTests();
     RunExplorerTests();

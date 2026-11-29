@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "bruma_version.h"
+#include "core/chord_text.h"
 #include "core/i18n.h"
 #include "core/release_info.h"
 #include "core/log.h"
@@ -60,7 +61,7 @@ constexpr float kBarLine = 36.0f;
 constexpr float kBarRowHeight = kBarListTop + static_cast<float>(core::kSystemItemCount) * kBarLine + 12.0f;
 
 // Slider: an integer setting between `min` and `max`. Bar: the bar's preview with the list of right-pill icons.
-enum class Kind { Toggle, Choice, Button, Note, Slider, Bar, Updates };
+enum class Kind { Toggle, Choice, Button, Note, Slider, Bar, Updates, Hotkey };
 
 // The bar's right-pill icons, by the item index of core/system_icons.h.
 const wchar_t* const kIconLabels[core::kSystemItemCount] = {
@@ -89,7 +90,8 @@ struct Row {
     const wchar_t* unit = L"";             // Slider only: a TrMark'd word after the value ("{0} px" is not needed: plain "px")
     const wchar_t* button = L"";           // Button only: its caption, "Restore" when empty
     float height = 0.0f;                   // 0 is the usual row; the bar editor is taller
-    const char* needs = "";                // Slider only: a Toggle setting that must be on, or the slider is dimmed and does nothing
+    const char* needs = "";                // a Toggle setting that must be on, or the row is dimmed and does nothing
+    const char* unless = "";               // a Toggle setting that must be off, or the row is dimmed and does nothing
 };
 
 struct Page {
@@ -160,6 +162,12 @@ struct SettingsWindow::Impl {
         if (row.kind == Kind::Updates) return status.available ? kUpdateTop + 28.0f + NotesHeight() + 18.0f : kUpdateTop + 4.0f;
         return row.height > 0.0f ? row.height : kRowHeight;
     }
+    bool Enabled(const Row& row) const {
+        return (!row.needs[0] || settings->Bool(row.needs)) && (!row.unless[0] || !settings->Bool(row.unless));
+    }
+    void CaptureKey(WPARAM vk);
+    int captureRow = -1;       // the Hotkey row waiting for a key press, or -1
+    std::wstring captureNote;  // why the last combination was refused
     void PaintUpdates(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
     void PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
     int DragTarget(float listTop, size_t shownCount) const;
@@ -283,9 +291,12 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Lock the order of the icons"), "dock.lock_drag", TrMark(L"Drag a pinned icon to move it")},
           {Kind::Toggle, TrMark(L"Show apps that are open but not pinned"), "dock.running_apps"},
           {Kind::Toggle, TrMark(L"Show window previews"), "dock.previews"}}},
-        {TrMark(L"Spotlight"), L"", {{Kind::Toggle, TrMark(L"Open with the Windows key"), "spotlight.win_key", L""},
-          {Kind::Toggle, TrMark(L"Answer calculations"), "spotlight.calculator"},
-          {Kind::Toggle, TrMark(L"Offer to search the web"), "spotlight.web"}}},
+        {TrMark(L"Spotlight"), L"",
+         {{Kind::Toggle, TrMark(L"Enable Spotlight"), "spotlight.enabled"},
+          {Kind::Toggle, TrMark(L"Open with the Windows key"), "spotlight.win_key", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"},
+          {Kind::Hotkey, TrMark(L"Shortcut"), "spotlight.hotkey", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled", "spotlight.win_key"},
+          {Kind::Toggle, TrMark(L"Answer calculations"), "spotlight.calculator", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"},
+          {Kind::Toggle, TrMark(L"Offer to search the web"), "spotlight.web", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"}}},
         {TrMark(L"Files"), L"",
          {{Kind::Toggle, TrMark(L"Open the file explorer with Win+E"), "explorer.win_e", L""},
           {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", TrMark(L"Applies after restarting Bruma")},
@@ -544,15 +555,20 @@ void SettingsWindow::Impl::Paint() {
                 PaintUpdates(c, b, r, static_cast<int>(i));
                 continue;
             }
-            const bool hasHint = row.hint && row.hint[0];
+            const bool enabled = Enabled(row);
+            std::wstring hint = row.hint[0] ? Tr(row.hint) : L"";
+            if (row.kind == Kind::Hotkey) {
+                if (!captureNote.empty() && captureRow == static_cast<int>(i)) hint = captureNote;
+                else if (settings->Bool("spotlight.enabled") && settings->Bool("spotlight.win_key")) hint = Tr(L"Turn off 'Open with the Windows key' to use a shortcut");
+            }
+            const bool hasHint = !hint.empty();
             // The text stops where the control starts: a toggle is narrow, a button wider, a choice widest.
             const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : 230.0f);
-            const bool dimmed = row.kind == Kind::Slider && row.needs[0] && !settings->Bool(row.needs);
-            b->SetColor(dimmed ? th::TextDim : th::Text);
+            b->SetColor(enabled ? th::Text : th::TextDim);
             Text(c, b, body.Get(), Tr(row.label), D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
             if (hasHint) {
                 b->SetColor(th::TextDim);
-                Text(c, b, fine.Get(), Tr(row.hint), D2D1::RectF(r.left + 16, r.bottom - 22, textRight, r.bottom - 4));
+                Text(c, b, fine.Get(), hint, D2D1::RectF(r.left + 16, r.bottom - 22, textRight, r.bottom - 4));
             }
             if (row.kind == Kind::Toggle) {
                 const bool on = settings->Bool(row.key);
@@ -563,7 +579,6 @@ void SettingsWindow::Impl::Paint() {
                 c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knob, (t.top + t.bottom) / 2), 7, 7), b);
             } else if (row.kind == Kind::Slider) {
                 const int value = std::clamp(settings->Int(row.key), row.min, row.max);
-                const bool enabled = !row.needs[0] || settings->Bool(row.needs);
                 const float cy = (r.top + r.bottom) / 2;
                 const D2D1_RECT_F track = D2D1::RectF(r.right - 16 - 190, cy - 2, r.right - 16 - 62, cy + 2);
                 const float fraction = row.max > row.min ? static_cast<float>(value - row.min) / static_cast<float>(row.max - row.min) : 0.0f;
@@ -594,6 +609,17 @@ void SettingsWindow::Impl::Paint() {
                 Text(c, b, body.Get(), shown, D2D1::RectF(t.left + 12, t.top, t.right - 28, t.bottom));
                 b->SetColor(th::TextDim);
                 c->DrawText(L"", 1, icon.Get(), D2D1::RectF(t.right - 28, t.top, t.right - 6, t.bottom), b);
+            } else if (row.kind == Kind::Hotkey) {
+                const bool capturing = captureRow == static_cast<int>(i);
+                const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 200, r.top + 7, r.right - 16, r.bottom - 11);
+                fill(t, 8, capturing ? th::AccentSoft : mix(th::Ink, 0.10f));
+                std::wstring shown = Tr(L"Press the new shortcut...");
+                if (!capturing) {
+                    shown.clear();
+                    for (const char ch : settings->Text(row.key)) shown += static_cast<wchar_t>(ch);
+                }
+                b->SetColor(enabled ? th::Text : th::TextDim);
+                Text(c, b, body.Get(), shown, t, DWRITE_TEXT_ALIGNMENT_CENTER);
             } else if (row.kind == Kind::Button) {
                 const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 110, r.top + 7, r.right - 16, r.bottom - 11);
                 fill(t, 8, th::AccentSoft);
@@ -688,6 +714,13 @@ int SettingsWindow::Impl::DragTarget(float listTop, size_t shownCount) const {
 
 void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int part, int slot) {
     const Row& row = pages[static_cast<size_t>(page)].rows[static_cast<size_t>(rowIndex)];
+    if (!Enabled(row)) return;
+    if (row.kind == Kind::Hotkey) {
+        captureRow = rowIndex;
+        captureNote.clear();
+        Paint();
+        return;
+    }
     if (row.kind == Kind::Updates) {
         updateNote.clear();
         if (part == 4 && updates) updates->CheckNow();
@@ -737,7 +770,31 @@ void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int p
     Paint();
 }
 
+// The key that ends a capture: Esc cancels, a modifier alone waits for the key, a refused combination says why.
+void SettingsWindow::Impl::CaptureKey(WPARAM vk) {
+    if (vk == VK_ESCAPE) {
+        captureRow = -1;
+    } else if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU && vk != VK_LWIN && vk != VK_RWIN) {
+        const auto held = [](int key) { return (GetKeyState(key) & 0x8000) != 0; };
+        core::Chord chord;
+        chord.vk = static_cast<unsigned>(vk);
+        chord.mods.ctrl = held(VK_CONTROL);
+        chord.mods.alt = held(VK_MENU);
+        chord.mods.shift = held(VK_SHIFT);
+        chord.mods.win = held(VK_LWIN) || held(VK_RWIN);
+        if (core::IsValidSpotlightChord(chord)) {
+            settings->Change(pages[static_cast<size_t>(page)].rows[static_cast<size_t>(captureRow)].key, core::FormatChordText(chord));
+            captureRow = -1;
+            captureNote.clear();
+        } else {
+            captureNote = Tr(L"Use Ctrl, Alt or Win plus a key");
+        }
+    }
+    Paint();
+}
+
 void SettingsWindow::Impl::Click(float x, float y) {
+    captureRow = -1; // a click anywhere ends a capture; the Hotkey row starts it again
     const auto inside = [&](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
     if (inside(closeRect)) {
         ShowWindow(hwnd, SW_HIDE);
@@ -937,8 +994,15 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         return 0;
     }
     case WM_KEYDOWN:
-        if (wParam == VK_ESCAPE) ShowWindow(window, SW_HIDE);
+    case WM_SYSKEYDOWN: // Alt+Space arrives here: swallowed while capturing, so the window menu does not open
+        if (self->captureRow >= 0) self->CaptureKey(wParam);
+        else if (message == WM_KEYDOWN && wParam == VK_ESCAPE) ShowWindow(window, SW_HIDE);
+        else if (message == WM_SYSKEYDOWN) break;
         return 0;
+    case WM_SYSKEYUP:
+    case WM_SYSCHAR:
+        if (self->captureRow >= 0) return 0;
+        break;
     case WM_CLOSE:
         ShowWindow(window, SW_HIDE);
         return 0;

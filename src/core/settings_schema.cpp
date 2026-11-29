@@ -68,6 +68,8 @@ const std::vector<SettingDef> kSchema = {
     {"dock.previews", K::Bool, "1", "dock", true},     // the window cards over a running app
     {"dock.pinned", K::Text, "", "dock", false}, // the pins are the user's own list
     // spotlight
+    {"spotlight.enabled", K::Bool, "1", "spotlight", true},
+    {"spotlight.hotkey", K::Text, "Alt+Space", "spotlight", true}, // a chord, used only while the Win key is off
     {"spotlight.win_key", K::Bool, "1", "spotlight", true},
     {"spotlight.calculator", K::Bool, "1", "spotlight", true}, // the answer to a sum typed in the box
     {"spotlight.web", K::Bool, "1", "spotlight", true},        // the "Search the web" row

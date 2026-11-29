@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <cstdlib>
 #include <string>
 #include <thread>
@@ -55,6 +56,7 @@
 #include "platform/audio_spectrum.h"
 #include "platform/guard_launch.h"
 #include "platform/windows_taskbar.h"
+#include "core/chord_text.h"
 #include "platform/hotkeys.h"
 #include "platform/spotify.h"
 #include "shell/island_panel.h"
@@ -186,6 +188,7 @@ constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
 constexpr int kHotkeyWinE = 3;
 constexpr int kHotkeyWinI = 4;
+constexpr int kHotkeySpotlight = 5; // the user's own Spotlight chord
 constexpr float kWindowHeightDip =
     bruma::ui::theme::BarMarginY * 2.0f + bruma::ui::theme::BarHeight;
 
@@ -495,14 +498,23 @@ void ApplyHotkeys(HWND hwnd) {
     gHotkeys.Stop();
     gHotkeys.Clear();
     const bool snip = gSnipHotkey && gSettings.Bool("snip.intercept");
-    const bool winKey = gSettings.Bool("spotlight.win_key");
+    const bool spotlight = gSettings.Bool("spotlight.enabled");
+    const bool winKey = spotlight && gSettings.Bool("spotlight.win_key");
+    // The chord only counts while the Windows key is off; unreadable or reserved text registers nothing.
+    std::optional<core::Chord> chord;
+    if (spotlight && !winKey) chord = core::ParseChordText(gSettings.Text("spotlight.hotkey"));
+    if (chord && !core::IsValidSpotlightChord(*chord)) chord.reset();
     const bool winE = gSettings.Bool("explorer.win_e");
     const bool winI = gSettings.Bool("settings.win_i");
     if (snip) gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
     if (winKey) gHotkeys.AddWinTap(kHotkeyWinTap);
     if (winE) gHotkeys.Add({kHotkeyWinE, 'E', core::Modifiers{true, false, false, false}});
     if (winI) gHotkeys.Add({kHotkeyWinI, 'I', core::Modifiers{true, false, false, false}});
-    if ((snip || winKey || winE || winI) && !gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
+    if (chord) {
+        chord->id = kHotkeySpotlight;
+        gHotkeys.Add(*chord);
+    }
+    if ((snip || winKey || chord || winE || winI) && !gHotkeys.Start(hwnd, kWmHotkey)) core::Log(L"app: hotkeys start failed");
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -515,7 +527,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case kWmHotkey:
         // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
         if (wParam == kHotkeySnip) gSnip.Trigger();
-        if (wParam == kHotkeyWinTap) gSpotlight.Trigger();
+        if ((wParam == kHotkeyWinTap || wParam == kHotkeySpotlight) && gSettings.Bool("spotlight.enabled")) gSpotlight.Trigger();
         if (wParam == kHotkeyWinE) gExplorer.Open();
         if (wParam == kHotkeyWinI) gSettingsWindow.Toggle();
         return 0;
@@ -1161,7 +1173,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             gSettingsWindow.Repaint();
         }
         if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator") gDock.Reload();
-        if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "snip.intercept" ||
+        if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "spotlight.enabled" ||
+            key == "spotlight.hotkey" || key == "snip.intercept" ||
             key == "*") {
             PostMessageW(hwnd, kWmApplyHotkeys, 0, 0); // the listener may run on the settings thread
         }

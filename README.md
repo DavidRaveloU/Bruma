@@ -53,8 +53,10 @@ A tap of the Win key opens a search field (Start does not open). Type to find an
 do arithmetic (`2+3*4`, `(10-4)/3`, `2^8`, `15%`), or search the web. Up/Down or Tab choose,
 Enter opens (a calculation is copied), Esc clears and then closes; so does clicking away or
 tapping Win again. Apps you open often rise in the list; the counts live in
-`%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.win_key=0` in the settings leaves the Win
-key alone.
+`%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.enabled=0` turns Spotlight off. With
+`spotlight.win_key=0` the Win key is left alone and Spotlight opens with the shortcut in
+`spotlight.hotkey` instead (Alt+Space by default; Ctrl, Alt or Win plus a key, never a single key),
+which you set in Settings (Win+I) under Spotlight.
 
 ## File explorer
 

@@ -30,6 +30,7 @@ add_library(bruma_core STATIC
     src/core/spectrum.cpp
     src/core/spotify.cpp
     src/core/hotkey.cpp
+    src/core/chord_text.cpp
     src/core/color_pick.cpp
     src/core/guard_policy.cpp
     src/core/taskbar_state.cpp
@@ -297,6 +298,7 @@ add_executable(bruma_tests
     tests/spectrum_tests.cpp
     tests/spotify_tests.cpp
     tests/hotkey_tests.cpp
+    tests/chord_text_tests.cpp
     tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
     tests/taskbar_state_tests.cpp

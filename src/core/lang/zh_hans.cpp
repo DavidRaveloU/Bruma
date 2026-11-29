@@ -562,6 +562,11 @@ const Entry kEntries[] = {
     {L"Release notes", L"发行说明"},
     {L"GitHub", L"GitHub"},
     {L"View", L"查看"},
+    {L"Enable Spotlight", L"启用 Spotlight"},
+    {L"Shortcut", L"快捷键"},
+    {L"Press the new shortcut...", L"请按下新的快捷键..."},
+    {L"Use Ctrl, Alt or Win plus a key", L"请使用 Ctrl、Alt 或 Win 加一个键"},
+    {L"Turn off 'Open with the Windows key' to use a shortcut", L"关闭“使用 Windows 键打开”后才能使用快捷键"},
 };
 
 } // namespace

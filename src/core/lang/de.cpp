@@ -562,6 +562,11 @@ const Entry kEntries[] = {
     {L"Release notes", L"Versionshinweise"},
     {L"GitHub", L"GitHub"},
     {L"View", L"Ansehen"},
+    {L"Enable Spotlight", L"Spotlight aktivieren"},
+    {L"Shortcut", L"Tastenkürzel"},
+    {L"Press the new shortcut...", L"Neues Tastenkürzel drücken..."},
+    {L"Use Ctrl, Alt or Win plus a key", L"Strg, Alt oder Win plus eine Taste verwenden"},
+    {L"Turn off 'Open with the Windows key' to use a shortcut", L"Schalte „Mit der Windows-Taste öffnen“ aus, um ein Tastenkürzel zu nutzen"},
 };
 
 } // namespace
