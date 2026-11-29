@@ -3,6 +3,7 @@
 #include <d2d1_3.h>
 #include <dwmapi.h>
 #include <dwrite.h>
+#include <shellapi.h>
 #include <windowsx.h>
 #include <wrl/client.h>
 
@@ -14,6 +15,7 @@
 #include "core/i18n.h"
 #include "core/log.h"
 #include "core/system_icons.h"
+#include "platform/dialog_hook.h"
 #include "gfx/device.h"
 #include "gfx/surface.h"
 #include "platform/settings_store.h"
@@ -59,6 +61,7 @@ struct Row {
     std::function<std::vector<Choice>()> choices; // Choice only
     std::function<void()> action;          // Button only
     int slot = 0;                          // Order only: the Nth line of the icon list
+    const wchar_t* button = L"";           // Button only: its caption, "Restore" when empty
 };
 
 struct Page {
@@ -130,6 +133,9 @@ void SettingsWindow::Impl::BuildPages() {
         for (const int seconds : {2, 3, 5, 8}) out.push_back({std::to_string(seconds), core::i18n::TrN(seconds, L"{0} second|{0} seconds")});
         return out;
     };
+    const auto dialogScopes = [] {
+        return std::vector<Choice>{{"listed", Tr(L"Only the listed ones")}, {"all", Tr(L"Every program")}};
+    };
     const auto themes = [] {
         return std::vector<Choice>{{"system", Tr(L"Use the system setting")}, {"light", Tr(L"Light")}, {"dark", Tr(L"Dark")}};
     };
@@ -177,7 +183,12 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Offer to search the web"), "spotlight.web"}}},
         {TrMark(L"Files"), L"",
          {{Kind::Toggle, TrMark(L"Open the file explorer with Win+E"), "explorer.win_e", TrMark(L"Applies after restarting Bruma")},
-          {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", TrMark(L"Applies after restarting Bruma")}}},
+          {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Use Bruma's explorer in Open and Save dialogs"), "explorer.dialogs", TrMark(L"Hold Shift on a dialog for the system one")},
+          {Kind::Choice, TrMark(L"Programs that use it"), "explorer.dialog_scope", L"", dialogScopes},
+          {Kind::Button, TrMark(L"List of programs"), "", TrMark(L"One program per line; a leading minus leaves one out"), {},
+           [] { ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + platform::EnsureDialogProgramList() + L"\"").c_str(), nullptr, SW_SHOWNORMAL); },
+           0, TrMark(L"Edit")}}},
         {TrMark(L"Screenshots"), L"",
          {{Kind::Toggle, TrMark(L"Take Win+Shift+S"), "snip.intercept", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Save screenshots to a file"), "snip.save", TrMark(L"Applies after restarting Bruma")},
@@ -314,7 +325,7 @@ void SettingsWindow::Impl::Paint() {
                 const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 110, r.top + 7, r.right - 16, r.bottom - 11);
                 fill(t, 8, th::AccentSoft);
                 b->SetColor(th::Text);
-                Text(c, b, body.Get(), Tr(L"Restore"), t, DWRITE_TEXT_ALIGNMENT_CENTER);
+                Text(c, b, body.Get(), Tr(row.button[0] ? row.button : L"Restore"), t, DWRITE_TEXT_ALIGNMENT_CENTER);
             }
         }
         c->PopAxisAlignedClip();
@@ -376,7 +387,8 @@ void SettingsWindow::Impl::Click(float x, float y) {
             return;
         }
     }
-    for (const Hit& hit : hits) {
+    for (auto it = hits.rbegin(); it != hits.rend(); ++it) { // the last one is the innermost: a button over its row
+        const Hit& hit = *it;
         if (x >= hit.rect.left && x < hit.rect.right && y >= hit.rect.top && y < hit.rect.bottom) {
             Activate(hit.row, hit.rect, hit.part);
             return;
@@ -453,6 +465,42 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
 SettingsWindow::SettingsWindow() : impl_(std::make_unique<Impl>()) {}
 SettingsWindow::~SettingsWindow() = default;
 
+// Bruma's explorer in the Open and Save dialogs lives in the registry and in a list file, not in settings.ini:
+// the file's own state is the truth, so the two settings are brought in line with it at start, and from then on
+// a change in the window is written through to them.
+namespace {
+std::wstring DialogDll() {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring dir = exe;
+    dir.erase(dir.find_last_of(L'\\') + 1);
+    return dir + L"BrumaDialog.dll";
+}
+
+void SyncDialogs(platform::SettingsStore& settings) {
+    const std::wstring dll = DialogDll();
+    const bool on = platform::DialogHookEnabled(dll);
+    if (settings.Bool("explorer.dialogs") != on) settings.SetBool("explorer.dialogs", on);
+    const char* scope = platform::DialogProgramsAll() ? "all" : "listed";
+    if (settings.Text("explorer.dialog_scope") != scope) settings.Set("explorer.dialog_scope", scope);
+    settings.Subscribe([&settings, dll](const std::string& key) {
+        if (key == "explorer.dialogs") {
+            const bool want = settings.Bool("explorer.dialogs");
+            if (want == platform::DialogHookEnabled(dll)) return;
+            if (!want) {
+                platform::DisableDialogHook(dll);
+            } else if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES || !platform::EnableDialogHook(dll)) {
+                settings.SetBool("explorer.dialogs", false); // no dll beside Bruma.exe: nothing was changed
+            } else {
+                platform::EnsureDialogProgramList();
+            }
+        } else if (key == "explorer.dialog_scope") {
+            platform::SetDialogProgramsAll(settings.Text("explorer.dialog_scope") == "all");
+        }
+    });
+}
+} // namespace
+
 bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStore& settings) {
     if (impl_->hwnd) return true;
     impl_->device = &device;
@@ -466,6 +514,7 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
         return false;
     }
     impl_->icon->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    SyncDialogs(settings);
     impl_->BuildPages();
     impl_->menu.Create(instance, device);
 

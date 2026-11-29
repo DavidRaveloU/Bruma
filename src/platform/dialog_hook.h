@@ -19,4 +19,12 @@ void RemoveStaleDialogHook(const wchar_t* classesRoot = L"Software\\Classes");
 // True when both classes point at `dllPath`.
 bool DialogHookEnabled(const std::wstring& dllPath, const wchar_t* classesRoot = L"Software\\Classes");
 
+
+// The list of programs that get Bruma's dialogs, `%APPDATA%\Bruma\dialog-programs.txt`. Ensure writes the
+// starter list only when there is none (a list the user edited stays) and returns its path.
+std::wstring EnsureDialogProgramList();
+// Whether the list has a "*" line (every program), and putting that line in or out, keeping the rest.
+bool DialogProgramsAll();
+bool SetDialogProgramsAll(bool all);
+
 } // namespace bruma::platform

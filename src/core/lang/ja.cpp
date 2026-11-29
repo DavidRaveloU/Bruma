@@ -481,6 +481,14 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"オフにするとバーの中央は空になります"},
     {L"How long a notice stays", L"通知の表示時間"},
     {L"{0} second|{0} seconds", L"{0} 秒"},
+    {L"Use Bruma's explorer in Open and Save dialogs", L"「開く」と「保存」のダイアログで Bruma のエクスプローラーを使う"},
+    {L"Hold Shift on a dialog for the system one", L"Shift キーを押しながら開くとシステムのダイアログになります"},
+    {L"Programs that use it", L"対象のプログラム"},
+    {L"Only the listed ones", L"リストにあるものだけ"},
+    {L"Every program", L"すべてのプログラム"},
+    {L"List of programs", L"プログラムの一覧"},
+    {L"One program per line; a leading minus leaves one out", L"1 行に 1 プログラム。先頭に - を付けると除外します"},
+    {L"Edit", L"編集"},
 };
 
 } // namespace

@@ -481,6 +481,14 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"Désactivé, le centre de la barre reste vide"},
     {L"How long a notice stays", L"Durée d’affichage d’une notification"},
     {L"{0} second|{0} seconds", L"{0} seconde|{0} secondes"},
+    {L"Use Bruma's explorer in Open and Save dialogs", L"Utiliser l’explorateur de Bruma dans les boîtes Ouvrir et Enregistrer"},
+    {L"Hold Shift on a dialog for the system one", L"Maintenez Maj sur une boîte pour voir celle du système"},
+    {L"Programs that use it", L"Programmes concernés"},
+    {L"Only the listed ones", L"Uniquement ceux de la liste"},
+    {L"Every program", L"Tous les programmes"},
+    {L"List of programs", L"Liste des programmes"},
+    {L"One program per line; a leading minus leaves one out", L"Un programme par ligne ; un tiret au début l’exclut"},
+    {L"Edit", L"Modifier"},
 };
 
 } // namespace

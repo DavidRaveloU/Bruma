@@ -2,6 +2,13 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <vector>
+
+#include "core/i18n.h"
+#include "core/paths.h"
+#include "platform/text_file.h"
+
 namespace bruma::platform {
 
 namespace {
@@ -66,6 +73,61 @@ bool DialogHookEnabled(const std::wstring& dllPath, const wchar_t* classesRoot) 
         if (!SameFile(ReadDefault(ServerKey(classesRoot, clsid)), dllPath)) return false;
     }
     return true;
+}
+
+std::wstring EnsureDialogProgramList() {
+    using core::i18n::Tr;
+    const std::wstring folder = core::Join(core::RoamingAppData(), L"Bruma");
+    const std::wstring list = core::Join(folder, L"dialog-programs.txt");
+    if (GetFileAttributesW(list.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        core::EnsureDirectory(folder);
+        WriteTextFile(list, std::wstring(Tr(L"# Programs whose Open and Save dialogs use Bruma's explorer, one per line.")) + L"\n" +
+                                Tr(L"# \"*\" is every program; \"-name.exe\" leaves one out. Hold Shift on a dialog for the system one.") +
+                                L"\nnotepad.exe\n");
+    }
+    return list;
+}
+
+namespace {
+// The lines of the list, without line ends.
+std::vector<std::wstring> ListLines(const std::wstring& path) {
+    std::wstring text;
+    std::vector<std::wstring> lines;
+    if (!ReadTextFile(path, text, 64 * 1024)) return lines;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find(L'\n', start);
+        if (end == std::wstring::npos) end = text.size();
+        std::wstring line = text.substr(start, end - start);
+        while (!line.empty() && line.back() == L'\r') line.pop_back();
+        lines.push_back(line);
+        start = end + 1;
+    }
+    return lines;
+}
+bool IsAll(const std::wstring& line) { return line == L"*"; }
+} // namespace
+
+bool DialogProgramsAll() {
+    // Reading never writes: a user who never turned the dialogs on gets no file.
+    for (const std::wstring& line : ListLines(core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"dialog-programs.txt"))) {
+        if (IsAll(line)) return true;
+    }
+    return false;
+}
+
+bool SetDialogProgramsAll(bool all) {
+    const std::wstring path = EnsureDialogProgramList();
+    std::vector<std::wstring> lines = ListLines(path);
+    lines.erase(std::remove_if(lines.begin(), lines.end(), IsAll), lines.end());
+    if (all) {
+        size_t at = 0;
+        while (at < lines.size() && !lines[at].empty() && lines[at][0] == L'#') ++at; // after the comments
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), L"*");
+    }
+    std::wstring text;
+    for (const std::wstring& line : lines) text += line + L"\n";
+    return WriteTextFile(path, text);
 }
 
 } // namespace bruma::platform

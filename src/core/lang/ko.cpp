@@ -481,6 +481,14 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"끄면 막대 가운데가 비어 있습니다"},
     {L"How long a notice stays", L"알림 표시 시간"},
     {L"{0} second|{0} seconds", L"{0}초"},
+    {L"Use Bruma's explorer in Open and Save dialogs", L"열기 및 저장 대화 상자에서 Bruma 탐색기 사용"},
+    {L"Hold Shift on a dialog for the system one", L"대화 상자에서 Shift를 누르고 있으면 시스템 대화 상자가 열립니다"},
+    {L"Programs that use it", L"사용하는 프로그램"},
+    {L"Only the listed ones", L"목록에 있는 프로그램만"},
+    {L"Every program", L"모든 프로그램"},
+    {L"List of programs", L"프로그램 목록"},
+    {L"One program per line; a leading minus leaves one out", L"한 줄에 프로그램 하나, 앞에 - 를 붙이면 제외됩니다"},
+    {L"Edit", L"편집"},
 };
 
 } // namespace

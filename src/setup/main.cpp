@@ -637,13 +637,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const std::wstring dll = Combine(dir, L"BrumaDialog.dll");
         if (options.mode == Mode::DialogsOff) return bruma::platform::DisableDialogHook(dll) ? 0 : 1;
         // The list of programs: only a first run writes it, so a list the user edited stays.
-        const std::wstring list = Combine(Combine(bruma::core::RoamingAppData(), L"Bruma"), L"dialog-programs.txt");
-        if (!Exists(list)) {
-            CreateDirectoryW(Combine(bruma::core::RoamingAppData(), L"Bruma").c_str(), nullptr);
-            bruma::platform::WriteTextFile(list, std::wstring(Tr(L"# Programs whose Open and Save dialogs use Bruma's explorer, one per line.")) + L"\n" +
-                                                 Tr(L"# \"*\" is every program; \"-name.exe\" leaves one out. Hold Shift on a dialog for the system one.") +
-                                                 L"\nnotepad.exe\n");
-        }
+        bruma::platform::EnsureDialogProgramList();
         return bruma::platform::EnableDialogHook(dll) ? 0 : 1;
     }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

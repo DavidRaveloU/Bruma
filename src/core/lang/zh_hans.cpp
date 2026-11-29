@@ -481,6 +481,14 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"关闭后，栏的中间保持空白"},
     {L"How long a notice stays", L"通知停留时间"},
     {L"{0} second|{0} seconds", L"{0} 秒"},
+    {L"Use Bruma's explorer in Open and Save dialogs", L"在“打开”和“保存”对话框中使用 Bruma 文件资源管理器"},
+    {L"Hold Shift on a dialog for the system one", L"在对话框上按住 Shift 可使用系统对话框"},
+    {L"Programs that use it", L"使用它的程序"},
+    {L"Only the listed ones", L"仅列表中的程序"},
+    {L"Every program", L"所有程序"},
+    {L"List of programs", L"程序列表"},
+    {L"One program per line; a leading minus leaves one out", L"每行一个程序；行首加连字符表示排除"},
+    {L"Edit", L"编辑"},
 };
 
 } // namespace
