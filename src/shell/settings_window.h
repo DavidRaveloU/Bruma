@@ -1,8 +1,11 @@
 #pragma once
 #include <windows.h>
+#include <d2d1_1.h>
+#include <dwrite.h>
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace bruma::gfx {
 struct Device;
@@ -16,6 +19,13 @@ class UpdateChecker;
 }
 
 namespace bruma::shell {
+
+// A sketch of the bar with the right-pill icons in `order` (item indexes of core/system_icons.h), drawn from the
+// bar settings. Shared by the Bar page and the first-run tour.
+void PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* icon, IDWriteTextFormat* fine,
+                     const platform::SettingsStore& settings, const D2D1_RECT_F& area, const std::vector<int>& order);
+// The name of a right-pill icon, as a TrMark'd key (translate it where it is drawn).
+const wchar_t* BarIconLabel(int item);
 
 // The settings window (Win+I): a sidebar of pages and, beside it, one row per preference of the page.
 // Rows come from a table in the .cpp, so a new option is one line there plus its key in
@@ -35,6 +45,8 @@ public:
     void SetUpdates(platform::UpdateChecker* updates);
     // Called when "Report a problem" is pressed; the app gathers the report and opens GitHub.
     void SetReportHandler(std::function<void()> handler);
+    // Called when "Show the tour" is pressed.
+    void SetTourHandler(std::function<void()> handler);
     void Stop();
 
     // Opens the window, or closes it when it is already the open one.

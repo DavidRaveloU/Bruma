@@ -34,6 +34,7 @@ void RunBatteryTests();
 void RunI18nTests();
 void RunSettingsSchemaTests();
 void RunSystemIconsTests();
+void RunTourTests();
 void RunThemeModeTests();
 void RunI18nSourceTests();
 void RunCalendarTests();
@@ -102,6 +103,7 @@ int main() {
     RunI18nTests();
     RunSettingsSchemaTests();
     RunSystemIconsTests();
+    RunTourTests();
     RunThemeModeTests();
     RunI18nSourceTests();
     RunCalendarTests();

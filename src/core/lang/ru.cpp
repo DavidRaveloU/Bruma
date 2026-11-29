@@ -540,6 +540,23 @@ const Entry kEntries[] = {
     {L"Solid", L"Непрозрачные"},
     {L"Slightly see-through", L"Слегка прозрачные"},
     {L"See-through", L"Прозрачные"},
+    {L"Welcome to Bruma", L"Добро пожаловать в Bruma"},
+    {L"Let's set Bruma up your way. Every choice applies right away, and you can change it later in Settings.", L"Настроим Bruma под себя. Каждый выбор применяется сразу, и позже его можно изменить в настройках."},
+    {L"Skip and use the defaults", L"Пропустить и оставить по умолчанию"},
+    {L"Next", L"Далее"},
+    {L"Skip", L"Пропустить"},
+    {L"Finish", L"Готово"},
+    {L"The bar sits at the top of the screen. Choose what it shows.", L"Панель находится вверху экрана. Выберите, что на ней показывать."},
+    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"Док содержит закреплённые и запущенные приложения. Показ или скрытие применится после перезапуска Bruma."},
+    {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"Остров в центре панели показывает уведомления, музыку и многое другое. Его вкладки применятся после перезапуска Bruma."},
+    {L"Spotlight and Explorer", L"Spotlight и проводник"},
+    {L"Choose which Windows shortcuts Bruma takes over.", L"Выберите, какие сочетания клавиш Windows возьмёт на себя Bruma."},
+    {L"Open Spotlight with the Windows key", L"Открывать Spotlight клавишей Windows"},
+    {L"Pick the look. The preview changes as you choose.", L"Выберите оформление. Предпросмотр меняется по мере выбора."},
+    {L"All set", L"Всё готово"},
+    {L"Bruma can start when you sign in. You can open this tour again from Settings.", L"Bruma может запускаться при входе в систему. Этот тур можно открыть снова в настройках."},
+    {L"Show the tour", L"Показать тур"},
+    {L"Walk through the main options again", L"Ещё раз пройтись по основным параметрам"},
 };
 
 } // namespace

@@ -540,6 +540,23 @@ const Entry kEntries[] = {
     {L"Solid", L"Deckend"},
     {L"Slightly see-through", L"Leicht durchsichtig"},
     {L"See-through", L"Durchsichtig"},
+    {L"Welcome to Bruma", L"Willkommen bei Bruma"},
+    {L"Let's set Bruma up your way. Every choice applies right away, and you can change it later in Settings.", L"Richten wir Bruma so ein, wie du es magst. Jede Auswahl gilt sofort und lässt sich später in den Einstellungen ändern."},
+    {L"Skip and use the defaults", L"Überspringen und Standardwerte verwenden"},
+    {L"Next", L"Weiter"},
+    {L"Skip", L"Überspringen"},
+    {L"Finish", L"Fertig"},
+    {L"The bar sits at the top of the screen. Choose what it shows.", L"Die Leiste liegt oben am Bildschirmrand. Wähle, was sie zeigt."},
+    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"Das Dock zeigt deine angehefteten und laufenden Apps. Ein- oder Ausblenden gilt nach einem Neustart von Bruma."},
+    {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"Die Insel in der Mitte der Leiste zeigt Hinweise, Musik und mehr. Ihre Tabs gelten nach einem Neustart von Bruma."},
+    {L"Spotlight and Explorer", L"Spotlight und Explorer"},
+    {L"Choose which Windows shortcuts Bruma takes over.", L"Wähle, welche Windows-Tastenkürzel Bruma übernimmt."},
+    {L"Open Spotlight with the Windows key", L"Spotlight mit der Windows-Taste öffnen"},
+    {L"Pick the look. The preview changes as you choose.", L"Wähle das Aussehen. Die Vorschau ändert sich mit deiner Auswahl."},
+    {L"All set", L"Alles bereit"},
+    {L"Bruma can start when you sign in. You can open this tour again from Settings.", L"Bruma kann beim Anmelden starten. Du kannst diese Tour jederzeit in den Einstellungen erneut öffnen."},
+    {L"Show the tour", L"Tour anzeigen"},
+    {L"Walk through the main options again", L"Die wichtigsten Optionen noch einmal durchgehen"},
 };
 
 } // namespace

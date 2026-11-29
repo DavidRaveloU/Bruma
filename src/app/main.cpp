@@ -12,6 +12,8 @@
 
 #include "core/i18n.h"
 #include "core/log.h"
+#include "core/paths.h"
+#include "core/tour.h"
 #include "core/system_icons.h"
 #include "core/theme_mode.h"
 #include "platform/appearance.h"
@@ -79,6 +81,7 @@
 #include "shell/dock.h"
 #include "shell/explorer.h"
 #include "shell/settings_window.h"
+#include "shell/tour_window.h"
 #include "shell/spotlight.h"
 #include "shell/power_panel.h"
 #include "shell/tray_panel.h"
@@ -146,6 +149,7 @@ bruma::shell::ColorPicker gPicker;
 bruma::shell::Spotlight gSpotlight;
 bruma::shell::Explorer gExplorer;
 bruma::shell::SettingsWindow gSettingsWindow;
+bruma::shell::TourWindow gTourWindow;
 bruma::platform::FolderHandoff gFolders;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
@@ -896,6 +900,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
                     MB_ICONERROR);
         return 1;
     }
+    // A fresh install has no settings file yet; that, and nothing else, makes the first-run tour open by itself.
+    const bool freshInstall = GetFileAttributesW(core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"settings.ini").c_str()) == INVALID_FILE_ATTRIBUTES;
     gSettings.Load();
     platform::ApplyLanguage(gSettings.Text("language"));
     ApplyTheme(nullptr);
@@ -1210,6 +1216,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSnipHotkey = gSnip.Start(instance);
     gSettingsWindow.SetUpdates(&gUpdates);
     gSettingsWindow.SetReportHandler([] { SendReport(false); });
+    gSettingsWindow.SetTourHandler([] { gTourWindow.Open(); });
     if (platform::HasNewCrash()) {
         core::NotificationEntry entry;
         entry.app = L"Bruma";
@@ -1218,6 +1225,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         gToast.Announce(entry, [] { SendReport(true); });
     }
     if (!gSettingsWindow.Start(instance, gDevice, gSettings)) core::Log(L"app: settings window start failed");
+    if (!gTourWindow.Start(instance, gDevice, gSettings)) core::Log(L"app: tour window start failed");
+    // `--tour` opens the tour on any install. An existing install that never had the tour is marked as done
+    // without showing it, so updating Bruma does not start with a wizard.
+    const bool tourDone = gSettings.Bool("tour.done");
+    if (core::ShouldOpenTour(tourDone, freshInstall, commandLine && wcsstr(commandLine, L"--tour"))) gTourWindow.Open();
+    else if (!tourDone) gSettings.ChangeBool("tour.done", true);
     // Win tap -> Spotlight, Win+E -> the file explorer, Win+I -> these settings, Win+Shift+S -> the snip
     // tool; each switch (`spotlight.win_key`, `explorer.win_e`, `settings.win_i`, `snip.intercept`) gives
     // its shortcut back to Windows, and takes effect at once.
@@ -1238,6 +1251,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gPicker.Stop();
     gExplorer.Stop();
     gSettingsWindow.Stop();
+    gTourWindow.Stop();
     gSpotlight.Stop();
     gUpdates.Stop();
     gSpectrum.Stop();

@@ -54,6 +54,7 @@ add_library(bruma_core STATIC
     src/core/settings.cpp
     src/core/settings_schema.cpp
     src/core/system_icons.cpp
+    src/core/tour.cpp
     src/core/theme_mode.cpp
     src/core/i18n.cpp
     src/core/lang/registry.cpp
@@ -197,6 +198,7 @@ add_library(bruma_shell STATIC
     src/shell/dock_preview.cpp
     src/shell/popup_menu.cpp
     src/shell/settings_window.cpp
+    src/shell/tour_window.cpp
     src/shell/input_panel.cpp
     src/shell/color_picker.cpp
     src/shell/snip_tool.cpp
@@ -308,6 +310,7 @@ add_executable(bruma_tests
     tests/i18n_tests.cpp
     tests/settings_schema_tests.cpp
     tests/system_icons_tests.cpp
+    tests/tour_tests.cpp
     tests/theme_mode_tests.cpp
     tests/i18n_source_tests.cpp
     tests/update_tests.cpp

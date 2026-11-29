@@ -540,6 +540,23 @@ const Entry kEntries[] = {
     {L"Solid", L"不透明"},
     {L"Slightly see-through", L"略微透明"},
     {L"See-through", L"透明"},
+    {L"Welcome to Bruma", L"欢迎使用 Bruma"},
+    {L"Let's set Bruma up your way. Every choice applies right away, and you can change it later in Settings.", L"按你的喜好设置 Bruma。每个选择都会立即生效，之后也可以在设置中更改。"},
+    {L"Skip and use the defaults", L"跳过并使用默认设置"},
+    {L"Next", L"下一步"},
+    {L"Skip", L"跳过"},
+    {L"Finish", L"完成"},
+    {L"The bar sits at the top of the screen. Choose what it shows.", L"栏位于屏幕顶部。选择它显示的内容。"},
+    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"程序坞放置你固定的和正在运行的应用。显示或隐藏它需要重启 Bruma 后生效。"},
+    {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"栏中间的灵动岛显示通知、音乐等内容。其标签页需要重启 Bruma 后生效。"},
+    {L"Spotlight and Explorer", L"Spotlight 和资源管理器"},
+    {L"Choose which Windows shortcuts Bruma takes over.", L"选择由 Bruma 接管的 Windows 快捷键。"},
+    {L"Open Spotlight with the Windows key", L"用 Windows 键打开 Spotlight"},
+    {L"Pick the look. The preview changes as you choose.", L"选择外观。预览会随你的选择而变化。"},
+    {L"All set", L"一切就绪"},
+    {L"Bruma can start when you sign in. You can open this tour again from Settings.", L"Bruma 可在登录时启动。你可以随时在设置中重新打开此导览。"},
+    {L"Show the tour", L"显示导览"},
+    {L"Walk through the main options again", L"再次浏览主要选项"},
 };
 
 } // namespace

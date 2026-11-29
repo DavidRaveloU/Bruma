@@ -540,6 +540,23 @@ const Entry kEntries[] = {
     {L"Solid", L"不透明"},
     {L"Slightly see-through", L"やや透明"},
     {L"See-through", L"透明"},
+    {L"Welcome to Bruma", L"Brumaへようこそ"},
+    {L"Let's set Bruma up your way. Every choice applies right away, and you can change it later in Settings.", L"Brumaを好みに合わせて設定しましょう。選択はすぐに反映され、あとから設定で変更できます。"},
+    {L"Skip and use the defaults", L"スキップして既定値を使う"},
+    {L"Next", L"次へ"},
+    {L"Skip", L"スキップ"},
+    {L"Finish", L"完了"},
+    {L"The bar sits at the top of the screen. Choose what it shows.", L"バーは画面の上部に表示されます。表示する内容を選びましょう。"},
+    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"Dockにはピン留めしたアプリと実行中のアプリが並びます。表示の切り替えはBrumaの再起動後に反映されます。"},
+    {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"バーの中央にあるアイランドには、通知や音楽などが表示されます。タブの変更はBrumaの再起動後に反映されます。"},
+    {L"Spotlight and Explorer", L"SpotlightとExplorer"},
+    {L"Choose which Windows shortcuts Bruma takes over.", L"Brumaが引き継ぐWindowsのショートカットを選びます。"},
+    {L"Open Spotlight with the Windows key", L"WindowsキーでSpotlightを開く"},
+    {L"Pick the look. The preview changes as you choose.", L"外観を選びます。プレビューは選択に合わせて変わります。"},
+    {L"All set", L"準備完了"},
+    {L"Bruma can start when you sign in. You can open this tour again from Settings.", L"サインイン時にBrumaを起動できます。このツアーは設定からもう一度開けます。"},
+    {L"Show the tour", L"ツアーを表示"},
+    {L"Walk through the main options again", L"主なオプションをもう一度確認します"},
 };
 
 } // namespace

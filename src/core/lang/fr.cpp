@@ -540,6 +540,23 @@ const Entry kEntries[] = {
     {L"Solid", L"Opaques"},
     {L"Slightly see-through", L"Légèrement transparents"},
     {L"See-through", L"Transparents"},
+    {L"Welcome to Bruma", L"Bienvenue dans Bruma"},
+    {L"Let's set Bruma up your way. Every choice applies right away, and you can change it later in Settings.", L"Configurons Bruma à votre façon. Chaque choix s'applique tout de suite et vous pourrez le modifier plus tard dans les paramètres."},
+    {L"Skip and use the defaults", L"Passer et garder les réglages par défaut"},
+    {L"Next", L"Suivant"},
+    {L"Skip", L"Passer"},
+    {L"Finish", L"Terminer"},
+    {L"The bar sits at the top of the screen. Choose what it shows.", L"La barre se trouve en haut de l'écran. Choisissez ce qu'elle affiche."},
+    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"Le Dock regroupe vos applications épinglées et ouvertes. L'afficher ou le masquer s'applique après le redémarrage de Bruma."},
+    {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"L'îlot, au centre de la barre, affiche les notifications, la musique et plus. Ses onglets s'appliquent après le redémarrage de Bruma."},
+    {L"Spotlight and Explorer", L"Spotlight et l'explorateur"},
+    {L"Choose which Windows shortcuts Bruma takes over.", L"Choisissez les raccourcis Windows que Bruma prend en charge."},
+    {L"Open Spotlight with the Windows key", L"Ouvrir Spotlight avec la touche Windows"},
+    {L"Pick the look. The preview changes as you choose.", L"Choisissez l'apparence. L'aperçu change au fur et à mesure."},
+    {L"All set", L"Tout est prêt"},
+    {L"Bruma can start when you sign in. You can open this tour again from Settings.", L"Bruma peut démarrer à l'ouverture de session. Vous pouvez rouvrir cette visite depuis les paramètres."},
+    {L"Show the tour", L"Afficher la visite guidée"},
+    {L"Walk through the main options again", L"Revoir les principales options"},
 };
 
 } // namespace

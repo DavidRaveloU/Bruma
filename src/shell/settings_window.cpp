@@ -109,6 +109,7 @@ struct SettingsWindow::Impl {
     platform::UpdateChecker* updates = nullptr;
     platform::UpdateStatus status; // a snapshot taken when the window is drawn
     std::function<void()> onReport;
+    std::function<void()> onTour;
     unsigned seenRevision = 0;
     std::wstring updateNote;       // what went wrong starting the installer
     std::wstring NotesText() const {
@@ -158,7 +159,6 @@ struct SettingsWindow::Impl {
         return row.height > 0.0f ? row.height : kRowHeight;
     }
     void PaintUpdates(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
-    void PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area, const std::vector<int>& order);
     void PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
     int DragTarget(float listTop, size_t shownCount) const;
     void BeginPress(float x, float y);
@@ -223,6 +223,8 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Open these settings with Win+I"), "settings.win_i", L""},
           {Kind::Button, TrMark(L"Restore default settings"), "", TrMark(L"Your pins and tray choices stay"), {},
            [store] { store->Reset(); }},
+          {Kind::Button, TrMark(L"Show the tour"), "", TrMark(L"Walk through the main options again"), {},
+           [this] { if (onTour) onTour(); }, 0, 0, L"", TrMark(L"Open")},
           {Kind::Button, TrMark(L"Report a problem"), "", TrMark(L"Gathers your log and any crash report, then opens GitHub"), {},
            [this] { if (onReport) onReport(); }, 0, 0, L"", TrMark(L"Report")}}},
         {TrMark(L"Appearance"), L"",
@@ -309,8 +311,8 @@ void SettingsWindow::Impl::Text(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, 
 
 // What the bar would look like with these settings: the left of it, the island in the middle and the right pill
 // with the icons in `order`. It is a sketch, not a screenshot: the point is to see the order and the spacing change.
-void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area,
-                                           const std::vector<int>& order) {
+void PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* icon, IDWriteTextFormat* fine,
+                     const platform::SettingsStore& settings, const D2D1_RECT_F& area, const std::vector<int>& order) {
     const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
     const auto fill = [&](const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& color) {
         b->SetColor(color);
@@ -318,7 +320,7 @@ void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColo
     };
     const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& r, const D2D1_COLOR_F& color) {
         b->SetColor(color);
-        c->DrawText(g, static_cast<UINT32>(wcslen(g)), icon.Get(), r, b);
+        c->DrawText(g, static_cast<UINT32>(wcslen(g)), icon, r, b);
     };
     fill(area, 10, mix(th::Accent, 0.18f)); // the desktop behind it
     const D2D1_RECT_F bar = D2D1::RectF(area.left + 10, area.top + 11, area.right - 10, area.top + 11 + 34);
@@ -328,18 +330,18 @@ void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColo
     float x = bar.left + 12;
     fill(D2D1::RectF(x, cy - 6, x + 12, cy + 6), 3, th::Accent);
     x += 22;
-    if (settings->Bool("bar.app_name")) {
+    if (settings.Bool("bar.app_name")) {
         fill(D2D1::RectF(x, cy - 3, x + 52, cy + 3), 3, mix(th::Text, 0.5f));
         x += 62;
     }
-    if (settings->Bool("bar.desktop_dots")) {
+    if (settings.Bool("bar.desktop_dots")) {
         for (int i = 0; i < 3; ++i) {
             b->SetColor(i == 0 ? th::Text : mix(th::Text, 0.3f));
             c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + 3 + i * 9, cy), 2.5f, 2.5f), b);
         }
     }
 
-    const std::string spacing = settings->Text("bar.spacing");
+    const std::string spacing = settings.Text("bar.spacing");
     const float gap = spacing == "compact" ? 5.0f : spacing == "wide" ? 12.0f : 8.0f;
     constexpr float kSlot = 16.0f;
     float right = bar.right - 12;
@@ -355,10 +357,11 @@ void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColo
         ix += kSlot + gap;
     }
     b->SetColor(mix(th::Text, 0.7f));
-    Text(c, b, fine.Get(), L"12:30", D2D1::RectF(pill.left - 52, bar.top, pill.left - 10, bar.bottom), DWRITE_TEXT_ALIGNMENT_TRAILING);
+    fine->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+    c->DrawText(L"12:30", 5, fine, D2D1::RectF(pill.left - 52, bar.top, pill.left - 10, bar.bottom), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
     // The island sits in the middle of the bar, or as near as the left and right sides leave room.
-    if (settings->Bool("island.enabled")) {
+    if (settings.Bool("island.enabled")) {
         constexpr float kIslandWidth = 76.0f;
         const float room = (pill.left - 60) - (x + 36);
         const float width = std::min(kIslandWidth, std::max(0.0f, room));
@@ -370,6 +373,8 @@ void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColo
         }
     }
 }
+
+const wchar_t* BarIconLabel(int item) { return kIconLabels[item]; }
 
 std::wstring Widen(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
 
@@ -622,7 +627,7 @@ void SettingsWindow::Impl::PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColor
         grabbedTop = std::clamp(dragY - dragGrab, listTop, last);
         core::MoveSystemIconTo(order, dragSlot, DragTarget(listTop, shown.size()));
     }
-    PaintBarPreview(c, b, D2D1::RectF(r.left + 14, r.top + 14, r.right - 14, r.top + 14 + 56), order);
+    PaintBarPreview(c, b, icon.Get(), fine.Get(), *settings, D2D1::RectF(r.left + 14, r.top + 14, r.right - 14, r.top + 14 + 56), order);
 
     b->SetColor(th::Text);
     Text(c, b, body.Get(), Tr(L"Icons on the right"), D2D1::RectF(r.left + 16, r.top + 82, r.right - 16, r.top + 102));
@@ -1023,6 +1028,8 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
 }
 
 void SettingsWindow::SetReportHandler(std::function<void()> handler) { impl_->onReport = std::move(handler); }
+
+void SettingsWindow::SetTourHandler(std::function<void()> handler) { impl_->onTour = std::move(handler); }
 
 void SettingsWindow::SetUpdates(platform::UpdateChecker* updates) { impl_->updates = updates; }
 

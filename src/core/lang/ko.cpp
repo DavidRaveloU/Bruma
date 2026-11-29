@@ -540,6 +540,23 @@ const Entry kEntries[] = {
     {L"Solid", L"불투명"},
     {L"Slightly see-through", L"약간 투명"},
     {L"See-through", L"투명"},
+    {L"Welcome to Bruma", L"Bruma에 오신 것을 환영합니다"},
+    {L"Let's set Bruma up your way. Every choice applies right away, and you can change it later in Settings.", L"원하는 방식으로 Bruma를 설정해 보세요. 선택한 내용은 바로 적용되며 나중에 설정에서 바꿀 수 있습니다."},
+    {L"Skip and use the defaults", L"건너뛰고 기본값 사용"},
+    {L"Next", L"다음"},
+    {L"Skip", L"건너뛰기"},
+    {L"Finish", L"마침"},
+    {L"The bar sits at the top of the screen. Choose what it shows.", L"바는 화면 맨 위에 있습니다. 표시할 내용을 고르세요."},
+    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"Dock에는 고정한 앱과 실행 중인 앱이 표시됩니다. 표시 여부는 Bruma를 다시 시작한 뒤 적용됩니다."},
+    {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"바 가운데의 아일랜드에는 알림, 음악 등이 표시됩니다. 탭은 Bruma를 다시 시작한 뒤 적용됩니다."},
+    {L"Spotlight and Explorer", L"Spotlight와 탐색기"},
+    {L"Choose which Windows shortcuts Bruma takes over.", L"Bruma가 대신 처리할 Windows 단축키를 고르세요."},
+    {L"Open Spotlight with the Windows key", L"Windows 키로 Spotlight 열기"},
+    {L"Pick the look. The preview changes as you choose.", L"모양을 고르세요. 미리보기가 선택에 따라 바뀝니다."},
+    {L"All set", L"준비 완료"},
+    {L"Bruma can start when you sign in. You can open this tour again from Settings.", L"로그인할 때 Bruma를 시작할 수 있습니다. 이 둘러보기는 설정에서 다시 열 수 있습니다."},
+    {L"Show the tour", L"둘러보기 표시"},
+    {L"Walk through the main options again", L"주요 옵션을 다시 살펴봅니다"},
 };
 
 } // namespace
