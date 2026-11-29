@@ -20,6 +20,8 @@ const std::vector<SettingDef> kSchema = {
     // island and what it shows
     {"mic.dot", K::Bool, "1", "island", true},
     {"lyrics", K::Bool, "1", "island", true},
+    {"lyrics.bar", K::Bool, "1", "island", true},    // the line of lyrics in the collapsed island
+    {"lyrics.button", K::Bool, "1", "island", true}, // the lyrics button on the expanded Media tab
     {"lyrics.offset", K::Int, "0", "island", true, -10000, 10000},
     {"weather", K::Bool, "1", "island", true},
     {"island.media", K::Bool, "1", "island", true}, // the pages of the expanded island

@@ -6,6 +6,7 @@
 #include <windowsx.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
@@ -73,6 +74,8 @@ struct SettingsWindow::Impl {
     int page = 0;
     int hoverPage = -1;
     int hoverRow = -1;
+    float scroll = 0.0f; // DIPs the rows are moved up; the wheel changes it, a page change resets it
+    float maxScroll = 0.0f;
 
     struct Hit {
         D2D1_RECT_F rect;
@@ -120,7 +123,9 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Timers tab"), "island.timers", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Clipboard tab"), "island.clipboard", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Wallpaper tab"), "island.wallpaper", TrMark(L"Applies after restarting Bruma")},
-          {Kind::Toggle, TrMark(L"Lyrics in the bar"), "lyrics", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Lyrics"), "lyrics", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Lyrics line in the bar"), "lyrics.bar"},
+          {Kind::Toggle, TrMark(L"Lyrics button on the Media tab"), "lyrics.button"},
           {Kind::Toggle, TrMark(L"Microphone indicator"), "mic.dot", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Weather"), "weather", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Notice when something is copied"), "notice.clipboard"},
@@ -196,13 +201,17 @@ void SettingsWindow::Impl::Paint() {
         const Page& current = pages[static_cast<size_t>(page)];
         b->SetColor(th::Text);
         Text(c, b, title.Get(), Tr(current.title), D2D1::RectF(kSidebar + kPad, 20, width - kPad, 64));
-        float y = 76;
+        constexpr float kTop = 76.0f;
+        maxScroll = std::max(0.0f, current.rows.size() * kRowHeight - (height - kTop - 8.0f));
+        scroll = std::min(scroll, maxScroll);
+        c->PushAxisAlignedClip(D2D1::RectF(kSidebar, kTop - 6, width, height), D2D1_ANTIALIAS_MODE_ALIASED);
+        float y = kTop - scroll;
         for (size_t i = 0; i < current.rows.size(); ++i) {
             const Row& row = current.rows[i];
             const D2D1_RECT_F r = D2D1::RectF(kSidebar + kPad, y, width - kPad, y + kRowHeight - 4);
             y += kRowHeight;
             fill(r, 10, static_cast<int>(i) == hoverRow ? th::HoverBg : th::GroupBg);
-            hits.push_back({r, static_cast<int>(i)});
+            if (r.bottom > kTop) hits.push_back({r, static_cast<int>(i)}); // a row scrolled out above is not clickable
 
             const bool hasHint = row.hint && row.hint[0];
             b->SetColor(th::Text);
@@ -237,6 +246,7 @@ void SettingsWindow::Impl::Paint() {
                 Text(c, b, body.Get(), Tr(L"Restore"), t, DWRITE_TEXT_ALIGNMENT_CENTER);
             }
         }
+        c->PopAxisAlignedClip();
     });
 }
 
@@ -281,6 +291,7 @@ void SettingsWindow::Impl::Click(float x, float y) {
         if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
             page = static_cast<int>(i);
             hoverRow = -1;
+            scroll = 0.0f;
             Paint();
             return;
         }
@@ -334,6 +345,13 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         float x, y;
         dip(lParam, x, y);
         self->Click(x, y);
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        const float k = GetDpiForWindow(window) / 96.0f;
+        const float step = GET_WHEEL_DELTA_WPARAM(wParam) / static_cast<float>(WHEEL_DELTA) * 60.0f / k * k;
+        self->scroll = std::clamp(self->scroll - step, 0.0f, self->maxScroll);
+        self->Paint();
         return 0;
     }
     case WM_KEYDOWN:

@@ -202,7 +202,7 @@ int MediaPage::HitAt(float x, float y) const {
     if (state.sources >= 0 && media_->Timeline().durationMs > 0 && Inside(layout.trackHit, x, y)) {
         return kSeekBar;
     }
-    if (Inside(layout.lyricsToggle, x, y)) return kLyricsToggle;
+    if (lyricsButton_ && Inside(layout.lyricsToggle, x, y)) return kLyricsToggle;
     if (Inside(layout.heart, x, y) && HeartShown(state)) return kHeart;
     if (state.shuffleAvailable && Inside(layout.shuffle, x, y)) return kShuffle;
     if (state.repeatMode != core::kRepeatUnavailable && Inside(layout.repeat, x, y)) return kRepeat;
@@ -548,7 +548,7 @@ void MediaPage::Paint(ID2D1DeviceContext* context, const IslandPalette& palette,
         paintedSpotify_ = spotify_->Revision();
 
         // The lyrics button, lit while they are on.
-        {
+        if (lyricsButton_) {
             const D2D1_POINT_2F centre = Centre(layout.lyricsToggle);
             palette.hoverBg->SetOpacity(toggleHover_);
             ui::DrawDot(context, palette.hoverBg.Get(), centre,

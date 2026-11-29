@@ -318,7 +318,7 @@ bool UpdateLyricBar(HWND hwnd) {
     static bool framing = false;
     // With the lyrics off the island never asks for them; the frame timer still serves a
     // title that scrolls.
-    const bool changed = gBar.SetLyric(gLyricsOn ? CurrentLyric() : bruma::shell::Bar::LyricGlance{});
+    const bool changed = gBar.SetLyric(gLyricsOn && gSettings.Bool("lyrics.bar") ? CurrentLyric() : bruma::shell::Bar::LyricGlance{});
     const bool wanted = gBar.LyricActive() || gBar.MarqueeActive();
     if (wanted && !framing) framing = SetTimer(hwnd, kLyricTimerId, kLyricFrameMs, nullptr) != 0;
     else if (!wanted && framing) {
@@ -822,8 +822,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // The lyrics ask lrclib.net for the song playing. `lyrics=0` in settings.ini turns them
     // off; `lyrics.offset` (ms) shifts the timing, positive for earlier.
     if (gSettings.Bool("lyrics")) {
-        gLyricsOn = true;
+        gLyricsOn = true; // whether the collapsed island shows them is `lyrics.bar`, read each time
         gLyrics.Start();
+        gMediaPage.SetLyricsButton(gSettings.Bool("lyrics.button"));
         gLyricsOffsetMs = gSettings.Int("lyrics.offset");
         gMediaPage.SetLyricsOffsetMs(gLyricsOffsetMs);
     }
@@ -1016,6 +1017,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
+        if (key == "lyrics.button") gMediaPage.SetLyricsButton(gSettings.Bool("lyrics.button"));
         if (key == "language") {
             platform::ApplyLanguage(gSettings.Text("language"));
             Paint(hwnd);

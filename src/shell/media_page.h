@@ -35,6 +35,12 @@ public:
     // runs off or an output with latency.
     void SetLyricsOffsetMs(int ms) { lyricsOffsetMs_ = ms; }
 
+    // Shows or takes away the lyrics button; without it the lyrics view cannot be opened.
+    void SetLyricsButton(bool shown) {
+        lyricsButton_ = shown;
+        if (!shown) lyricsOn_ = false;
+    }
+
     const wchar_t* Glyph() const override { return ui::theme::glyph::Music; }
     bool Present() const override { return media_->State().active; }
     bool InTabs() const override { return media_->State().active; }
@@ -78,6 +84,7 @@ private:
     LyricsView lyricsView_;
     int lyricsOffsetMs_ = 0;
     bool lyricsOn_ = false;     // the lyrics take over the cover, title and artist
+    bool lyricsButton_ = true;  // the settings can take the button away (and the lyrics view with it)
     float lyricsMix_ = 0.0f;    // 0 cover, 1 lyrics, moved a little on every paint
     float toggleHover_ = 0.0f;
     float shuffleHover_ = 0.0f;
