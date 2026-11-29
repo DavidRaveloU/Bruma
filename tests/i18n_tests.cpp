@@ -96,6 +96,7 @@ void RunI18nTests() {
     CHECK(pick("tlh", {L"de"}) == L"en");
     const std::vector<Language> noHant = {lang(L"en"), lang(L"zh-Hans")};
     CHECK(Resolve("system", {L"zh-TW", L"en"}, noHant) == L"en"); // Traditional is not a stand-in for Simplified
-    CHECK(Resolve("system", {L"fr"}) == L"en");               // the real list: only English so far
+    CHECK(Resolve("system", {L"fr"}) == L"fr");               // the real list has French
+    CHECK(Resolve("system", {L"tlh"}) == L"en");              // and falls back to English for a language it lacks
     CHECK(Find(L"EN") != nullptr && Find(L"en-us") == nullptr);
 }

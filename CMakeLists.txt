@@ -56,6 +56,15 @@ add_library(bruma_core STATIC
     src/core/theme_mode.cpp
     src/core/i18n.cpp
     src/core/lang/registry.cpp
+    src/core/lang/es.cpp
+    src/core/lang/fr.cpp
+    src/core/lang/de.cpp
+    src/core/lang/pt_br.cpp
+    src/core/lang/it.cpp
+    src/core/lang/ja.cpp
+    src/core/lang/zh_hans.cpp
+    src/core/lang/ko.cpp
+    src/core/lang/ru.cpp
     src/core/tray_registry.cpp
     src/core/tray_glyph.cpp
     src/core/tray_choice.cpp

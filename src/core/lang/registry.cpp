@@ -7,11 +7,30 @@ namespace bruma::core::i18n {
 //
 //   extern const Language kSpanish;
 
+extern const Language kSpanish;
+extern const Language kFrench;
+extern const Language kGerman;
+extern const Language kPortugueseBrazil;
+extern const Language kItalian;
+extern const Language kJapanese;
+extern const Language kChineseSimplified;
+extern const Language kKorean;
+extern const Language kRussian;
+
 const std::vector<Language>& Languages() {
     // English is the language the keys are written in, so it has no table; it must stay first.
     static const Language kEnglish{L"en", L"English", Plural::English, nullptr, 0};
     static const std::vector<Language> all = {
         kEnglish,
+        kSpanish,
+        kFrench,
+        kGerman,
+        kPortugueseBrazil,
+        kItalian,
+        kJapanese,
+        kChineseSimplified,
+        kKorean,
+        kRussian,
     };
     return all;
 }
