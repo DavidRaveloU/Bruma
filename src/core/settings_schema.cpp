@@ -14,6 +14,7 @@ const std::vector<SettingDef> kSchema = {
     {"language", K::Text, "system", "general", true},
     {"settings.win_i", K::Bool, "1", "general", true},
     {"updates.check", K::Bool, "1", "general", true},
+    {"startup.run", K::Bool, "0", "general", true},                    // a scheduled task starts Bruma at sign-in
     {"quiet", K::Bool, "0", "general", false}, // the Do Not Disturb switch is a state, not a preference
     // appearance
     {"appearance.theme", K::Choice, "system", "appearance", true, 0, 0, "system|light|dark"},

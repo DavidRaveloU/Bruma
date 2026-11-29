@@ -111,6 +111,7 @@ add_library(bruma_platform STATIC
     src/platform/app_index.cpp
     src/platform/app_icons.cpp
     src/platform/update_check.cpp
+    src/platform/startup_task.cpp
     src/platform/package_fetch.cpp
     src/platform/guard_launch.cpp
     src/platform/screen_capture.cpp

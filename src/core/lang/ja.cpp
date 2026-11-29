@@ -518,6 +518,7 @@ const Entry kEntries[] = {
     {L"No release notes.", L"リリースノートはありません。"},
     {L"The installer was not found next to Bruma", L"Bruma の隣にインストーラーが見つかりません"},
     {L"Click to see what's new and update", L"クリックして新機能を確認し、更新します"},
+    {L"Start Bruma with the system", L"システムと同時に Bruma を起動"},
 };
 
 } // namespace

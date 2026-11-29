@@ -6,6 +6,7 @@
 #include <map>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <shellapi.h>
 
 #include "core/i18n.h"
@@ -63,6 +64,7 @@
 #include "platform/ui_language.h"
 #include "platform/toast_suppressor.h"
 #include "platform/tray.h"
+#include "platform/startup_task.h"
 #include "platform/update_check.h"
 #include "shell/control_center.h"
 #include "shell/toast_banner.h"
@@ -1087,6 +1089,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             PostMessageW(hwnd, kWmApplyHotkeys, 0, 0); // the listener may run on the settings thread
         }
         if (key == "updates.check" || key == "*") gUpdates.SetAutomatic(gSettings.Bool("updates.check"));
+        if (key == "startup.run") std::thread([on = gSettings.Bool("startup.run")] { platform::SetStartWithSystem(on); }).detach();
         if (key == "explorer.view") gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
         if (key == "island.enabled" && gBar.SetIslandEnabled(gSettings.Bool("island.enabled"))) Paint(hwnd);
         if (key == "notice.seconds") gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
@@ -1126,6 +1129,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (gSettings.Bool("explorer.take_folders")) {
         gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
     }
+    // Re-register the task on each start so it follows the exe if Bruma was moved or updated.
+    if (gSettings.Bool("startup.run")) std::thread([] { platform::SetStartWithSystem(true); }).detach();
     gUpdates.SetAutomatic(gSettings.Bool("updates.check")); // a manual check works with it off
     gUpdates.Start();
     gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"));

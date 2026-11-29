@@ -207,6 +207,7 @@ void SettingsWindow::Impl::BuildPages() {
     pages = {
         {TrMark(L"General"), L"",
          {{Kind::Choice, TrMark(L"Language"), "language", L"", languages},
+          {Kind::Toggle, TrMark(L"Start Bruma with the system"), "startup.run", L""},
           {Kind::Toggle, TrMark(L"Open these settings with Win+I"), "settings.win_i", L""},
           {Kind::Button, TrMark(L"Restore default settings"), "", TrMark(L"Your pins and tray choices stay"), {},
            [store] { store->Reset(); }}}},
