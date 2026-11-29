@@ -2321,7 +2321,7 @@ struct Explorer::Impl {
             if (chosen < 1 || chosen > static_cast<int>(entries->size())) return;
             const auto& run = (*entries)[static_cast<std::size_t>(chosen) - 1].run;
             if (run) run(win);
-        }, 14);
+        });
     }
 
     // What the explorer does itself, whatever the shell would do: ours knows the Recycle Bin, undo and the open window.
