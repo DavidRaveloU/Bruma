@@ -193,7 +193,6 @@ const Entry kEntries[] = {
     {L"Minimize", L"Minimizar"},
     {L"Mo", L"lu"},
     {L"Modified", L"Fecha de modificación"},
-    {L"More options...", L"Mostrar más opciones..."},
     {L"Mostly clear", L"Mayormente despejado"},
     {L"Move down", L"Mover hacia abajo"},
     {L"Move to Recycle Bin", L"Mover a la Papelera de reciclaje"},
@@ -524,6 +523,7 @@ const Entry kEntries[] = {
     {L"Report", L"Reportar"},
     {L"Bruma closed unexpectedly", L"Bruma se cerró inesperadamente"},
     {L"Click to report the problem", L"Hacé clic para reportar el problema"},
+    {L"That path does not exist", L"Esa ruta no existe"},
 };
 
 } // namespace

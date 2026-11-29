@@ -1,5 +1,5 @@
 #pragma once
-#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -7,20 +7,39 @@ struct HWND__;
 
 namespace bruma::platform {
 
-// The shell's own context menu for files that live in one folder (Open with, Send to, Properties,
-// and whatever programs add, such as an archiver). Blocks until the menu closes.
-//
-// A chosen command is run here, except those whose lowercase verb is in `handled`: the shell would
-// do them its own way (a delete with no undo and no protection, a rename it cannot show in our
-// window, opening a folder in Windows Explorer), so they come back as the verb for the caller to do.
-// `extended` is Shift held: the longer menu. Returns the verb the caller must act on, or an empty
-// string when nothing was chosen or the shell ran the command itself. (x, y) are screen pixels.
-std::wstring ShowShellMenu(HWND__* owner, const std::vector<std::wstring>& paths, long x, long y, bool extended,
-                           const std::vector<std::wstring>& handled);
+// One entry of the shell's context menu, read into plain data so a window can draw it its own way.
+struct ShellMenuItem {
+    std::wstring label;  // without the accelerator '&' and the hotkey text
+    std::wstring verb;   // lowercase canonical verb such as "open" or "delete"; empty when the shell has none
+    unsigned id = 0;     // what Invoke takes
+    bool separator = false;
+    bool disabled = false;
+    std::vector<ShellMenuItem> children; // a submenu (Open with, Send to, New)
+};
 
-// Items drawn by the shell (Send to, Open with) and the access keys of its submenus need these
-// messages from the owner window while the menu is open. True when it consumed the message, with
-// the answer in `result`.
-bool ForwardShellMenuMessage(unsigned message, std::uintptr_t wParam, std::intptr_t lParam, std::intptr_t* result);
+// The shell's own context menu (Open with, Send to, Properties, and whatever programs add, such as an
+// archiver or Git), held as data. It keeps the shell objects alive until it is destroyed.
+// UI thread only (the thread that opened it): shell menus belong to it.
+class ShellMenu {
+public:
+    ~ShellMenu();
+    ShellMenu(const ShellMenu&) = delete;
+    ShellMenu& operator=(const ShellMenu&) = delete;
+
+    // The menu of `paths`, which all live in `folder`; with no paths, the menu of the folder's empty
+    // space. `extended` is Shift held: the longer menu. Null when the shell gave none.
+    static std::shared_ptr<ShellMenu> Open(HWND__* owner, const std::wstring& folder, const std::vector<std::wstring>& paths,
+                                           bool extended);
+
+    const std::vector<ShellMenuItem>& Items() const;
+
+    // Runs an entry. (x, y) are screen pixels, where the menu was opened.
+    void Invoke(unsigned id, long x, long y);
+
+private:
+    ShellMenu();
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 } // namespace bruma::platform

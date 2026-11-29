@@ -4,8 +4,11 @@
 
 #include <dbghelp.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "bruma_version.h"
 #include "core/log.h"
@@ -14,6 +17,7 @@
 namespace bruma::platform {
 namespace {
 
+constexpr size_t kKeptDumps = 3;
 wchar_t gDumpDir[MAX_PATH] = L"";
 
 std::wstring BaseDir() { return core::Join(core::LocalAppData(), L"Bruma"); }
@@ -73,6 +77,16 @@ std::string WindowsBuild() {
 void InstallCrashHandler() {
     const std::wstring dir = core::Join(BaseDir(), L"crashes");
     core::EnsureDirectory(dir);
+    // At most kKeptDumps stay: the oldest go now, so the dump this run may write is the last one. Names carry the date.
+    std::vector<std::wstring> dumps;
+    WIN32_FIND_DATAW found;
+    if (const HANDLE find = FindFirstFileW(core::Join(dir, L"*.dmp").c_str(), &found); find != INVALID_HANDLE_VALUE) {
+        do dumps.push_back(found.cFileName);
+        while (FindNextFileW(find, &found));
+        FindClose(find);
+    }
+    std::sort(dumps.begin(), dumps.end(), std::greater<>());
+    for (size_t i = kKeptDumps - 1; i < dumps.size(); ++i) DeleteFileW(core::Join(dir, dumps[i].c_str()).c_str());
     wcsncpy_s(gDumpDir, dir.c_str(), _TRUNCATE);
     SetUnhandledExceptionFilter(OnCrash);
 }

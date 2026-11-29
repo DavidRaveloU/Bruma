@@ -914,7 +914,7 @@ struct Explorer::Impl {
         } else if (attrs != INVALID_FILE_ATTRIBUTES) {
             ShellExecuteW(w.hwnd, L"open", typed.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         } else {
-            Paint(w); // not a place: the field closes and the folder stays
+            Note(w, Tr(L"That path does not exist")); // the field closes and the folder stays
         }
     }
 
@@ -2232,14 +2232,14 @@ struct Explorer::Impl {
     // ================================================================ context menus
     // Bruma's own menu at a screen point. `then` runs with the id of the chosen row once the menu has
     // closed, if the window is still there.
-    void OpenMenuAt(Win& w, POINT screen, std::vector<MenuItem> items, std::function<void(Win&, int)> then) {
+    void OpenMenuAt(Win& w, POINT screen, std::vector<MenuItem> items, std::function<void(Win&, int)> then, int maxRows = 0) {
         if (!popupReady) return;
         if (tipReady) tip.Hide();
         const unsigned id = w.id;
         const RECT at{screen.x, screen.y, screen.x, screen.y};
         popup.ShowAt(std::move(items), at, platform::MonitorRect(w.hwnd), [this, id, then = std::move(then)](int chosen) {
             if (Win* target = Find(id)) then(*target, chosen);
-        });
+        }, false, false, maxRows);
     }
 
     static MenuItem Row(int id, const wchar_t* label, const wchar_t* glyph, bool enabled = true) {
@@ -2284,10 +2284,102 @@ struct Explorer::Impl {
         });
     }
 
-    // Right click, the menu key or Shift+F10. On an item it is a short menu of ours; "More options" opens
-    // the shell's own (so Open with, Send to, Properties and whatever other programs add are there), and
-    // the commands the shell would do its own way come back and go through ours. On empty space it is a
-    // short menu of the explorer's commands.
+    // One row of a context menu and what choosing it does.
+    struct Entry {
+        MenuItem row;
+        std::function<void(Win&)> run;
+    };
+    using Entries = std::vector<Entry>;
+
+    static Entry RuleEntry() { return Entry{Rule(), nullptr}; }
+
+    // A row that runs one of the explorer's own commands.
+    Entry Own(const wchar_t* label, const wchar_t* glyph, ExplorerCommand command, bool enabled = true) {
+        return Entry{Row(0, label, glyph, command, enabled), [this, command](Win& w) { Execute(w, command); }};
+    }
+
+    static const wchar_t* VerbGlyph(const std::wstring& verb) {
+        static const struct { const wchar_t* verb; const wchar_t* glyph; } glyphs[] = {
+            {L"open", L"\uE8E5"},  {L"cut", L"\uE8C6"},        {L"copy", L"\uE8C8"},     {L"paste", L"\uE77F"},
+            {L"delete", L"\uE74D"}, {L"rename", L"\uE8AC"},     {L"properties", L"\uE946"}, {L"refresh", L"\uE72C"},
+            {L"link", L"\uE71B"},   {L"openas", L"\uE7AC"},     {L"print", L"\uE749"},    {L"explore", L"\uE8B7"},
+        };
+        for (const auto& g : glyphs) {
+            if (verb == g.verb) return g.glyph;
+        }
+        return L"";
+    }
+
+    // Shows one level of a context menu in our own popup.
+    void ShowEntries(Win& w, POINT screen, std::shared_ptr<Entries> entries) {
+        std::vector<MenuItem> rows;
+        for (std::size_t i = 0; i < entries->size(); ++i) {
+            rows.push_back((*entries)[i].row);
+            rows.back().id = static_cast<int>(i) + 1;
+        }
+        OpenMenuAt(w, screen, std::move(rows), [this, entries](Win& win, int chosen) {
+            if (chosen < 1 || chosen > static_cast<int>(entries->size())) return;
+            const auto& run = (*entries)[static_cast<std::size_t>(chosen) - 1].run;
+            if (run) run(win);
+        }, 14);
+    }
+
+    // What the explorer does itself, whatever the shell would do: ours knows the Recycle Bin, undo and the open window.
+    void RunShellEntry(Win& w, const std::shared_ptr<platform::ShellMenu>& shell, POINT screen, unsigned id, const std::wstring& verb) {
+        if (verb == L"open") Execute(w, ExplorerCommand::Open);
+        else if (verb == L"cut") CopyOrCut(w, true);
+        else if (verb == L"copy") CopyOrCut(w, false);
+        else if (verb == L"paste") Execute(w, ExplorerCommand::Paste);
+        else if (verb == L"delete") DeleteSelection(w, false);
+        else if (verb == L"rename") StartRename(w);
+        else if (verb == L"refresh") Execute(w, ExplorerCommand::Refresh);
+        else shell->Invoke(id, screen.x, screen.y);
+    }
+
+    // Adds the shell's entries after ours. A submenu opens as the next level of our popup, with a Back row.
+    void AddShell(Entries& out, const std::vector<platform::ShellMenuItem>& items, const std::shared_ptr<platform::ShellMenu>& shell,
+                  POINT screen, const std::shared_ptr<Entries>& self, const std::vector<std::wstring>& skip) {
+        for (const platform::ShellMenuItem& item : items) {
+            if (!item.separator && std::find(skip.begin(), skip.end(), item.verb) != skip.end()) continue;
+            Entry entry;
+            entry.row.separator = item.separator;
+            if (!item.separator) {
+                entry.row.label = item.label;
+                entry.row.enabled = !item.disabled;
+                entry.row.glyph = VerbGlyph(item.verb);
+                if (!item.children.empty()) {
+                    entry.row.hint = L"\u203A";
+                    entry.run = [this, shell, screen, node = &item, parent = std::weak_ptr<Entries>(self)](Win& win) {
+                        auto sub = std::make_shared<Entries>();
+                        Entry back;
+                        back.row.label = Tr(L"Back");
+                        back.row.glyph = L"\uE72B";
+                        back.run = [this, screen, above = parent.lock()](Win& w2) { ShowEntries(w2, screen, above); };
+                        sub->push_back(std::move(back));
+                        sub->push_back(RuleEntry());
+                        AddShell(*sub, node->children, shell, screen, sub, {});
+                        ShowEntries(win, screen, sub);
+                    };
+                } else {
+                    entry.run = [this, shell, screen, id = item.id, verb = item.verb](Win& win) { RunShellEntry(win, shell, screen, id, verb); };
+                }
+            }
+            out.push_back(std::move(entry));
+        }
+        // A skipped entry can leave two rules side by side or one at an end.
+        Entries tidy;
+        for (Entry& e : out) {
+            if (e.row.separator && (tidy.empty() || tidy.back().row.separator)) continue;
+            tidy.push_back(std::move(e));
+        }
+        while (!tidy.empty() && tidy.back().row.separator) tidy.pop_back();
+        out = std::move(tidy);
+    }
+
+    // Right click, the menu key or Shift+F10. The rows are ours first (tabs, pinning, copying the path), then
+    // everything the shell's own menu holds (Open with, Send to, Properties, and what other programs add), drawn
+    // here in our style. What the explorer does by itself (cut, copy, paste, delete, rename) goes through its own
+    // commands. On empty space it is the folder's menu the same way.
     void ShowContextMenu(Win& w, POINT screen, bool fromKeyboard) {
         if (w.focus == Focus::Rename) CancelRename(w);
         POINT client = screen;
@@ -2307,52 +2399,27 @@ struct Explorer::Impl {
         Paint(w);
         const bool single = w.sel.SelectedCount() == 1;
         const bool folder = single && w.view[static_cast<std::size_t>(row)].dir;
-        std::vector<MenuItem> items;
-        items.push_back(Row(1, Tr(L"Open"), L"\uE8E5", ExplorerCommand::Open));
-        if (folder) items.push_back(Row(2, Tr(L"Open in new tab"), L"\uE8A7", ExplorerCommand::OpenInNewTab));
-        items.push_back(Rule());
-        items.push_back(Row(3, Tr(L"Cut"), L"\uE8C6", ExplorerCommand::Cut));
-        items.push_back(Row(4, Tr(L"Copy"), L"\uE8C8", ExplorerCommand::Copy));
-        items.push_back(Row(5, Tr(L"Copy path"), L"\uE71B", ExplorerCommand::CopyPath));
-        items.push_back(Rule());
-        items.push_back(Row(6, Tr(L"Rename"), L"\uE8AC", ExplorerCommand::Rename, single));
-        items.push_back(Row(7, Tr(L"Move to Recycle Bin"), L"\uE74D", ExplorerCommand::Delete));
-        items.back().danger = true;
-        items.push_back(Rule());
-        std::wstring pinTarget;
-        if (folder) pinTarget = JoinPath(Path(w), w.view[static_cast<std::size_t>(row)].name);
+        auto entries = std::make_shared<Entries>();
         if (folder) {
-            items.push_back(Row(9, core::IsPinned(pins, pinTarget) ? Tr(L"Unpin from sidebar") : Tr(L"Pin to sidebar"), L"\uE840"));
-            items.push_back(Rule());
+            entries->push_back(Own(Tr(L"Open in new tab"), L"\uE8A7", ExplorerCommand::OpenInNewTab));
+            const std::wstring target = JoinPath(Path(w), w.view[static_cast<std::size_t>(row)].name);
+            Entry pin{Row(0, core::IsPinned(pins, target) ? Tr(L"Unpin from sidebar") : Tr(L"Pin to sidebar"), L"\uE840"),
+                      [this, target](Win&) { TogglePinned(target); }};
+            entries->push_back(std::move(pin));
         }
-        items.push_back(Row(8, Tr(L"More options..."), L"\uE712"));
-        OpenMenuAt(w, screen, std::move(items), [this, screen, pinTarget](Win& win, int chosen) {
-            if (chosen == 9) return TogglePinned(pinTarget);
-            static const ExplorerCommand commands[] = {ExplorerCommand::Open,   ExplorerCommand::OpenInNewTab, ExplorerCommand::Cut,
-                                                       ExplorerCommand::Copy,   ExplorerCommand::CopyPath,     ExplorerCommand::Rename,
-                                                       ExplorerCommand::Delete};
-            static const int ids[] = {1, 2, 3, 4, 5, 6, 7};
-            for (int i = 0; i < 7; ++i) {
-                if (chosen == ids[i]) return Execute(win, commands[i]);
-            }
-            if (chosen == 8) ShowShellMenuFor(win, screen);
-        });
-    }
-
-    // The shell's own menu for what is selected, as Explorer's "Show more options" does.
-    void ShowShellMenuFor(Win& w, POINT screen) {
-        const std::vector<std::wstring> paths = SelectedPaths(w);
-        if (paths.empty()) return;
-        std::wstring verb;
-        Busy(w, [&] {
-            verb = platform::ShowShellMenu(w.hwnd, paths, screen.x, screen.y, GetKeyState(VK_SHIFT) < 0,
-                                           {L"cut", L"copy", L"delete", L"rename", L"open"});
-        });
-        if (verb == L"cut") CopyOrCut(w, true);
-        else if (verb == L"copy") CopyOrCut(w, false);
-        else if (verb == L"delete") DeleteSelection(w, false);
-        else if (verb == L"rename") StartRename(w);
-        else if (verb == L"open") Execute(w, ExplorerCommand::Open);
+        entries->push_back(Own(Tr(L"Copy path"), L"\uE71B", ExplorerCommand::CopyPath));
+        entries->push_back(RuleEntry());
+        const auto shell = platform::ShellMenu::Open(w.hwnd, Path(w), SelectedPaths(w), GetKeyState(VK_SHIFT) < 0);
+        if (shell) {
+            AddShell(*entries, shell->Items(), shell, screen, entries, {L"pintohome", L"pintohomefile", L"copyaspath"});
+        } else { // the shell gave no menu: the commands every file has
+            entries->push_back(Own(Tr(L"Open"), L"\uE8E5", ExplorerCommand::Open));
+            entries->push_back(Own(Tr(L"Cut"), L"\uE8C6", ExplorerCommand::Cut));
+            entries->push_back(Own(Tr(L"Copy"), L"\uE8C8", ExplorerCommand::Copy));
+            entries->push_back(Own(Tr(L"Rename"), L"\uE8AC", ExplorerCommand::Rename, single));
+            entries->push_back(Own(Tr(L"Move to Recycle Bin"), L"\uE74D", ExplorerCommand::Delete));
+        }
+        ShowEntries(w, screen, entries);
     }
 
     // A right click on a sidebar row: open it, or pin it / unpin and reorder it.
@@ -2394,23 +2461,27 @@ struct Explorer::Impl {
     void BackgroundMenu(Win& w, POINT screen) {
         const bool inFolder = !Path(w).empty();
         const bool filesOnClipboard = IsClipboardFormatAvailable(CF_HDROP) != 0;
-        std::vector<MenuItem> items;
-        items.push_back(Row(1, Tr(L"New folder"), L"\uE8F4", ExplorerCommand::NewFolder, inFolder));
-        items.push_back(Row(2, Tr(L"New file"), L"\uE7C3", ExplorerCommand::NewFile, inFolder));
-        items.push_back(Rule());
-        items.push_back(Row(3, Tr(L"Paste"), L"\uE77F", ExplorerCommand::Paste, inFolder && filesOnClipboard));
-        items.push_back(Row(4, Tr(L"Refresh"), L"\uE72C", ExplorerCommand::Refresh));
-        items.push_back(Rule());
-        items.push_back(Row(5, Tr(L"Copy path"), L"\uE71B", ExplorerCommand::CopyPath, inFolder));
-        items.push_back(Row(6, Tr(L"Select all"), L"\uE8B3", ExplorerCommand::SelectAll));
-        items.push_back(Rule());
-        items.push_back(Row(7, core::IsPinned(pins, Path(w)) ? Tr(L"Unpin this folder") : Tr(L"Pin this folder"), L"\uE840", inFolder));
-        OpenMenuAt(w, screen, std::move(items), [this](Win& win, int chosen) {
-            if (chosen == 7) return TogglePinned(Path(win));
-            static const ExplorerCommand commands[] = {ExplorerCommand::NewFolder, ExplorerCommand::NewFile,  ExplorerCommand::Paste,
-                                                       ExplorerCommand::Refresh,   ExplorerCommand::CopyPath, ExplorerCommand::SelectAll};
-            if (chosen >= 1 && chosen <= 6) Execute(win, commands[chosen - 1]);
-        });
+        auto entries = std::make_shared<Entries>();
+        entries->push_back(Own(Tr(L"New folder"), L"\uE8F4", ExplorerCommand::NewFolder, inFolder));
+        entries->push_back(Own(Tr(L"New file"), L"\uE7C3", ExplorerCommand::NewFile, inFolder));
+        entries->push_back(RuleEntry());
+        entries->push_back(Own(Tr(L"Paste"), L"\uE77F", ExplorerCommand::Paste, inFolder && filesOnClipboard));
+        entries->push_back(Own(Tr(L"Refresh"), L"\uE72C", ExplorerCommand::Refresh));
+        entries->push_back(Own(Tr(L"Select all"), L"\uE8B3", ExplorerCommand::SelectAll));
+        entries->push_back(Own(Tr(L"Copy path"), L"\uE71B", ExplorerCommand::CopyPath, inFolder));
+        const std::wstring here = Path(w);
+        Entry pin{Row(0, core::IsPinned(pins, here) ? Tr(L"Unpin this folder") : Tr(L"Pin this folder"), L"\uE840", inFolder),
+                  [this, here](Win&) { TogglePinned(here); }};
+        entries->push_back(std::move(pin));
+        if (inFolder) {
+            if (const auto shell = platform::ShellMenu::Open(w.hwnd, here, {}, GetKeyState(VK_SHIFT) < 0)) {
+                entries->push_back(RuleEntry());
+                // What the browser has its own versions of, or cannot do without Explorer's view, is left out.
+                AddShell(*entries, shell->Items(), shell, screen, entries,
+                         {L"paste", L"refresh", L"undo", L"redo", L"groupby", L"pintohome", L"pintohomefile", L"viewcustomwizard", L"windows.share"});
+            }
+        }
+        ShowEntries(w, screen, entries);
     }
 
     // The options button: tabs and windows, what to show, and ways out to the console and Windows Explorer.
@@ -3034,10 +3105,6 @@ struct Explorer::Impl {
 
     LRESULT OnWindow(Win& w, UINT message, WPARAM wParam, LPARAM lParam) {
         const float scale = w.dpi / 96.0f;
-        { // while the shell's context menu is open it draws its items and submenus through this window
-            std::intptr_t answer = 0;
-            if (platform::ForwardShellMenuMessage(message, wParam, lParam, &answer)) return static_cast<LRESULT>(answer);
-        }
         switch (message) {
         case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_KEYDOWN: case WM_MOUSEWHEEL: case WM_KILLFOCUS:
             if (tipReady) tip.Hide();

@@ -193,7 +193,6 @@ const Entry kEntries[] = {
     {L"Minimize", L"最小化"},
     {L"Mo", L"周一"},
     {L"Modified", L"修改日期"},
-    {L"More options...", L"更多选项..."},
     {L"Mostly clear", L"大部晴朗"},
     {L"Move down", L"下移"},
     {L"Move to Recycle Bin", L"移到回收站"},
@@ -524,6 +523,7 @@ const Entry kEntries[] = {
     {L"Report", L"报告"},
     {L"Bruma closed unexpectedly", L"Bruma 意外关闭"},
     {L"Click to report the problem", L"点击报告问题"},
+    {L"That path does not exist", L"该路径不存在"},
 };
 
 } // namespace

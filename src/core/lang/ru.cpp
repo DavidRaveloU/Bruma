@@ -193,7 +193,6 @@ const Entry kEntries[] = {
     {L"Minimize", L"Свернуть"},
     {L"Mo", L"Пн"},
     {L"Modified", L"Изменён"},
-    {L"More options...", L"Другие параметры..."},
     {L"Mostly clear", L"Преимущественно ясно"},
     {L"Move down", L"Вниз"},
     {L"Move to Recycle Bin", L"Переместить в корзину"},
@@ -524,6 +523,7 @@ const Entry kEntries[] = {
     {L"Report", L"Отправить"},
     {L"Bruma closed unexpectedly", L"Bruma неожиданно закрылась"},
     {L"Click to report the problem", L"Нажмите, чтобы сообщить о проблеме"},
+    {L"That path does not exist", L"Такого пути не существует"},
 };
 
 } // namespace
