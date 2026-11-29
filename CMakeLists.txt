@@ -53,6 +53,7 @@ add_library(bruma_core STATIC
     src/core/power_action.cpp
     src/core/settings.cpp
     src/core/settings_schema.cpp
+    src/core/system_icons.cpp
     src/core/theme_mode.cpp
     src/core/i18n.cpp
     src/core/lang/registry.cpp
@@ -304,6 +305,7 @@ add_executable(bruma_tests
     tests/explorer_tests.cpp
     tests/i18n_tests.cpp
     tests/settings_schema_tests.cpp
+    tests/system_icons_tests.cpp
     tests/theme_mode_tests.cpp
     tests/i18n_source_tests.cpp
     tests/update_tests.cpp

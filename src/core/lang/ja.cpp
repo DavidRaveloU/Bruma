@@ -466,6 +466,10 @@ const Entry kEntries[] = {
     {L"Show the virtual desktop dots", L"仮想デスクトップのドットを表示する"},
     {L"Answer calculations", L"計算結果を表示する"},
     {L"Offer to search the web", L"Web 検索を提案する"},
+    {L"Compact", L"狭い"},
+    {L"Normal", L"標準"},
+    {L"Wide", L"広い"},
+    {L"Space between the icons on the right", L"右側のアイコンの間隔"},
 };
 
 } // namespace

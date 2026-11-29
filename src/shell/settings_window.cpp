@@ -13,6 +13,7 @@
 
 #include "core/i18n.h"
 #include "core/log.h"
+#include "core/system_icons.h"
 #include "gfx/device.h"
 #include "gfx/surface.h"
 #include "platform/settings_store.h"
@@ -37,7 +38,12 @@ constexpr float kPad = 28.0f;
 constexpr float kRowHeight = 50.0f;
 constexpr float kItemHeight = 36.0f;
 
-enum class Kind { Toggle, Choice, Button, Note };
+enum class Kind { Toggle, Choice, Button, Note, Order };
+
+// The bar's right-pill icons, by the item index of core/system_icons.h.
+const wchar_t* const kIconLabels[core::kSystemItemCount] = {
+    TrMark(L"Volume"),         TrMark(L"Network"), TrMark(L"Microphone"),   TrMark(L"Bluetooth"),
+    TrMark(L"Control Center"), TrMark(L"Battery"), TrMark(L"Keyboard layout"), TrMark(L"Color picker")};
 
 struct Choice {
     std::string value;
@@ -52,6 +58,7 @@ struct Row {
     const wchar_t* hint = L"";             // a dim second line
     std::function<std::vector<Choice>()> choices; // Choice only
     std::function<void()> action;          // Button only
+    int slot = 0;                          // Order only: the Nth line of the icon list
 };
 
 struct Page {
@@ -80,6 +87,7 @@ struct SettingsWindow::Impl {
     struct Hit {
         D2D1_RECT_F rect;
         int row;
+        int part = 0; // Order rows: 1 show/hide, 2 move up, 3 move down
     };
     std::vector<Hit> hits;
     std::vector<D2D1_RECT_F> items;
@@ -88,12 +96,18 @@ struct SettingsWindow::Impl {
     float Dpi() const { return GetDpiForWindow(hwnd) / 96.0f * 96.0f; }
     void Paint();
     void Click(float x, float y);
-    void Activate(int row, const D2D1_RECT_F& rect);
+    void Activate(int row, const D2D1_RECT_F& rect, int part = 0);
+    std::vector<int> ShownIcons() const;
     bool Format(ComPtr<IDWriteTextFormat>& out, const wchar_t* font, float size, DWRITE_FONT_WEIGHT weight);
     void Text(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* f, const std::wstring& s, const D2D1_RECT_F& r,
               DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING);
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
 };
+
+std::vector<int> SettingsWindow::Impl::ShownIcons() const {
+    std::vector<int> shown = core::ParseSystemIcons(settings->Text("bar.icons"));
+    return shown.empty() ? core::ParseSystemIcons(core::DefaultSystemIcons()) : shown;
+}
 
 void SettingsWindow::Impl::BuildPages() {
     const auto languages = [] {
@@ -104,6 +118,9 @@ void SettingsWindow::Impl::BuildPages() {
             out.push_back({code, language.nativeName});
         }
         return out;
+    };
+    const auto spacings = [] {
+        return std::vector<Choice>{{"compact", Tr(L"Compact")}, {"normal", Tr(L"Normal")}, {"wide", Tr(L"Wide")}};
     };
     const auto themes = [] {
         return std::vector<Choice>{{"system", Tr(L"Use the system setting")}, {"light", Tr(L"Light")}, {"dark", Tr(L"Dark")}};
@@ -119,7 +136,12 @@ void SettingsWindow::Impl::BuildPages() {
         {TrMark(L"Appearance"), L"", {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes}}},
         {TrMark(L"Bar"), L"",
          {{Kind::Toggle, TrMark(L"Show the name of the app in focus"), "bar.app_name"},
-          {Kind::Toggle, TrMark(L"Show the virtual desktop dots"), "bar.desktop_dots"}}},
+          {Kind::Toggle, TrMark(L"Show the virtual desktop dots"), "bar.desktop_dots"},
+          {Kind::Choice, TrMark(L"Space between the icons on the right"), "bar.spacing", L"", spacings},
+          {Kind::Order, L"", "", L"", {}, {}, 0}, {Kind::Order, L"", "", L"", {}, {}, 1},
+          {Kind::Order, L"", "", L"", {}, {}, 2}, {Kind::Order, L"", "", L"", {}, {}, 3},
+          {Kind::Order, L"", "", L"", {}, {}, 4}, {Kind::Order, L"", "", L"", {}, {}, 5},
+          {Kind::Order, L"", "", L"", {}, {}, 6}, {Kind::Order, L"", "", L"", {}, {}, 7}}},
         {TrMark(L"Island"), L"",
          {{Kind::Toggle, TrMark(L"Media tab"), "island.media", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Weather tab"), "island.weather", TrMark(L"Applies after restarting Bruma")},
@@ -220,12 +242,39 @@ void SettingsWindow::Impl::Paint() {
 
             const bool hasHint = row.hint && row.hint[0];
             // The text stops where the control starts: a toggle is narrow, a button wider, a choice widest.
-            const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : 230.0f);
+            const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : row.kind == Kind::Order ? 170.0f : 230.0f);
             b->SetColor(th::Text);
-            Text(c, b, body.Get(), Tr(row.label), D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
+            std::wstring label = Tr(row.label);
+            std::vector<int> shownIcons;
+            if (row.kind == Kind::Order) {
+                shownIcons = ShownIcons();
+                const std::vector<int> listed = core::AllSystemItems(shownIcons);
+                label = Tr(kIconLabels[listed[static_cast<size_t>(row.slot)]]);
+            }
+            Text(c, b, body.Get(), label, D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
             if (hasHint) {
                 b->SetColor(th::TextDim);
                 Text(c, b, fine.Get(), Tr(row.hint), D2D1::RectF(r.left + 16, r.bottom - 22, textRight, r.bottom - 4));
+            }
+            if (row.kind == Kind::Order) {
+                const bool on = row.slot < static_cast<int>(shownIcons.size());
+                const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 40, r.top + 11, r.right - 16, r.top + 31);
+                fill(t, 10, on ? th::Accent : mix(th::Ink, 0.18f));
+                b->SetColor(on ? th::BarBg : th::Text);
+                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(on ? t.right - 10 : t.left + 10, (t.top + t.bottom) / 2), 7, 7), b);
+                const D2D1_RECT_F down = D2D1::RectF(t.left - 12 - 30, r.top + 8, t.left - 12, r.top + 34);
+                const D2D1_RECT_F up = D2D1::RectF(down.left - 6 - 30, r.top + 8, down.left - 6, r.top + 34);
+                b->SetColor(on ? th::Text : th::TextDim);
+                if (on) {
+                    fill(up, 6, mix(th::Ink, 0.10f));
+                    fill(down, 6, mix(th::Ink, 0.10f));
+                    b->SetColor(th::Text);
+                    c->DrawText(L"", 1, icon.Get(), up, b);
+                    c->DrawText(L"", 1, icon.Get(), down, b);
+                    hits.push_back({up, static_cast<int>(i), 2});
+                    hits.push_back({down, static_cast<int>(i), 3});
+                }
+                hits.push_back({t, static_cast<int>(i), 1});
             }
             if (row.kind == Kind::Toggle) {
                 const bool on = settings->Bool(row.key);
@@ -257,9 +306,18 @@ void SettingsWindow::Impl::Paint() {
     });
 }
 
-void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect) {
+void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int part) {
     const Row& row = pages[static_cast<size_t>(page)].rows[static_cast<size_t>(rowIndex)];
-    if (row.kind == Kind::Toggle) {
+    if (row.kind == Kind::Order) {
+        std::vector<int> shown = ShownIcons();
+        const std::vector<int> listed = core::AllSystemItems(shown);
+        const int item = listed[static_cast<size_t>(row.slot)];
+        bool changed = false;
+        if (part == 1) changed = core::SetSystemIconShown(shown, item, row.slot >= static_cast<int>(shown.size()));
+        else if (part == 2) changed = core::MoveSystemIcon(shown, row.slot, -1);
+        else if (part == 3) changed = core::MoveSystemIcon(shown, row.slot, +1);
+        if (changed) settings->Change("bar.icons", core::SerializeSystemIcons(shown));
+    } else if (row.kind == Kind::Toggle) {
         settings->ChangeBool(row.key, !settings->Bool(row.key));
     } else if (row.kind == Kind::Button) {
         if (row.action) row.action();
@@ -305,7 +363,7 @@ void SettingsWindow::Impl::Click(float x, float y) {
     }
     for (const Hit& hit : hits) {
         if (x >= hit.rect.left && x < hit.rect.right && y >= hit.rect.top && y < hit.rect.bottom) {
-            Activate(hit.row, hit.rect);
+            Activate(hit.row, hit.rect, hit.part);
             return;
         }
     }

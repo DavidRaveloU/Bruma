@@ -466,6 +466,10 @@ const Entry kEntries[] = {
     {L"Show the virtual desktop dots", L"显示虚拟桌面圆点"},
     {L"Answer calculations", L"显示计算结果"},
     {L"Offer to search the web", L"提供网页搜索"},
+    {L"Compact", L"紧凑"},
+    {L"Normal", L"标准"},
+    {L"Wide", L"宽松"},
+    {L"Space between the icons on the right", L"右侧图标的间距"},
 };
 
 } // namespace

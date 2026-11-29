@@ -10,6 +10,7 @@
 
 #include "core/i18n.h"
 #include "core/log.h"
+#include "core/system_icons.h"
 #include "core/theme_mode.h"
 #include "platform/appearance.h"
 #include "core/tray_choice.h"
@@ -216,6 +217,17 @@ RECT IconRectPx(HWND hwnd, UINT dpi, Slot slot) {
 }
 
 void Paint(HWND hwnd);
+
+// The right pill the user arranged; an empty or broken list reads as the default row.
+std::vector<int> BarIcons() {
+    std::vector<int> icons = bruma::core::ParseSystemIcons(gSettings.Text("bar.icons"));
+    return icons.empty() ? bruma::core::ParseSystemIcons(bruma::core::DefaultSystemIcons()) : icons;
+}
+
+float BarIconGap() {
+    const std::string spacing = gSettings.Text("bar.spacing");
+    return spacing == "compact" ? 5.0f : spacing == "wide" ? 12.0f : 8.0f;
+}
 
 // Picks the dark or light palette from the user's choice (and Windows' own setting when it is "system"),
 // then has every window draw again. Cheap when nothing changed.
@@ -1013,10 +1025,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
 
     gBarWindow = hwnd;
     gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"));
+    gBar.SetSystemIcons(BarIcons(), BarIconGap());
     gSettings.Subscribe([hwnd](const std::string& key) {
         if (key == "appearance.theme") {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
+        }
+        if (key == "bar.icons" || key == "bar.spacing") {
+            if (gBar.SetSystemIcons(BarIcons(), BarIconGap())) Paint(hwnd);
         }
         if (key == "bar.app_name" || key == "bar.desktop_dots") {
             if (gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"))) Paint(hwnd);

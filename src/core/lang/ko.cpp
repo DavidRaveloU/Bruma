@@ -466,6 +466,10 @@ const Entry kEntries[] = {
     {L"Show the virtual desktop dots", L"가상 데스크톱 점 표시"},
     {L"Answer calculations", L"계산 결과 표시"},
     {L"Offer to search the web", L"웹 검색 제안"},
+    {L"Compact", L"좁게"},
+    {L"Normal", L"보통"},
+    {L"Wide", L"넓게"},
+    {L"Space between the icons on the right", L"오른쪽 아이콘 간격"},
 };
 
 } // namespace

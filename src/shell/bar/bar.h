@@ -10,6 +10,7 @@
 
 #include "core/island_notice.h"
 #include "core/media.h"
+#include "core/system_icons.h"
 #include "core/weather.h"
 #include "gfx/surface.h"
 #include "platform/audio.h"
@@ -60,6 +61,8 @@ public:
     bool SetDesktops(int count, int active);
     // What the left pill shows besides the avatar (the settings); true when the layout changed.
     bool SetLeftItems(bool appName, bool desktopDots);
+    // The right pill: which icons, in which order, and the gap between them (the settings).
+    bool SetSystemIcons(const std::vector<int>& icons, float gap);
     int ActiveDesktop() const { return activeDesktop_; }
     // Which desktop dot lies under the point, or -1.
     int DesktopAt(float xDip, float yDip) const;
@@ -206,6 +209,10 @@ private:
     std::wstring idleText_; // what the idle island says: the date, then the weather
     float idleWidth_ = 0.0f;
     int desktops_ = 0;
+    std::vector<int> wantedIcons_ = core::ParseSystemIcons(core::DefaultSystemIcons());
+    float iconGap_ = 8.0f;
+    core::SystemIconPlan IconPlan() const;
+    ui::SystemSpec SystemSpecNow() const;
     bool showAppName_ = true;
     bool showDesktopDots_ = true;
     int activeDesktop_ = 0;

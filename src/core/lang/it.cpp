@@ -466,6 +466,10 @@ const Entry kEntries[] = {
     {L"Show the virtual desktop dots", L"Mostra i punti dei desktop virtuali"},
     {L"Answer calculations", L"Rispondi ai calcoli"},
     {L"Offer to search the web", L"Proponi la ricerca sul Web"},
+    {L"Compact", L"Compatto"},
+    {L"Normal", L"Normale"},
+    {L"Wide", L"Ampio"},
+    {L"Space between the icons on the right", L"Spazio tra le icone a destra"},
 };
 
 } // namespace
