@@ -471,9 +471,6 @@ const Entry kEntries[] = {
     {L"Wide", L"넓게"},
     {L"Space between the icons on the right", L"오른쪽 아이콘 간격"},
     {L"Icon size", L"아이콘 크기"},
-    {L"Small", L"작게"},
-    {L"Medium", L"보통"},
-    {L"Large", L"크게"},
     {L"Magnify icons under the pointer", L"포인터 아래 아이콘 확대"},
     {L"Show apps that are open but not pinned", L"고정되지 않은 실행 중인 앱 표시"},
     {L"Show window previews", L"창 미리 보기 표시"},
@@ -497,6 +494,8 @@ const Entry kEntries[] = {
     {L"Control Center: Brightness", L"제어 센터: 밝기"},
     {L"Control Center: Volume", L"제어 센터: 볼륨"},
     {L"New windows and tabs open as", L"새 창과 새 탭 보기 방식"},
+    {L"Icons on the right", L"오른쪽 아이콘"},
+    {L"Drag to change the order; the eye shows or hides an icon", L"끌어서 순서를 바꾸세요. 눈 아이콘으로 아이콘을 표시하거나 숨깁니다"},
 };
 
 } // namespace

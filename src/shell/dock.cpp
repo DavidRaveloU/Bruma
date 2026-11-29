@@ -215,9 +215,8 @@ void Dock::Impl::Relayout() {
     const float scale = Dpi() / 96.0f;
     const float available = static_cast<float>(monitor.right - monitor.left) / scale - 2.0f * ui::kDockSpreadDip;
     const int pinned = static_cast<int>(std::count_if(items.begin(), items.end(), [](const core::DockItem& i) { return i.pinned; }));
-    const std::string size = settings->Text("dock.size");
     layout = ui::ComputeDockLayout(static_cast<int>(items.size()), pinned, available,
-                                   size == "small" ? 36.0f : size == "large" ? 60.0f : ui::kDockIconDip);
+                                   static_cast<float>(settings->Int("dock.size")));
     hover = -1;
     scales.assign(items.size(), 1.0f);
     targets = scales;

@@ -25,6 +25,12 @@ void RunSystemIconsTests() {
     CHECK(!MoveSystemIcon(order, 0, -1));
     CHECK(!MoveSystemIcon(order, 2, +1));
 
+    // A drag takes one icon to any place; the others close the gap.
+    std::vector<int> dragged = {kItemVolume, kItemMic, kItemBattery, kItemSettings};
+    CHECK(MoveSystemIconTo(dragged, 0, 2) && dragged == (std::vector<int>{kItemMic, kItemBattery, kItemVolume, kItemSettings}));
+    CHECK(MoveSystemIconTo(dragged, 3, 0) && dragged == (std::vector<int>{kItemSettings, kItemMic, kItemBattery, kItemVolume}));
+    CHECK(!MoveSystemIconTo(dragged, 1, 1) && !MoveSystemIconTo(dragged, -1, 2) && !MoveSystemIconTo(dragged, 0, 4));
+
     // Hiding and showing; the pill never empties.
     CHECK(SetSystemIconShown(order, kItemMic, false) && order.size() == 2);
     CHECK(SetSystemIconShown(order, kItemMic, true) && order.back() == kItemMic);

@@ -471,9 +471,6 @@ const Entry kEntries[] = {
     {L"Wide", L"Широко"},
     {L"Space between the icons on the right", L"Расстояние между значками справа"},
     {L"Icon size", L"Размер значков"},
-    {L"Small", L"Маленький"},
-    {L"Medium", L"Средний"},
-    {L"Large", L"Большой"},
     {L"Magnify icons under the pointer", L"Увеличивать значки под указателем"},
     {L"Show apps that are open but not pinned", L"Показывать открытые, но не закреплённые приложения"},
     {L"Show window previews", L"Показывать предпросмотр окон"},
@@ -497,6 +494,8 @@ const Entry kEntries[] = {
     {L"Control Center: Brightness", L"Пункт управления: Яркость"},
     {L"Control Center: Volume", L"Пункт управления: Громкость"},
     {L"New windows and tabs open as", L"Новые окна и вкладки открываются как"},
+    {L"Icons on the right", L"Значки справа"},
+    {L"Drag to change the order; the eye shows or hides an icon", L"Перетащите, чтобы изменить порядок; глаз показывает или скрывает значок"},
 };
 
 } // namespace

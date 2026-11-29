@@ -33,6 +33,10 @@ std::vector<int> AllSystemItems(const std::vector<int>& shown);
 
 // Moves the item at `position` of `shown` one place (-1 earlier, +1 later); false at the ends.
 bool MoveSystemIcon(std::vector<int>& shown, int position, int delta);
+
+// Takes the icon at `from` and puts it at `to` (the others shift), as a drag does. False when either place
+// is outside the list or they are the same.
+bool MoveSystemIconTo(std::vector<int>& shown, int from, int to);
 // Shows an item (at the end) or hides it; the last icon cannot be hidden, so the pill never empties.
 bool SetSystemIconShown(std::vector<int>& shown, int item, bool visible);
 

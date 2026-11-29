@@ -471,9 +471,6 @@ const Entry kEntries[] = {
     {L"Wide", L"宽松"},
     {L"Space between the icons on the right", L"右侧图标的间距"},
     {L"Icon size", L"图标大小"},
-    {L"Small", L"小"},
-    {L"Medium", L"中"},
-    {L"Large", L"大"},
     {L"Magnify icons under the pointer", L"放大指针下方的图标"},
     {L"Show apps that are open but not pinned", L"显示已打开但未固定的应用"},
     {L"Show window previews", L"显示窗口预览"},
@@ -497,6 +494,8 @@ const Entry kEntries[] = {
     {L"Control Center: Brightness", L"控制中心: 亮度"},
     {L"Control Center: Volume", L"控制中心: 音量"},
     {L"New windows and tabs open as", L"新窗口和新标签页的显示方式"},
+    {L"Icons on the right", L"右侧图标"},
+    {L"Drag to change the order; the eye shows or hides an icon", L"拖动以更改顺序；眼睛图标可显示或隐藏图标"},
 };
 
 } // namespace

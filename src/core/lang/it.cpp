@@ -471,9 +471,6 @@ const Entry kEntries[] = {
     {L"Wide", L"Ampio"},
     {L"Space between the icons on the right", L"Spazio tra le icone a destra"},
     {L"Icon size", L"Dimensione delle icone"},
-    {L"Small", L"Piccola"},
-    {L"Medium", L"Media"},
-    {L"Large", L"Grande"},
     {L"Magnify icons under the pointer", L"Ingrandisci le icone sotto il puntatore"},
     {L"Show apps that are open but not pinned", L"Mostra le app aperte non fissate"},
     {L"Show window previews", L"Mostra le anteprime delle finestre"},
@@ -497,6 +494,8 @@ const Entry kEntries[] = {
     {L"Control Center: Brightness", L"Centro di controllo: Luminosità"},
     {L"Control Center: Volume", L"Centro di controllo: Volume"},
     {L"New windows and tabs open as", L"Le nuove finestre e schede si aprono come"},
+    {L"Icons on the right", L"Icone a destra"},
+    {L"Drag to change the order; the eye shows or hides an icon", L"Trascina per cambiare l'ordine; l'occhio mostra o nasconde un'icona"},
 };
 
 } // namespace

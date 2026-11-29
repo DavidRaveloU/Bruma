@@ -71,6 +71,15 @@ bool MoveSystemIcon(std::vector<int>& shown, int position, int delta) {
     return true;
 }
 
+bool MoveSystemIconTo(std::vector<int>& shown, int from, int to) {
+    const int count = static_cast<int>(shown.size());
+    if (from < 0 || from >= count || to < 0 || to >= count || from == to) return false;
+    const int item = shown[from];
+    shown.erase(shown.begin() + from);
+    shown.insert(shown.begin() + to, item);
+    return true;
+}
+
 bool SetSystemIconShown(std::vector<int>& shown, int item, bool visible) {
     const auto at = std::find(shown.begin(), shown.end(), item);
     if (visible) {

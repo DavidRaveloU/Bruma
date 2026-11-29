@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "core/log.h"
 #include "core/system_icons.h"
 #include "platform/dialog_hook.h"
+#include "platform/focus.h"
 #include "gfx/device.h"
 #include "gfx/surface.h"
 #include "platform/settings_store.h"
@@ -34,18 +36,30 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"BrumaSettingsWindow";
 constexpr float kWidth = 780.0f;
-constexpr float kHeight = 660.0f; // fits the longest page (Island) without scrolling
+constexpr float kHeight = 700.0f;
+constexpr float kCaption = 44.0f; // the strip that drags the window; it holds the minimise and close buttons
+constexpr float kButtonWidth = 46.0f;
 constexpr float kSidebar = 200.0f;
 constexpr float kPad = 28.0f;
 constexpr float kRowHeight = 50.0f;
 constexpr float kItemHeight = 36.0f;
+// The bar's row: the preview, a heading, then one line per icon.
+constexpr float kBarListTop = 130.0f;
+constexpr float kBarLine = 36.0f;
+constexpr float kBarRowHeight = kBarListTop + static_cast<float>(core::kSystemItemCount) * kBarLine + 12.0f;
 
-enum class Kind { Toggle, Choice, Button, Note, Order };
+// Slider: an integer setting between `min` and `max`. Bar: the bar's preview with the list of right-pill icons.
+enum class Kind { Toggle, Choice, Button, Note, Slider, Bar };
 
 // The bar's right-pill icons, by the item index of core/system_icons.h.
 const wchar_t* const kIconLabels[core::kSystemItemCount] = {
     TrMark(L"Volume"),         TrMark(L"Network"), TrMark(L"Microphone"),   TrMark(L"Bluetooth"),
     TrMark(L"Control Center"), TrMark(L"Battery"), TrMark(L"Keyboard layout"), TrMark(L"Color picker")};
+
+// What each right-pill icon looks like in the preview (the bar draws the battery itself, so it has a stand-in).
+const wchar_t* const kIconGlyphs[core::kSystemItemCount] = {
+    th::glyph::Volume,   th::glyph::Wifi,    th::glyph::Microphone, th::glyph::Bluetooth,
+    th::glyph::Settings, L"",          th::glyph::Keyboard,   th::glyph::Eyedropper};
 
 struct Choice {
     std::string value;
@@ -60,8 +74,10 @@ struct Row {
     const wchar_t* hint = L"";             // a dim second line
     std::function<std::vector<Choice>()> choices; // Choice only
     std::function<void()> action;          // Button only
-    int slot = 0;                          // Order only: the Nth line of the icon list
+    int min = 0, max = 0;                  // Slider only
+    const wchar_t* unit = L"";             // Slider only: a TrMark'd word after the value ("{0} px" is not needed: plain "px")
     const wchar_t* button = L"";           // Button only: its caption, "Restore" when empty
+    float height = 0.0f;                   // 0 is the usual row; the bar editor is taller
 };
 
 struct Page {
@@ -87,19 +103,41 @@ struct SettingsWindow::Impl {
     float scroll = 0.0f; // DIPs the rows are moved up; the wheel changes it, a page change resets it
     float maxScroll = 0.0f;
 
+    // part: 1 show or hide the icon in `slot`, 2 grab the icon in `slot` to drag it, 3 the slider's track
     struct Hit {
         D2D1_RECT_F rect;
         int row;
-        int part = 0; // Order rows: 1 show/hide, 2 move up, 3 move down
+        int part = 0;
+        int slot = 0;
     };
     std::vector<Hit> hits;
     std::vector<D2D1_RECT_F> items;
+
+    D2D1_RECT_F minimizeRect{}, closeRect{};
+    int captionHover = 0; // 1 minimise, 2 close
+    bool tracking = false;
+    // A press that is held: a slider being set, or an icon of the bar editor being dragged.
+    enum class Drag { None, Slider, Icon } drag = Drag::None;
+    int dragRow = -1;
+    D2D1_RECT_F dragTrack{};
+    int dragSlot = -1;      // the icon: its place in the shown list
+    float dragY = 0.0f;     // where the pointer is, in DIPs
+    float dragGrab = 0.0f;  // how far under the top of its line the pointer took it
+    float dragStartY = 0.0f;
+    bool dragMoved = false;
 
     void BuildPages();
     float Dpi() const { return GetDpiForWindow(hwnd) / 96.0f * 96.0f; }
     void Paint();
     void Click(float x, float y);
-    void Activate(int row, const D2D1_RECT_F& rect, int part = 0);
+    void Activate(int row, const D2D1_RECT_F& rect, int part = 0, int slot = 0);
+    float RowHeight(const Row& row) const { return row.height > 0.0f ? row.height : kRowHeight; }
+    void PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area, const std::vector<int>& order);
+    void PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
+    int DragTarget(float listTop, size_t shownCount) const;
+    void BeginPress(float x, float y);
+    void MovePress(float x, float y);
+    void EndPress();
     std::vector<int> ShownIcons() const;
     bool Format(ComPtr<IDWriteTextFormat>& out, const wchar_t* font, float size, DWRITE_FONT_WEIGHT weight);
     void Text(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* f, const std::wstring& s, const D2D1_RECT_F& r,
@@ -124,9 +162,6 @@ void SettingsWindow::Impl::BuildPages() {
     };
     const auto spacings = [] {
         return std::vector<Choice>{{"compact", Tr(L"Compact")}, {"normal", Tr(L"Normal")}, {"wide", Tr(L"Wide")}};
-    };
-    const auto dockSizes = [] {
-        return std::vector<Choice>{{"small", Tr(L"Small")}, {"medium", Tr(L"Medium")}, {"large", Tr(L"Large")}};
     };
     const auto noticeTimes = [] {
         std::vector<Choice> out;
@@ -153,20 +188,18 @@ void SettingsWindow::Impl::BuildPages() {
            [store] { store->Reset(); }}}},
         {TrMark(L"Appearance"), L"", {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes}}},
         {TrMark(L"Bar"), L"",
-         {{Kind::Toggle, TrMark(L"Show the name of the app in focus"), "bar.app_name"},
-          {Kind::Toggle, TrMark(L"Show the virtual desktop dots"), "bar.desktop_dots"},
+         {{Kind::Bar, L"", "", L"", {}, {}, 0, 0, L"", L"", kBarRowHeight},
           {Kind::Choice, TrMark(L"Space between the icons on the right"), "bar.spacing", L"", spacings},
-          {Kind::Toggle, TrMark(L"Control Center: Wi-Fi"), "cc.wifi"},
+          {Kind::Toggle, TrMark(L"Show the name of the app in focus"), "bar.app_name"},
+          {Kind::Toggle, TrMark(L"Show the virtual desktop dots"), "bar.desktop_dots"}}},
+        {TrMark(L"Control Center"), L"",
+         {{Kind::Toggle, TrMark(L"Control Center: Wi-Fi"), "cc.wifi"},
           {Kind::Toggle, TrMark(L"Control Center: Bluetooth"), "cc.bluetooth"},
           {Kind::Toggle, TrMark(L"Control Center: Dark mode"), "cc.dark_mode"},
           {Kind::Toggle, TrMark(L"Control Center: Microphone"), "cc.mic"},
           {Kind::Toggle, TrMark(L"Control Center: Do Not Disturb"), "cc.quiet"},
           {Kind::Toggle, TrMark(L"Control Center: Brightness"), "cc.brightness"},
-          {Kind::Toggle, TrMark(L"Control Center: Volume"), "cc.volume"},
-          {Kind::Order, L"", "", L"", {}, {}, 0}, {Kind::Order, L"", "", L"", {}, {}, 1},
-          {Kind::Order, L"", "", L"", {}, {}, 2}, {Kind::Order, L"", "", L"", {}, {}, 3},
-          {Kind::Order, L"", "", L"", {}, {}, 4}, {Kind::Order, L"", "", L"", {}, {}, 5},
-          {Kind::Order, L"", "", L"", {}, {}, 6}, {Kind::Order, L"", "", L"", {}, {}, 7}}},
+          {Kind::Toggle, TrMark(L"Control Center: Volume"), "cc.volume"}}},
         {TrMark(L"Island"), L"",
          {{Kind::Toggle, TrMark(L"Show the island"), "island.enabled", TrMark(L"The centre of the bar stays empty when it is off")},
           {Kind::Choice, TrMark(L"How long a notice stays"), "notice.seconds", L"", noticeTimes},
@@ -185,7 +218,7 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Notice when a Bluetooth device connects"), "notice.bluetooth"}}},
         {TrMark(L"Dock"), L"",
          {{Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled", TrMark(L"Applies after restarting Bruma")},
-          {Kind::Choice, TrMark(L"Icon size"), "dock.size", L"", dockSizes},
+          {Kind::Slider, TrMark(L"Icon size"), "dock.size", L"", {}, {}, 32, 72, L"px"},
           {Kind::Toggle, TrMark(L"Magnify icons under the pointer"), "dock.magnify"},
           {Kind::Toggle, TrMark(L"Show apps that are open but not pinned"), "dock.running_apps"},
           {Kind::Toggle, TrMark(L"Show window previews"), "dock.previews"}}},
@@ -200,7 +233,7 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Choice, TrMark(L"Programs that use it"), "explorer.dialog_scope", L"", dialogScopes},
           {Kind::Button, TrMark(L"List of programs"), "", TrMark(L"One program per line; a leading minus leaves one out"), {},
            [] { ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + platform::EnsureDialogProgramList() + L"\"").c_str(), nullptr, SW_SHOWNORMAL); },
-           0, TrMark(L"Edit")}}},
+           0, 0, L"", TrMark(L"Edit")}}},
         {TrMark(L"Screenshots"), L"",
          {{Kind::Toggle, TrMark(L"Take Win+Shift+S"), "snip.intercept", L""},
           {Kind::Toggle, TrMark(L"Save screenshots to a file"), "snip.save", TrMark(L"Applies after restarting Bruma")},
@@ -221,6 +254,70 @@ void SettingsWindow::Impl::Text(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, 
                                 const D2D1_RECT_F& r, DWRITE_TEXT_ALIGNMENT align) {
     f->SetTextAlignment(align);
     c->DrawText(s.c_str(), static_cast<UINT32>(s.size()), f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+// What the bar would look like with these settings: the left of it, the island in the middle and the right pill
+// with the icons in `order`. It is a sketch, not a screenshot: the point is to see the order and the spacing change.
+void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area,
+                                           const std::vector<int>& order) {
+    const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
+    const auto fill = [&](const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& color) {
+        b->SetColor(color);
+        c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+    };
+    const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& r, const D2D1_COLOR_F& color) {
+        b->SetColor(color);
+        c->DrawText(g, static_cast<UINT32>(wcslen(g)), icon.Get(), r, b);
+    };
+    fill(area, 10, mix(th::Accent, 0.18f)); // the desktop behind it
+    const D2D1_RECT_F bar = D2D1::RectF(area.left + 10, area.top + 11, area.right - 10, area.top + 11 + 34);
+    fill(bar, 9, th::BarBg);
+    const float cy = (bar.top + bar.bottom) / 2;
+
+    float x = bar.left + 12;
+    fill(D2D1::RectF(x, cy - 6, x + 12, cy + 6), 3, th::Accent);
+    x += 22;
+    if (settings->Bool("bar.app_name")) {
+        fill(D2D1::RectF(x, cy - 3, x + 52, cy + 3), 3, mix(th::Text, 0.5f));
+        x += 62;
+    }
+    if (settings->Bool("bar.desktop_dots")) {
+        for (int i = 0; i < 3; ++i) {
+            b->SetColor(i == 0 ? th::Text : mix(th::Text, 0.3f));
+            c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + 3 + i * 9, cy), 2.5f, 2.5f), b);
+        }
+    }
+
+    const std::string spacing = settings->Text("bar.spacing");
+    const float gap = spacing == "compact" ? 5.0f : spacing == "wide" ? 12.0f : 8.0f;
+    constexpr float kSlot = 16.0f;
+    float right = bar.right - 12;
+    glyph(th::glyph::Power, D2D1::RectF(right - kSlot, cy - 8, right, cy + 8), mix(th::Text, 0.55f));
+    right -= kSlot + 10;
+    const float count = static_cast<float>(order.size());
+    const float pillWidth = 16.0f + count * kSlot + std::max(0.0f, count - 1.0f) * gap;
+    const D2D1_RECT_F pill = D2D1::RectF(right - pillWidth, cy - 12, right, cy + 12);
+    fill(pill, 8, mix(th::Ink, 0.12f));
+    float ix = pill.left + 8;
+    for (const int item : order) {
+        glyph(kIconGlyphs[item], D2D1::RectF(ix, cy - 8, ix + kSlot, cy + 8), th::Text);
+        ix += kSlot + gap;
+    }
+    b->SetColor(mix(th::Text, 0.7f));
+    Text(c, b, fine.Get(), L"12:30", D2D1::RectF(pill.left - 52, bar.top, pill.left - 10, bar.bottom), DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+    // The island sits in the middle of the bar, or as near as the left and right sides leave room.
+    if (settings->Bool("island.enabled")) {
+        constexpr float kIslandWidth = 76.0f;
+        const float room = (pill.left - 60) - (x + 36);
+        const float width = std::min(kIslandWidth, std::max(0.0f, room));
+        const float mid = std::clamp((bar.left + bar.right) / 2, x + 36 + width / 2, pill.left - 60 - width / 2);
+        if (width > 20.0f) {
+            fill(D2D1::RectF(mid - width / 2, cy - 10, mid + width / 2, cy + 10), 10, D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.85f));
+            b->SetColor(mix(th::Ink, 0.22f));
+            c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(mid - width / 2 + 0.5f, cy - 9.5f, mid + width / 2 - 0.5f, cy + 9.5f), 9.5f, 9.5f), b, 1.0f);
+        }
+    }
 }
 
 void SettingsWindow::Impl::Paint() {
@@ -246,13 +343,20 @@ void SettingsWindow::Impl::Paint() {
             c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
         };
         const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
+        const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& r, const D2D1_COLOR_F& color) {
+            b->SetColor(color);
+            c->DrawText(g, static_cast<UINT32>(wcslen(g)), icon.Get(), r, b);
+        };
 
         c->Clear(th::BarBg);
         fill(D2D1::RectF(0, 0, kSidebar, height), 0, th::GroupBg);
 
-        // Sidebar.
+        // Sidebar: the window's name where a title bar would be, then the pages.
+        b->SetColor(th::Text);
+        Text(c, b, body.Get(), Tr(L"Bruma settings"), D2D1::RectF(18, 0, kSidebar - 8, kCaption));
         for (size_t i = 0; i < pages.size(); ++i) {
-            const D2D1_RECT_F r = D2D1::RectF(10, 16 + i * (kItemHeight + 2), kSidebar - 10, 16 + i * (kItemHeight + 2) + kItemHeight);
+            const float top = kCaption + 8 + i * (kItemHeight + 2);
+            const D2D1_RECT_F r = D2D1::RectF(10, top, kSidebar - 10, top + kItemHeight);
             items.push_back(r);
             const bool current = static_cast<int>(i) == page;
             if (current) fill(r, 8, th::AccentSoft);
@@ -265,54 +369,36 @@ void SettingsWindow::Impl::Paint() {
         // Content.
         const Page& current = pages[static_cast<size_t>(page)];
         b->SetColor(th::Text);
-        Text(c, b, title.Get(), Tr(current.title), D2D1::RectF(kSidebar + kPad, 20, width - kPad, 64));
-        constexpr float kTop = 76.0f;
-        maxScroll = std::max(0.0f, current.rows.size() * kRowHeight - (height - kTop - 8.0f));
+        Text(c, b, title.Get(), Tr(current.title), D2D1::RectF(kSidebar + kPad, kCaption - 2, width - kPad, kCaption + 46));
+        constexpr float kTop = kCaption + 62.0f;
+        float total = 0.0f;
+        for (const Row& row : current.rows) total += RowHeight(row);
+        maxScroll = std::max(0.0f, total - (height - kTop - 8.0f));
         scroll = std::min(scroll, maxScroll);
         c->PushAxisAlignedClip(D2D1::RectF(kSidebar, kTop - 6, width, height), D2D1_ANTIALIAS_MODE_ALIASED);
         float y = kTop - scroll;
         for (size_t i = 0; i < current.rows.size(); ++i) {
             const Row& row = current.rows[i];
-            const D2D1_RECT_F r = D2D1::RectF(kSidebar + kPad, y, width - kPad, y + kRowHeight - 4);
-            y += kRowHeight;
-            fill(r, 10, static_cast<int>(i) == hoverRow ? th::HoverBg : th::GroupBg);
+            const float rowHeight = RowHeight(row);
+            const D2D1_RECT_F r = D2D1::RectF(kSidebar + kPad, y, width - kPad, y + rowHeight - 4);
+            y += rowHeight;
+            if (r.bottom < kTop - 6 || r.top > height) continue; // not on screen: no work, no hit
+            const bool plain = row.kind != Kind::Bar;
+            fill(r, 10, plain && static_cast<int>(i) == hoverRow ? th::HoverBg : th::GroupBg);
             if (r.bottom > kTop) hits.push_back({r, static_cast<int>(i)}); // a row scrolled out above is not clickable
 
+            if (row.kind == Kind::Bar) {
+                PaintBarEditor(c, b, r, static_cast<int>(i));
+                continue;
+            }
             const bool hasHint = row.hint && row.hint[0];
             // The text stops where the control starts: a toggle is narrow, a button wider, a choice widest.
-            const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : row.kind == Kind::Order ? 170.0f : 230.0f);
+            const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : 230.0f);
             b->SetColor(th::Text);
-            std::wstring label = Tr(row.label);
-            std::vector<int> shownIcons;
-            if (row.kind == Kind::Order) {
-                shownIcons = ShownIcons();
-                const std::vector<int> listed = core::AllSystemItems(shownIcons);
-                label = Tr(kIconLabels[listed[static_cast<size_t>(row.slot)]]);
-            }
-            Text(c, b, body.Get(), label, D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
+            Text(c, b, body.Get(), Tr(row.label), D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
             if (hasHint) {
                 b->SetColor(th::TextDim);
                 Text(c, b, fine.Get(), Tr(row.hint), D2D1::RectF(r.left + 16, r.bottom - 22, textRight, r.bottom - 4));
-            }
-            if (row.kind == Kind::Order) {
-                const bool on = row.slot < static_cast<int>(shownIcons.size());
-                const D2D1_RECT_F t = D2D1::RectF(r.right - 16 - 40, r.top + 11, r.right - 16, r.top + 31);
-                fill(t, 10, on ? th::Accent : mix(th::Ink, 0.18f));
-                b->SetColor(on ? th::BarBg : th::Text);
-                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(on ? t.right - 10 : t.left + 10, (t.top + t.bottom) / 2), 7, 7), b);
-                const D2D1_RECT_F down = D2D1::RectF(t.left - 12 - 30, r.top + 8, t.left - 12, r.top + 34);
-                const D2D1_RECT_F up = D2D1::RectF(down.left - 6 - 30, r.top + 8, down.left - 6, r.top + 34);
-                b->SetColor(on ? th::Text : th::TextDim);
-                if (on) {
-                    fill(up, 6, mix(th::Ink, 0.10f));
-                    fill(down, 6, mix(th::Ink, 0.10f));
-                    b->SetColor(th::Text);
-                    c->DrawText(L"", 1, icon.Get(), up, b);
-                    c->DrawText(L"", 1, icon.Get(), down, b);
-                    hits.push_back({up, static_cast<int>(i), 2});
-                    hits.push_back({down, static_cast<int>(i), 3});
-                }
-                hits.push_back({t, static_cast<int>(i), 1});
             }
             if (row.kind == Kind::Toggle) {
                 const bool on = settings->Bool(row.key);
@@ -321,6 +407,24 @@ void SettingsWindow::Impl::Paint() {
                 const float knob = on ? t.right - 10 : t.left + 10;
                 b->SetColor(on ? th::BarBg : th::Text);
                 c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knob, (t.top + t.bottom) / 2), 7, 7), b);
+            } else if (row.kind == Kind::Slider) {
+                const int value = std::clamp(settings->Int(row.key), row.min, row.max);
+                const float cy = (r.top + r.bottom) / 2;
+                const D2D1_RECT_F track = D2D1::RectF(r.right - 16 - 190, cy - 2, r.right - 16 - 62, cy + 2);
+                const float fraction = row.max > row.min ? static_cast<float>(value - row.min) / static_cast<float>(row.max - row.min) : 0.0f;
+                const float knobX = track.left + (track.right - track.left) * fraction;
+                fill(track, 2, mix(th::Ink, 0.18f));
+                fill(D2D1::RectF(track.left, track.top, knobX, track.bottom), 2, th::Accent);
+                const bool grabbed = drag == Drag::Slider && dragRow == static_cast<int>(i);
+                b->SetColor(mix(th::Accent, grabbed ? 0.28f : 0.0f));
+                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 14, 14), b);
+                b->SetColor(th::Text);
+                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 8, 8), b);
+                b->SetColor(th::Accent);
+                c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 4.5f, 4.5f), b);
+                b->SetColor(th::TextDim);
+                Text(c, b, body.Get(), std::to_wstring(value) + L" " + row.unit, D2D1::RectF(track.right + 10, r.top, r.right - 12, r.bottom), DWRITE_TEXT_ALIGNMENT_TRAILING);
+                hits.push_back({D2D1::RectF(track.left, cy - 16, track.right, cy + 16), static_cast<int>(i), 3});
             } else if (row.kind == Kind::Choice) {
                 std::wstring shown;
                 const std::string value = settings->Text(row.key);
@@ -341,20 +445,102 @@ void SettingsWindow::Impl::Paint() {
             }
         }
         c->PopAxisAlignedClip();
+
+        // The window's own buttons, over everything.
+        minimizeRect = D2D1::RectF(width - 2 * kButtonWidth, 0, width - kButtonWidth, kCaption);
+        closeRect = D2D1::RectF(width - kButtonWidth, 0, width, kCaption);
+        if (captionHover == 1) fill(minimizeRect, 0, th::HoverBg);
+        if (captionHover == 2) fill(closeRect, 0, th::Danger);
+        glyph(L"", minimizeRect, th::Text);
+        glyph(L"", closeRect, captionHover == 2 ? D2D1::ColorF(1, 1, 1, 1) : th::Text);
+
+        b->SetColor(mix(th::Ink, 0.10f)); // a hairline so the window reads against any wallpaper
+        c->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f), 8, 8), b, 1.0f);
     });
 }
 
-void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int part) {
+// The bar's row: a preview on top, and under it the icons of the right pill in one list. Each line is an icon
+// with a grip to drag it and an eye to show or hide it, so one control does what two used to.
+void SettingsWindow::Impl::PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex) {
+    const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
+    const auto fill = [&](const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color) {
+        b->SetColor(color);
+        c->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), b);
+    };
+    const auto glyph = [&](const wchar_t* g, const D2D1_RECT_F& rect, const D2D1_COLOR_F& color) {
+        b->SetColor(color);
+        c->DrawText(g, static_cast<UINT32>(wcslen(g)), icon.Get(), rect, b);
+    };
+
+    const std::vector<int> shown = ShownIcons();
+    const float listTop = r.top + kBarListTop;
+    // While an icon is dragged the others make room for it, and the preview follows.
+    std::vector<int> order = shown;
+    const bool dragging = drag == Drag::Icon && dragMoved && dragSlot >= 0 && dragSlot < static_cast<int>(shown.size());
+    float grabbedTop = 0.0f;
+    if (dragging) {
+        const float last = listTop + (static_cast<float>(shown.size()) - 1.0f) * kBarLine;
+        grabbedTop = std::clamp(dragY - dragGrab, listTop, last);
+        core::MoveSystemIconTo(order, dragSlot, DragTarget(listTop, shown.size()));
+    }
+    PaintBarPreview(c, b, D2D1::RectF(r.left + 14, r.top + 14, r.right - 14, r.top + 14 + 56), order);
+
+    b->SetColor(th::Text);
+    Text(c, b, body.Get(), Tr(L"Icons on the right"), D2D1::RectF(r.left + 16, r.top + 82, r.right - 16, r.top + 102));
+    b->SetColor(th::TextDim);
+    Text(c, b, fine.Get(), Tr(L"Drag to change the order; the eye shows or hides an icon"), D2D1::RectF(r.left + 16, r.top + 102, r.right - 16, r.top + 120));
+
+    const std::vector<int> listed = core::AllSystemItems(order);
+    const auto lineRect = [&](float top) { return D2D1::RectF(r.left + 14, top, r.right - 14, top + kBarLine - 4); };
+    const auto drawLine = [&](int item, const D2D1_RECT_F& line, bool on, bool lifted) {
+        fill(line, 8, lifted ? mix(th::Accent, 0.28f) : mix(th::Ink, on ? 0.07f : 0.03f));
+        const D2D1_COLOR_F ink = on ? D2D1::ColorF(th::Text.r, th::Text.g, th::Text.b, 1.0f) : th::TextDim;
+        if (on) { // the grip: six dots
+            b->SetColor(th::TextDim);
+            for (int col = 0; col < 2; ++col) {
+                for (int dot = 0; dot < 3; ++dot) {
+                    c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(line.left + 14 + col * 6, (line.top + line.bottom) / 2 - 6 + dot * 6), 1.4f, 1.4f), b);
+                }
+            }
+        }
+        glyph(kIconGlyphs[item], D2D1::RectF(line.left + 30, line.top, line.left + 58, line.bottom), ink);
+        b->SetColor(ink);
+        Text(c, b, body.Get(), Tr(kIconLabels[item]), D2D1::RectF(line.left + 66, line.top, line.right - 50, line.bottom));
+        glyph(on ? th::glyph::View : th::glyph::Hide, D2D1::RectF(line.right - 44, line.top, line.right - 8, line.bottom), ink);
+    };
+    for (size_t i = 0; i < listed.size(); ++i) {
+        const bool on = i < order.size();
+        const bool isGrabbed = dragging && on && listed[i] == shown[static_cast<size_t>(dragSlot)];
+        const D2D1_RECT_F line = lineRect(listTop + static_cast<float>(i) * kBarLine);
+        if (!isGrabbed) drawLine(listed[i], line, on, false);
+        if (drag != Drag::None) continue; // no clicks while one is held
+        if (on) {
+            hits.push_back({D2D1::RectF(line.left, line.top, line.right - 48, line.bottom), rowIndex, 2, static_cast<int>(i)});
+            hits.push_back({D2D1::RectF(line.right - 48, line.top, line.right, line.bottom), rowIndex, 1, static_cast<int>(i)});
+        } else {
+            hits.push_back({line, rowIndex, 1, static_cast<int>(i)});
+        }
+    }
+    if (dragging) drawLine(shown[static_cast<size_t>(dragSlot)], lineRect(grabbedTop), true, true);
+}
+
+// The place in the shown list the dragged icon would take if it were dropped now.
+int SettingsWindow::Impl::DragTarget(float listTop, size_t shownCount) const {
+    const float top = dragY - dragGrab;
+    const int place = static_cast<int>(std::lround((top - listTop) / kBarLine));
+    return std::clamp(place, 0, static_cast<int>(shownCount) - 1);
+}
+
+void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int part, int slot) {
     const Row& row = pages[static_cast<size_t>(page)].rows[static_cast<size_t>(rowIndex)];
-    if (row.kind == Kind::Order) {
+    if (row.kind == Kind::Bar) {
+        if (part != 1) return;
         std::vector<int> shown = ShownIcons();
         const std::vector<int> listed = core::AllSystemItems(shown);
-        const int item = listed[static_cast<size_t>(row.slot)];
-        bool changed = false;
-        if (part == 1) changed = core::SetSystemIconShown(shown, item, row.slot >= static_cast<int>(shown.size()));
-        else if (part == 2) changed = core::MoveSystemIcon(shown, row.slot, -1);
-        else if (part == 3) changed = core::MoveSystemIcon(shown, row.slot, +1);
-        if (changed) settings->Change("bar.icons", core::SerializeSystemIcons(shown));
+        if (slot < 0 || slot >= static_cast<int>(listed.size())) return;
+        if (core::SetSystemIconShown(shown, listed[static_cast<size_t>(slot)], slot >= static_cast<int>(shown.size()))) {
+            settings->Change("bar.icons", core::SerializeSystemIcons(shown));
+        }
     } else if (row.kind == Kind::Toggle) {
         settings->ChangeBool(row.key, !settings->Bool(row.key));
     } else if (row.kind == Kind::Button) {
@@ -389,6 +575,15 @@ void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int p
 }
 
 void SettingsWindow::Impl::Click(float x, float y) {
+    const auto inside = [&](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+    if (inside(closeRect)) {
+        ShowWindow(hwnd, SW_HIDE);
+        return;
+    }
+    if (inside(minimizeRect)) {
+        ShowWindow(hwnd, SW_MINIMIZE);
+        return;
+    }
     for (size_t i = 0; i < items.size(); ++i) {
         const D2D1_RECT_F& r = items[i];
         if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
@@ -402,10 +597,67 @@ void SettingsWindow::Impl::Click(float x, float y) {
     for (auto it = hits.rbegin(); it != hits.rend(); ++it) { // the last one is the innermost: a button over its row
         const Hit& hit = *it;
         if (x >= hit.rect.left && x < hit.rect.right && y >= hit.rect.top && y < hit.rect.bottom) {
-            Activate(hit.row, hit.rect, hit.part);
+            Activate(hit.row, hit.rect, hit.part, hit.slot);
             return;
         }
     }
+}
+
+// A press on something that is dragged: the slider's track sets its value at once, an icon's grip picks it up.
+void SettingsWindow::Impl::BeginPress(float x, float y) {
+    for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
+        const Hit& hit = *it;
+        if (!(x >= hit.rect.left && x < hit.rect.right && y >= hit.rect.top && y < hit.rect.bottom)) continue;
+        if (hit.part == 3) {
+            drag = Drag::Slider;
+            dragRow = hit.row;
+            dragTrack = hit.rect;
+            SetCapture(hwnd);
+            MovePress(x, y);
+        } else if (hit.part == 2) {
+            drag = Drag::Icon;
+            dragRow = hit.row;
+            dragSlot = hit.slot;
+            dragStartY = dragY = y;
+            dragGrab = y - hit.rect.top;
+            dragMoved = false;
+            SetCapture(hwnd);
+        }
+        return;
+    }
+}
+
+void SettingsWindow::Impl::MovePress(float x, float y) {
+    if (drag == Drag::Slider) {
+        const Row& row = pages[static_cast<size_t>(page)].rows[static_cast<size_t>(dragRow)];
+        const float fraction = std::clamp((x - dragTrack.left) / (dragTrack.right - dragTrack.left), 0.0f, 1.0f);
+        const int value = row.min + static_cast<int>(std::lround(fraction * static_cast<float>(row.max - row.min)));
+        if (value != settings->Int(row.key)) settings->Change(row.key, std::to_string(value));
+    } else if (drag == Drag::Icon) {
+        dragY = y;
+        if (std::fabs(y - dragStartY) > 4.0f) dragMoved = true;
+    }
+    Paint();
+}
+
+void SettingsWindow::Impl::EndPress() {
+    const Drag was = drag;
+    drag = Drag::None; // first, so releasing the capture does not look like a cancelled drag
+    if (GetCapture() == hwnd) ReleaseCapture();
+    if (was == Drag::Icon && dragMoved) {
+        std::vector<int> shown = ShownIcons();
+        // The row that holds the editor tells where its list starts: it is the one the press began on.
+        float listTop = 0.0f;
+        for (const Hit& hit : hits) {
+            if (hit.row == dragRow && hit.part == 0) listTop = hit.rect.top + kBarListTop;
+        }
+        if (core::MoveSystemIconTo(shown, dragSlot, DragTarget(listTop, shown.size()))) {
+            settings->Change("bar.icons", core::SerializeSystemIcons(shown));
+        }
+    }
+    dragMoved = false;
+    dragSlot = -1;
+    Paint();
 }
 
 LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -427,30 +679,76 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         self->Paint();
         return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_NCCALCSIZE:
+        if (wParam) return 0; // the client is the whole window: there is no system title bar
+        break;
+    case WM_NCHITTEST: {
+        POINT p{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        ScreenToClient(window, &p);
+        const float k = GetDpiForWindow(window) / 96.0f;
+        const float x = p.x / k, y = p.y / k;
+        const auto inside = [&](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+        // The top strip drags the window, except on its two buttons. The window has a fixed size: no edges.
+        if (y >= 0 && y < kCaption && !inside(self->minimizeRect) && !inside(self->closeRect)) return HTCAPTION;
+        return HTCLIENT;
+    }
     case WM_MOUSEMOVE: {
         float x, y;
         dip(lParam, x, y);
+        if (!self->tracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+            self->tracking = TrackMouseEvent(&track) != FALSE;
+        }
+        if (self->drag != Drag::None) {
+            self->MovePress(x, y);
+            return 0;
+        }
+        const auto inside = [&](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+        const int captionHover = inside(self->minimizeRect) ? 1 : inside(self->closeRect) ? 2 : 0;
         int pageHover = -1, rowHover = -1;
         for (size_t i = 0; i < self->items.size(); ++i) {
-            const D2D1_RECT_F& r = self->items[i];
-            if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) pageHover = static_cast<int>(i);
+            if (inside(self->items[i])) pageHover = static_cast<int>(i);
         }
         for (const Hit& hit : self->hits) {
-            if (x >= hit.rect.left && x < hit.rect.right && y >= hit.rect.top && y < hit.rect.bottom) rowHover = hit.row;
+            if (inside(hit.rect)) rowHover = hit.row;
         }
-        if (pageHover != self->hoverPage || rowHover != self->hoverRow) {
+        if (pageHover != self->hoverPage || rowHover != self->hoverRow || captionHover != self->captionHover) {
             self->hoverPage = pageHover;
             self->hoverRow = rowHover;
+            self->captionHover = captionHover;
             self->Paint();
         }
         return 0;
     }
+    case WM_NCMOUSEMOVE:
+    case WM_MOUSELEAVE:
+        if (message == WM_MOUSELEAVE) self->tracking = false;
+        if (self->captionHover != 0 || self->hoverRow != -1 || self->hoverPage != -1) {
+            self->captionHover = 0;
+            self->hoverRow = -1;
+            self->hoverPage = -1;
+            self->Paint();
+        }
+        return 0;
+    case WM_LBUTTONDOWN: {
+        float x, y;
+        dip(lParam, x, y);
+        self->BeginPress(x, y);
+        return 0;
+    }
     case WM_LBUTTONUP: {
+        if (self->drag != Drag::None) {
+            self->EndPress();
+            return 0;
+        }
         float x, y;
         dip(lParam, x, y);
         self->Click(x, y);
         return 0;
     }
+    case WM_CAPTURECHANGED:
+        if (self->drag != Drag::None) self->EndPress(); // the press was taken away (another window, Alt+Tab)
+        return 0;
     case WM_MOUSEWHEEL: {
         const float k = GetDpiForWindow(window) / 96.0f;
         const float step = GET_WHEEL_DELTA_WPARAM(wParam) / static_cast<float>(WHEEL_DELTA) * 60.0f / k * k;
@@ -540,16 +838,18 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
 
     const UINT dpi = GetDpiForSystem();
     const float k = dpi / 96.0f;
-    RECT frame{0, 0, static_cast<LONG>(kWidth * k), static_cast<LONG>(kHeight * k)};
-    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    AdjustWindowRectExForDpi(&frame, style, FALSE, WS_EX_NOREDIRECTIONBITMAP, dpi);
-    const int w = frame.right - frame.left, h = frame.bottom - frame.top;
+    // No system title bar: the client is the whole window and the top strip is drawn here (see WM_NCHITTEST).
+    // WS_THICKFRAME is only there for the shadow and the rounded corners; the window cannot be resized.
+    const DWORD style = WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_SYSMENU;
+    const int w = static_cast<int>(kWidth * k), h = static_cast<int>(kHeight * k);
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     impl_->hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, kClassName, Tr(L"Bruma settings"), style,
                                   work.left + (work.right - work.left - w) / 2, work.top + (work.bottom - work.top - h) / 2, w, h,
                                   nullptr, nullptr, instance, impl_.get());
     if (!impl_->hwnd) return false;
+    const int round = 2; // DWMWCP_ROUND
+    DwmSetWindowAttribute(impl_->hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
     Repaint();
     return true;
 }
@@ -571,7 +871,8 @@ void SettingsWindow::Toggle() {
     Repaint();
     ShowWindow(impl_->hwnd, SW_SHOW);
     if (IsIconic(impl_->hwnd)) ShowWindow(impl_->hwnd, SW_RESTORE);
-    SetForegroundWindow(impl_->hwnd);
+    SetWindowPos(impl_->hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    platform::BringToFront(impl_->hwnd); // from the hotkey Bruma is not the foreground process: a plain call is refused
     impl_->Paint();
 }
 

@@ -471,9 +471,6 @@ const Entry kEntries[] = {
     {L"Wide", L"広い"},
     {L"Space between the icons on the right", L"右側のアイコンの間隔"},
     {L"Icon size", L"アイコンのサイズ"},
-    {L"Small", L"小"},
-    {L"Medium", L"中"},
-    {L"Large", L"大"},
     {L"Magnify icons under the pointer", L"ポインターの下のアイコンを拡大する"},
     {L"Show apps that are open but not pinned", L"ピン留めされていない起動中のアプリを表示する"},
     {L"Show window previews", L"ウィンドウのプレビューを表示する"},
@@ -497,6 +494,8 @@ const Entry kEntries[] = {
     {L"Control Center: Brightness", L"コントロールセンター: 明るさ"},
     {L"Control Center: Volume", L"コントロールセンター: 音量"},
     {L"New windows and tabs open as", L"新しいウィンドウとタブの表示形式"},
+    {L"Icons on the right", L"右側のアイコン"},
+    {L"Drag to change the order; the eye shows or hides an icon", L"ドラッグで順番を変更。目のアイコンで表示と非表示を切り替えます"},
 };
 
 } // namespace
