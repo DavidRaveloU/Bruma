@@ -124,3 +124,7 @@ To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt`, then run
 
 - `docs/adr/` architecture decision records
 - `odd/tasks/` feature documents
+
+## License
+
+Bruma is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): you may read, use and modify it for noncommercial purposes. Any commercial use needs the author's permission.
