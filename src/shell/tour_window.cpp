@@ -123,8 +123,6 @@ struct TourWindow::Impl {
     void Done();
     bool Format(ComPtr<IDWriteTextFormat>& out, const wchar_t* font, float size, DWRITE_FONT_WEIGHT weight);
     void PaintPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& card);
-    void PaintDock(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area, float scale);
-    void PaintIsland(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area);
     void PaintSearch(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area);
     void PaintRow(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const core::SettingDef& def, const D2D1_RECT_F& r);
     void Text(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* f, const std::wstring& s, const D2D1_RECT_F& r,
@@ -164,59 +162,6 @@ void TourWindow::Impl::Done() {
     ShowWindow(hwnd, SW_HIDE);
 }
 
-// The dock as it would look: the app icons at the chosen size, one grown under the pointer when magnifying.
-void TourWindow::Impl::PaintDock(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area, float scale) {
-    if (!settings->Bool("dock.enabled")) {
-        Text(c, b, body.Get(), Tr(L"Off"), area, th::TextDim, DWRITE_TEXT_ALIGNMENT_CENTER);
-        return;
-    }
-    const float size = static_cast<float>(settings->Int("dock.size")) * scale;
-    const float big = settings->Bool("dock.magnify") ? size * (1.0f + (static_cast<float>(settings->Int("dock.magnify_amount")) / 100.0f - 1.0f) * 0.5f) : size;
-    constexpr int kApps = 5;
-    const bool separator = settings->Bool("dock.separator");
-    const bool trash = settings->Bool("dock.trash");
-    const float gap = 6.0f;
-    const float inner = (kApps - 1) * size + big + (kApps - 1) * gap + (separator ? 14.0f : 0.0f) + (trash ? gap + size : 0.0f);
-    const float height = big + 12.0f;
-    const float left = (area.left + area.right - inner) / 2 - 8;
-    const float bottom = area.bottom;
-    Fill(c, b, D2D1::RectF(left, bottom - height, left + inner + 16, bottom), 12, th::BarBg);
-    b->SetColor(Mix(th::Ink, 0.15f));
-    c->DrawRoundedRectangle(ui::RoundedRect(D2D1::RectF(left + 0.5f, bottom - height + 0.5f, left + inner + 15.5f, bottom - 0.5f), 12), b, 1.0f);
-    float x = left + 8;
-    for (int i = 0; i < kApps; ++i) {
-        const float s = i == 1 ? big : size;
-        Fill(c, b, D2D1::RectF(x, bottom - 6 - s, x + s, bottom - 6), s * 0.28f, i % 2 == 0 ? th::Accent : Mix(th::Ink, 0.45f));
-        x += s + gap;
-        if (separator && i == 2) {
-            b->SetColor(Mix(th::Ink, 0.25f));
-            c->FillRectangle(D2D1::RectF(x - 1, bottom - 6 - size, x, bottom - 6), b);
-            x += 14.0f - gap;
-        }
-    }
-    if (trash) Fill(c, b, D2D1::RectF(x, bottom - 6 - size, x + size, bottom - 6), size * 0.28f, Mix(th::Ink, 0.22f));
-}
-
-// The expanded island: its tabs (only the ones that are on) and a line of what is playing.
-void TourWindow::Impl::PaintIsland(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area) {
-    if (!settings->Bool("island.enabled")) {
-        Text(c, b, body.Get(), Tr(L"Off"), area, th::TextDim, DWRITE_TEXT_ALIGNMENT_CENTER);
-        return;
-    }
-    const float mid = (area.left + area.right) / 2;
-    const D2D1_RECT_F panel = D2D1::RectF(mid - 170, area.top, mid + 170, area.bottom);
-    Fill(c, b, panel, 18, D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.88f));
-    float x = panel.left + 18;
-    int shown = 0;
-    for (const char* key : {"island.media", "island.weather", "island.timers", "island.clipboard", "island.wallpaper"}) {
-        if (!settings->Bool(key)) continue;
-        Fill(c, b, D2D1::RectF(x, panel.top + 10, x + 30, panel.top + 18), 4, shown++ == 0 ? th::Accent : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.28f));
-        x += 38;
-    }
-    Fill(c, b, D2D1::RectF(panel.left + 18, panel.top + 28, panel.left + 150, panel.top + 34), 3, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.7f));
-    Fill(c, b, D2D1::RectF(panel.left + 18, panel.top + 40, panel.left + 100, panel.top + 45), 2.5f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.3f));
-}
-
 // The Spotlight box and an explorer window; each is dim when its shortcut is left to Windows.
 void TourWindow::Impl::PaintSearch(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area) {
     const float mid = (area.left + area.right) / 2;
@@ -245,15 +190,15 @@ void TourWindow::Impl::PaintPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush*
     const auto bar = [&](float top) { PaintBarPreview(c, b, icon.Get(), fine.Get(), *settings, D2D1::RectF(l, top, r, top + 56), icons); };
     switch (Current()) {
     case TourStep::Bar: bar(card.top + 37); break;
-    case TourStep::Dock: PaintDock(c, b, D2D1::RectF(l, card.top + 12, r, card.bottom - 14), 0.7f); break;
+    case TourStep::Dock: PaintDockPreview(c, b, body.Get(), *settings, D2D1::RectF(l, card.top + 12, r, card.bottom - 14), 0.7f, false); break;
     case TourStep::Island:
         bar(card.top + 8);
-        PaintIsland(c, b, D2D1::RectF(l, card.top + 72, r, card.bottom - 10));
+        PaintIslandPreview(c, b, body.Get(), *settings, D2D1::RectF(l, card.top + 72, r, card.bottom - 10));
         break;
     case TourStep::Search: PaintSearch(c, b, D2D1::RectF(l, card.top + 6, r, card.bottom - 6)); break;
     default:
         bar(card.top + 8);
-        PaintDock(c, b, D2D1::RectF(l, card.top + 72, r, card.bottom - 10), 0.45f);
+        PaintDockPreview(c, b, body.Get(), *settings, D2D1::RectF(l, card.top + 72, r, card.bottom - 10), 0.45f, false);
         break;
     }
 }

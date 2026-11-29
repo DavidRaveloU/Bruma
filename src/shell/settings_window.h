@@ -24,6 +24,13 @@ namespace bruma::shell {
 // bar settings. Shared by the Bar page and the first-run tour.
 void PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* icon, IDWriteTextFormat* fine,
                      const platform::SettingsStore& settings, const D2D1_RECT_F& area, const std::vector<int>& order);
+// The dock with app icons at the chosen size, one grown under the pointer when magnifying; `dots` adds the running
+// dots. "Off" in `text` when the dock is disabled. Shared by the Dock page and the first-run tour.
+void PaintDockPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* text, const platform::SettingsStore& settings,
+                      const D2D1_RECT_F& area, float scale, bool dots);
+// The expanded island: its tabs (only the ones that are on) and a line of what is playing. Shared like the dock.
+void PaintIslandPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* text, const platform::SettingsStore& settings,
+                        const D2D1_RECT_F& area);
 // The name of a right-pill icon, as a TrMark'd key (translate it where it is drawn).
 const wchar_t* BarIconLabel(int item);
 

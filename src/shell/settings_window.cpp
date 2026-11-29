@@ -61,7 +61,8 @@ constexpr float kBarLine = 36.0f;
 constexpr float kBarRowHeight = kBarListTop + static_cast<float>(core::kSystemItemCount) * kBarLine + 12.0f;
 
 // Slider: an integer setting between `min` and `max`. Bar: the bar's preview with the list of right-pill icons.
-enum class Kind { Toggle, Choice, Button, Note, Slider, Bar, Updates, Hotkey };
+// Preview: a live sketch of the page's piece (`key` is "cc", "island" or "dock").
+enum class Kind { Toggle, Choice, Button, Note, Slider, Bar, Updates, Hotkey, Preview };
 
 // The bar's right-pill icons, by the item index of core/system_icons.h.
 const wchar_t* const kIconLabels[core::kSystemItemCount] = {
@@ -169,6 +170,7 @@ struct SettingsWindow::Impl {
     int captureRow = -1;       // the Hotkey row waiting for a key press, or -1
     std::wstring captureNote;  // why the last combination was refused
     void PaintUpdates(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
+    void PaintPagePreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const std::string& which, const D2D1_RECT_F& r);
     void PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
     int DragTarget(float listTop, size_t shownCount) const;
     void BeginPress(float x, float y);
@@ -258,7 +260,8 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Show the name of the app in focus"), "bar.app_name"},
           {Kind::Toggle, TrMark(L"Show the virtual desktop dots"), "bar.desktop_dots"}}},
         {TrMark(L"Control Center"), L"",
-         {{Kind::Toggle, TrMark(L"Control Center: Wi-Fi"), "cc.wifi"},
+         {{Kind::Preview, L"", "cc", L"", {}, {}, 0, 0, L"", L"", 150.0f},
+          {Kind::Toggle, TrMark(L"Control Center: Wi-Fi"), "cc.wifi"},
           {Kind::Toggle, TrMark(L"Control Center: Bluetooth"), "cc.bluetooth"},
           {Kind::Toggle, TrMark(L"Control Center: Dark mode"), "cc.dark_mode"},
           {Kind::Toggle, TrMark(L"Control Center: Microphone"), "cc.mic"},
@@ -266,7 +269,8 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Control Center: Brightness"), "cc.brightness"},
           {Kind::Toggle, TrMark(L"Control Center: Volume"), "cc.volume"}}},
         {TrMark(L"Island"), L"",
-         {{Kind::Toggle, TrMark(L"Show the island"), "island.enabled", TrMark(L"The centre of the bar stays empty when it is off")},
+         {{Kind::Preview, L"", "island", L"", {}, {}, 0, 0, L"", L"", 146.0f},
+          {Kind::Toggle, TrMark(L"Show the island"), "island.enabled", TrMark(L"The centre of the bar stays empty when it is off")},
           {Kind::Choice, TrMark(L"How long a notice stays"), "notice.seconds", L"", noticeTimes},
           {Kind::Toggle, TrMark(L"Media tab"), "island.media", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Weather tab"), "island.weather", TrMark(L"Applies after restarting Bruma")},
@@ -282,7 +286,8 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Notice when a drive is connected or removed"), "notice.drives"},
           {Kind::Toggle, TrMark(L"Notice when a Bluetooth device connects"), "notice.bluetooth"}}},
         {TrMark(L"Dock"), L"",
-         {{Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled", TrMark(L"Applies after restarting Bruma")},
+         {{Kind::Preview, L"", "dock", L"", {}, {}, 0, 0, L"", L"", 118.0f},
+          {Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled", TrMark(L"Applies after restarting Bruma")},
           {Kind::Slider, TrMark(L"Icon size"), "dock.size", L"", {}, {}, 32, 72, L"px"},
           {Kind::Toggle, TrMark(L"Magnify icons under the pointer"), "dock.magnify"},
           {Kind::Slider, TrMark(L"Magnify strength"), "dock.magnify_amount", L"", {}, {}, 110, 180, L"%", L"", 0.0f, "dock.magnify"},
@@ -397,6 +402,112 @@ void PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteText
 }
 
 const wchar_t* BarIconLabel(int item) { return kIconLabels[item]; }
+
+namespace {
+D2D1_COLOR_F Mix(const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); }
+
+void Fill(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& color) {
+    b->SetColor(color);
+    c->FillRoundedRectangle(ui::RoundedRect(r, radius), b);
+}
+
+void PaintOff(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* text, const D2D1_RECT_F& area) {
+    const std::wstring off = Tr(L"Off");
+    b->SetColor(th::TextDim);
+    text->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    c->DrawText(off.c_str(), static_cast<UINT32>(off.size()), text, area, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+} // namespace
+
+// The dock as it would look: the app icons at the chosen size, one grown under the pointer when magnifying. With
+// `dots`, the apps that are open get their running dot, and the ones that are not pinned only show when asked for.
+void PaintDockPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* text, const platform::SettingsStore& settings,
+                      const D2D1_RECT_F& area, float scale, bool dots) {
+    if (!settings.Bool("dock.enabled")) {
+        PaintOff(c, b, text, area);
+        return;
+    }
+    const float size = static_cast<float>(settings.Int("dock.size")) * scale;
+    const float big = settings.Bool("dock.magnify") ? size * (1.0f + (static_cast<float>(settings.Int("dock.magnify_amount")) / 100.0f - 1.0f) * 0.5f) : size;
+    const int apps = dots && !settings.Bool("dock.running_apps") ? 3 : 5;
+    const bool separator = settings.Bool("dock.separator");
+    const bool trash = settings.Bool("dock.trash");
+    const float gap = 6.0f;
+    const float inner = (static_cast<float>(apps) - 1) * size + big + (static_cast<float>(apps) - 1) * gap + (separator && apps > 3 ? 14.0f : 0.0f) + (trash ? gap + size : 0.0f);
+    const float height = big + 12.0f;
+    const float left = (area.left + area.right - inner) / 2 - 8;
+    const float bottom = area.bottom;
+    Fill(c, b, D2D1::RectF(left, bottom - height, left + inner + 16, bottom), 12, th::BarBg);
+    b->SetColor(Mix(th::Ink, 0.15f));
+    c->DrawRoundedRectangle(ui::RoundedRect(D2D1::RectF(left + 0.5f, bottom - height + 0.5f, left + inner + 15.5f, bottom - 0.5f), 12), b, 1.0f);
+    float x = left + 8;
+    for (int i = 0; i < apps; ++i) {
+        const float s = i == 1 ? big : size;
+        Fill(c, b, D2D1::RectF(x, bottom - 6 - s, x + s, bottom - 6), s * 0.28f, i % 2 == 0 ? th::Accent : Mix(th::Ink, 0.45f));
+        if (dots && i != 2) {
+            b->SetColor(th::Text);
+            c->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + s / 2, bottom - 3), 1.5f, 1.5f), b);
+        }
+        x += s + gap;
+        if (separator && i == 2 && apps > 3) {
+            b->SetColor(Mix(th::Ink, 0.25f));
+            c->FillRectangle(D2D1::RectF(x - 1, bottom - 6 - size, x, bottom - 6), b);
+            x += 14.0f - gap;
+        }
+    }
+    if (trash) Fill(c, b, D2D1::RectF(x, bottom - 6 - size, x + size, bottom - 6), size * 0.28f, Mix(th::Ink, 0.22f));
+}
+
+// The expanded island: its tabs (only the ones that are on) and a line of what is playing.
+void PaintIslandPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* text, const platform::SettingsStore& settings,
+                        const D2D1_RECT_F& area) {
+    if (!settings.Bool("island.enabled")) {
+        PaintOff(c, b, text, area);
+        return;
+    }
+    const float mid = (area.left + area.right) / 2;
+    const D2D1_RECT_F panel = D2D1::RectF(mid - 170, area.top, mid + 170, area.bottom);
+    Fill(c, b, panel, 18, D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.88f));
+    float x = panel.left + 18;
+    int shown = 0;
+    for (const char* key : {"island.media", "island.weather", "island.timers", "island.clipboard", "island.wallpaper"}) {
+        if (!settings.Bool(key)) continue;
+        Fill(c, b, D2D1::RectF(x, panel.top + 10, x + 30, panel.top + 18), 4, shown++ == 0 ? th::Accent : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.28f));
+        x += 38;
+    }
+    Fill(c, b, D2D1::RectF(panel.left + 18, panel.top + 28, panel.left + 150, panel.top + 34), 3, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.7f));
+    Fill(c, b, D2D1::RectF(panel.left + 18, panel.top + 40, panel.left + 100, panel.top + 45), 2.5f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.3f));
+}
+
+// The Control Center panel: a tile for each switch that is on, then the brightness and volume sliders that are on.
+static void PaintControlCenterPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, IDWriteTextFormat* icon, const platform::SettingsStore& settings,
+                                      const D2D1_RECT_F& area) {
+    struct Tile { const char* key; const wchar_t* glyph; };
+    const Tile tiles[] = {{"cc.wifi", th::glyph::Wifi},       {"cc.bluetooth", th::glyph::Bluetooth}, {"cc.dark_mode", th::glyph::Moon},
+                          {"cc.mic", th::glyph::Microphone},  {"cc.quiet", th::glyph::BellOff}};
+    const float mid = (area.left + area.right) / 2;
+    const D2D1_RECT_F panel = D2D1::RectF(mid - 150, area.top, mid + 150, area.bottom);
+    Fill(c, b, panel, 16, th::BarBg);
+    b->SetColor(Mix(th::Ink, 0.15f));
+    c->DrawRoundedRectangle(ui::RoundedRect(D2D1::RectF(panel.left + 0.5f, panel.top + 0.5f, panel.right - 0.5f, panel.bottom - 0.5f), 16), b, 1.0f);
+    float x = panel.left + 14;
+    int shown = 0;
+    for (const Tile& tile : tiles) {
+        if (!settings.Bool(tile.key)) continue;
+        const D2D1_RECT_F t = D2D1::RectF(x, panel.top + 12, x + 44, panel.top + 56);
+        Fill(c, b, t, 12, shown++ == 0 ? th::Accent : Mix(th::Ink, 0.12f));
+        b->SetColor(th::Text);
+        c->DrawText(tile.glyph, static_cast<UINT32>(wcslen(tile.glyph)), icon, t, b);
+        x += 52;
+    }
+    float y = panel.top + 70;
+    for (const char* key : {"cc.brightness", "cc.volume"}) {
+        if (!settings.Bool(key)) continue;
+        Fill(c, b, D2D1::RectF(panel.left + 14, y, panel.right - 14, y + 8), 4, Mix(th::Ink, 0.18f));
+        Fill(c, b, D2D1::RectF(panel.left + 14, y, panel.left + 14 + (panel.right - panel.left - 28) * (key[3] == 'b' ? 0.6f : 0.4f), y + 8), 4, th::Accent);
+        y += 18;
+    }
+}
 
 std::wstring Widen(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
 
@@ -543,9 +654,9 @@ void SettingsWindow::Impl::Paint() {
             const D2D1_RECT_F r = D2D1::RectF(kSidebar + kPad, y, width - kPad, y + rowHeight - 4);
             y += rowHeight;
             if (r.bottom < kTop - 6 || r.top > height) continue; // not on screen: no work, no hit
-            const bool plain = row.kind != Kind::Bar && row.kind != Kind::Updates;
+            const bool plain = row.kind != Kind::Bar && row.kind != Kind::Updates && row.kind != Kind::Preview;
             fill(r, 10, plain && static_cast<int>(i) == hoverRow ? th::HoverBg : th::GroupBg);
-            if (r.bottom > kTop) hits.push_back({r, static_cast<int>(i)}); // a row scrolled out above is not clickable
+            if (r.bottom > kTop && row.kind != Kind::Preview) hits.push_back({r, static_cast<int>(i)}); // a row scrolled out above is not clickable
 
             if (row.kind == Kind::Bar) {
                 PaintBarEditor(c, b, r, static_cast<int>(i));
@@ -553,6 +664,10 @@ void SettingsWindow::Impl::Paint() {
             }
             if (row.kind == Kind::Updates) {
                 PaintUpdates(c, b, r, static_cast<int>(i));
+                continue;
+            }
+            if (row.kind == Kind::Preview) {
+                PaintPagePreview(c, b, row.key, r);
                 continue;
             }
             const bool enabled = Enabled(row);
@@ -642,6 +757,20 @@ void SettingsWindow::Impl::Paint() {
         b->SetColor(mix(th::Ink, 0.10f)); // a hairline so the window reads against any wallpaper
         c->DrawRoundedRectangle(ui::RoundedRect(D2D1::RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f), 8), b, 1.0f);
     });
+}
+
+// The preview at the top of the Control Center, Island and Dock pages: the piece drawn over a patch of desktop.
+void SettingsWindow::Impl::PaintPagePreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const std::string& which, const D2D1_RECT_F& r) {
+    const D2D1_RECT_F area = D2D1::RectF(r.left + 14, r.top + 14, r.right - 14, r.bottom - 14);
+    if (which == "island") { // the bar with the collapsed island, and the expanded one under it
+        PaintBarPreview(c, b, icon.Get(), fine.Get(), *settings, D2D1::RectF(area.left, area.top, area.right, area.top + 56), ShownIcons());
+        PaintIslandPreview(c, b, body.Get(), *settings, D2D1::RectF(area.left, area.top + 66, area.right, area.bottom));
+        return;
+    }
+    Fill(c, b, area, 10, Mix(th::Accent, 0.18f)); // the desktop behind it
+    const D2D1_RECT_F inset = D2D1::RectF(area.left, area.top + 8, area.right, area.bottom - 8);
+    if (which == "dock") PaintDockPreview(c, b, body.Get(), *settings, inset, 0.7f, true);
+    else PaintControlCenterPreview(c, b, icon.Get(), *settings, inset);
 }
 
 // The bar's row: a preview on top, and under it the icons of the right pill in one list. Each line is an icon
