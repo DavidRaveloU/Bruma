@@ -524,6 +524,7 @@ const Entry kEntries[] = {
     {L"Bruma closed unexpectedly", L"Bruma가 예기치 않게 종료되었습니다"},
     {L"Click to report the problem", L"클릭하여 문제를 신고하세요"},
     {L"That path does not exist", L"해당 경로가 없습니다"},
+    {L"Keep the bar's side margins on maximised windows", L"최대화한 창에 막대의 좌우 여백 유지"},
 };
 
 } // namespace

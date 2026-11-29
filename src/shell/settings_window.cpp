@@ -218,6 +218,7 @@ void SettingsWindow::Impl::BuildPages() {
         {TrMark(L"Bar"), L"",
          {{Kind::Bar, L"", "", L"", {}, {}, 0, 0, L"", L"", kBarRowHeight},
           {Kind::Choice, TrMark(L"Space between the icons on the right"), "bar.spacing", L"", spacings},
+          {Kind::Toggle, TrMark(L"Keep the bar's side margins on maximised windows"), "bar.maximized_margin"},
           {Kind::Toggle, TrMark(L"Show the name of the app in focus"), "bar.app_name"},
           {Kind::Toggle, TrMark(L"Show the virtual desktop dots"), "bar.desktop_dots"}}},
         {TrMark(L"Control Center"), L"",

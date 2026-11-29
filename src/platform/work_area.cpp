@@ -6,6 +6,8 @@ namespace bruma::platform {
 
 namespace {
 
+int gSide = 0; // px kept free at each side of the primary work area
+
 bool PrimaryInfo(MONITORINFO& info) {
     info.cbSize = sizeof(info);
     return GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info) != FALSE;
@@ -17,6 +19,8 @@ bool SetPrimaryBottom(LONG bottom) {
     if (!PrimaryInfo(info)) return false;
     RECT want = info.rcWork;
     want.bottom = bottom;
+    want.left = info.rcMonitor.left + gSide;
+    want.right = info.rcMonitor.right - gSide;
     if (EqualRect(&want, &info.rcWork)) return false;
     // No SPIF_SENDCHANGE: the broadcast makes Explorer recompute and undo it.
     SystemParametersInfoW(SPI_SETWORKAREA, 0, &want, 0);
@@ -30,6 +34,16 @@ bool ReserveBottomOfPrimary(int px) {
     MONITORINFO info{};
     if (!PrimaryInfo(info)) return false;
     return SetPrimaryBottom(info.rcMonitor.bottom - px);
+}
+
+void SetPrimarySideMargins(int px) {
+    gSide = px > 0 ? px : 0;
+    ReapplySideMargins();
+}
+
+void ReapplySideMargins() {
+    MONITORINFO info{};
+    if (PrimaryInfo(info)) SetPrimaryBottom(info.rcWork.bottom);
 }
 
 void ReleaseBottomOfPrimary() {

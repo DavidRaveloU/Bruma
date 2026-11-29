@@ -40,6 +40,7 @@ const std::vector<SettingDef> kSchema = {
     {"wallpaper.dir", K::Text, "", "island", true},
     {"bar.icons", K::Text, "volume,network,mic,input,picker,bluetooth,battery,settings", "bar", true}, // the right pill, in order
     {"bar.spacing", K::Choice, "normal", "bar", true, 0, 0, "compact|normal|wide"},
+    {"bar.maximized_margin", K::Bool, "0", "bar", true}, // maximised windows keep the bar's side margins
     {"bar.app_name", K::Bool, "1", "bar", true},     // the name of the app in focus, in the left pill
     {"bar.desktop_dots", K::Bool, "1", "bar", true}, // the dots that show the virtual desktops
     // the tray choice is what the user picked on the bar

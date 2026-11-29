@@ -524,6 +524,7 @@ const Entry kEntries[] = {
     {L"Bruma closed unexpectedly", L"O Bruma foi fechado inesperadamente"},
     {L"Click to report the problem", L"Clique para relatar o problema"},
     {L"That path does not exist", L"Esse caminho não existe"},
+    {L"Keep the bar's side margins on maximised windows", L"Manter as margens laterais da barra em janelas maximizadas"},
 };
 
 } // namespace

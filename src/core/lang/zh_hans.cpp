@@ -524,6 +524,7 @@ const Entry kEntries[] = {
     {L"Bruma closed unexpectedly", L"Bruma 意外关闭"},
     {L"Click to report the problem", L"点击报告问题"},
     {L"That path does not exist", L"该路径不存在"},
+    {L"Keep the bar's side margins on maximised windows", L"最大化窗口保留与顶栏相同的左右边距"},
 };
 
 } // namespace

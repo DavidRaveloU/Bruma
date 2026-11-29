@@ -17,6 +17,7 @@
 #include "core/tray_choice.h"
 #include "gfx/device.h"
 #include "platform/appbar.h"
+#include "platform/work_area.h"
 #include "platform/audio.h"
 #include "platform/battery.h"
 #include "platform/desktops.h"
@@ -205,6 +206,14 @@ int WindowHeightPx(HWND hwnd) {
     UINT dpi = GetDpiForWindow(hwnd);
     if (dpi == 0) dpi = 96;
     return MulDiv(static_cast<int>(kWindowHeightDip), static_cast<int>(dpi), 96);
+}
+
+// Maximised windows stop the bar's side margin short of the screen edges, when the setting is on.
+void ApplyMaximizedMargin(HWND hwnd) {
+    UINT dpi = GetDpiForWindow(hwnd);
+    if (dpi == 0) dpi = 96;
+    const int px = MulDiv(static_cast<int>(bruma::ui::theme::BarMarginX), static_cast<int>(dpi), 96);
+    bruma::platform::SetPrimarySideMargins(gSettings.Bool("bar.maximized_margin") ? px : 0);
 }
 
 // A slot's pointer target in screen pixels; the bar window has no frame, so the
@@ -689,11 +698,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case WM_DISPLAYCHANGE:
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
         gWindowsTaskbar.ReclaimWorkArea();
+        ApplyMaximizedMargin(hwnd);
         Paint(hwnd);
         return 0;
     case WM_SETTINGCHANGE:
         // Explorer takes back the space of its hidden taskbar when the work area is recomputed.
-        if (wParam == SPI_SETWORKAREA) gWindowsTaskbar.ReclaimWorkArea();
+        if (wParam == SPI_SETWORKAREA) {
+            gWindowsTaskbar.ReclaimWorkArea();
+            platform::ReapplySideMargins();
+        }
         // Windows switched its light/dark setting.
         if (lParam && wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") == 0) ApplyTheme(hwnd);
         break;
@@ -704,6 +717,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         gSurface.Detach(gDevice);
         gPanels.HideAll();
         platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+        ApplyMaximizedMargin(hwnd);
         Paint(hwnd);
         return 0;
     }
@@ -733,10 +747,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (wParam) {
             gToastSuppressor.Shutdown();
             gDock.Stop();
+            platform::SetPrimarySideMargins(0);
             gWindowsTaskbar.Shutdown();
         }
         return 0;
     case WM_DESTROY:
+        platform::SetPrimarySideMargins(0);
         platform::UnregisterAppBar(hwnd);
         PostQuitMessage(0);
         return 0;
@@ -1087,6 +1103,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
 
     gBarWindow = hwnd;
+    ApplyMaximizedMargin(hwnd);
     gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"));
     gBar.SetSystemIcons(BarIcons(), BarIconGap());
     gBar.SetIslandEnabled(gSettings.Bool("island.enabled"));
@@ -1109,6 +1126,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         if (key == "bar.icons" || key == "bar.spacing") {
             if (gBar.SetSystemIcons(BarIcons(), BarIconGap())) Paint(hwnd);
         }
+        if (key == "bar.maximized_margin") ApplyMaximizedMargin(hwnd);
         if (key == "bar.app_name" || key == "bar.desktop_dots") {
             if (gBar.SetLeftItems(gSettings.Bool("bar.app_name"), gSettings.Bool("bar.desktop_dots"))) Paint(hwnd);
         }
