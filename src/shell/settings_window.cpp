@@ -9,11 +9,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <functional>
 #include <string>
 #include <vector>
 
+#include "bruma_version.h"
 #include "core/i18n.h"
+#include "core/release_info.h"
 #include "core/log.h"
 #include "core/system_icons.h"
 #include "platform/dialog_hook.h"
@@ -21,6 +24,7 @@
 #include "gfx/device.h"
 #include "gfx/surface.h"
 #include "platform/settings_store.h"
+#include "platform/update_check.h"
 #include "shell/popup_menu.h"
 #include "ui/primitives.h"
 #include "ui/theme.h"
@@ -40,6 +44,9 @@ constexpr float kHeight = 700.0f;
 constexpr float kCaption = 44.0f; // the strip that drags the window; it holds the minimise and close buttons
 constexpr UINT kWmCheckFocus = WM_APP + 1;
 constexpr UINT_PTR kFocusTimer = 1;
+constexpr UINT_PTR kUpdateTimer = 2; // looks at whether the update check has news, while the window is open
+constexpr float kUpdateTop = 64.0f;   // the card's title line, buttons included
+constexpr float kNotesMax = 260.0f;   // the changelog box never grows past this; the rest is clipped
 constexpr float kCloseSize = 28.0f; // the close button: small, in the corner
 constexpr float kSidebar = 200.0f;
 constexpr float kPad = 28.0f;
@@ -51,7 +58,7 @@ constexpr float kBarLine = 36.0f;
 constexpr float kBarRowHeight = kBarListTop + static_cast<float>(core::kSystemItemCount) * kBarLine + 12.0f;
 
 // Slider: an integer setting between `min` and `max`. Bar: the bar's preview with the list of right-pill icons.
-enum class Kind { Toggle, Choice, Button, Note, Slider, Bar };
+enum class Kind { Toggle, Choice, Button, Note, Slider, Bar, Updates };
 
 // The bar's right-pill icons, by the item index of core/system_icons.h.
 const wchar_t* const kIconLabels[core::kSystemItemCount] = {
@@ -98,7 +105,17 @@ struct SettingsWindow::Impl {
     gfx::Surface surface;
     PopupMenu menu;
     ComPtr<IDWriteFactory> dwrite;
-    ComPtr<IDWriteTextFormat> body, fine, title, icon;
+    ComPtr<IDWriteTextFormat> body, fine, title, icon, notesText;
+    platform::UpdateChecker* updates = nullptr;
+    platform::UpdateStatus status; // a snapshot taken when the window is drawn
+    unsigned seenRevision = 0;
+    std::wstring updateNote;       // what went wrong starting the installer
+    std::wstring NotesText() const {
+        std::wstring text;
+        for (const std::wstring& line : core::ReleaseNoteLines(status.release.notes)) text += (text.empty() ? L"" : L"\n") + line;
+        return text;
+    }
+    float NotesHeight() const;
     std::vector<Page> pages;
     int page = 0;
     int hoverPage = -1;
@@ -106,7 +123,8 @@ struct SettingsWindow::Impl {
     float scroll = 0.0f; // DIPs the rows are moved up; the wheel changes it, a page change resets it
     float maxScroll = 0.0f;
 
-    // part: 1 show or hide the icon in `slot`, 2 grab the icon in `slot` to drag it, 3 the slider's track
+    // part: 1 show or hide the icon in `slot`, 2 grab the icon in `slot` to drag it, 3 the slider's track,
+    // 4 "Check now", 5 "Update" (the Updates card)
     struct Hit {
         D2D1_RECT_F rect;
         int row;
@@ -134,7 +152,11 @@ struct SettingsWindow::Impl {
     void Paint();
     void Click(float x, float y);
     void Activate(int row, const D2D1_RECT_F& rect, int part = 0, int slot = 0);
-    float RowHeight(const Row& row) const { return row.height > 0.0f ? row.height : kRowHeight; }
+    float RowHeight(const Row& row) const {
+        if (row.kind == Kind::Updates) return status.available ? kUpdateTop + 28.0f + NotesHeight() + 18.0f : kUpdateTop + 4.0f;
+        return row.height > 0.0f ? row.height : kRowHeight;
+    }
+    void PaintUpdates(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
     void PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& area, const std::vector<int>& order);
     void PaintBarEditor(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex);
     int DragTarget(float listTop, size_t shownCount) const;
@@ -186,7 +208,6 @@ void SettingsWindow::Impl::BuildPages() {
         {TrMark(L"General"), L"",
          {{Kind::Choice, TrMark(L"Language"), "language", L"", languages},
           {Kind::Toggle, TrMark(L"Open these settings with Win+I"), "settings.win_i", L""},
-          {Kind::Toggle, TrMark(L"Check for updates"), "updates.check", TrMark(L"Applies after restarting Bruma")},
           {Kind::Button, TrMark(L"Restore default settings"), "", TrMark(L"Your pins and tray choices stay"), {},
            [store] { store->Reset(); }}}},
         {TrMark(L"Appearance"), L"", {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes}}},
@@ -245,6 +266,9 @@ void SettingsWindow::Impl::BuildPages() {
          {{Kind::Toggle, TrMark(L"Take Win+Shift+S"), "snip.intercept", L""},
           {Kind::Toggle, TrMark(L"Save screenshots to a file"), "snip.save", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Show a thumbnail after a screenshot"), "snip.thumbnail", TrMark(L"Applies after restarting Bruma")}}},
+        {TrMark(L"Updates"), L"\uE895",
+         {{Kind::Toggle, TrMark(L"Check for updates automatically"), "updates.check", TrMark(L"Every few hours, and a few minutes after Bruma starts")},
+          {Kind::Updates, L""}}},
     };
 }
 
@@ -327,6 +351,86 @@ void SettingsWindow::Impl::PaintBarPreview(ID2D1DeviceContext* c, ID2D1SolidColo
     }
 }
 
+std::wstring Widen(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
+
+// The changelog, as tall as its text wraps in the card (up to kNotesMax).
+float SettingsWindow::Impl::NotesHeight() const {
+    const std::wstring text = NotesText();
+    if (text.empty() || !dwrite || !notesText) return 40.0f;
+    ComPtr<IDWriteTextLayout> layout;
+    constexpr float kTextWidth = kWidth - kSidebar - 2 * kPad - 2 * 12.0f - 2 * 10.0f;
+    if (FAILED(dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), notesText.Get(), kTextWidth, 4000.0f, layout.GetAddressOf())))
+        return 40.0f;
+    DWRITE_TEXT_METRICS metrics{};
+    layout->GetMetrics(&metrics);
+    return std::min(kNotesMax, metrics.height + 20.0f);
+}
+
+// The Updates page's card: what the last check found, the buttons, and the changelog when there is something new.
+void SettingsWindow::Impl::PaintUpdates(ID2D1DeviceContext* c, ID2D1SolidColorBrush* b, const D2D1_RECT_F& r, int rowIndex) {
+    const auto mix = [](const D2D1_COLOR_F& color, float alpha) { return D2D1::ColorF(color.r, color.g, color.b, alpha); };
+    const auto fill = [&](const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color) {
+        b->SetColor(color);
+        c->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), b);
+    };
+    const std::wstring current = Widen(BRUMA_VERSION);
+    std::wstring headline, detail;
+    bool bad = false;
+    if (status.checking) {
+        headline = Tr(L"Checking for updates...");
+    } else if (status.available) {
+        headline = core::i18n::Format(Tr(L"Bruma {0} is available"), {Widen(status.release.tag.substr(status.release.tag.rfind('v') == 0 ? 1 : 0))});
+        detail = core::i18n::Format(Tr(L"You have version {0}"), {current});
+    } else if (status.failed) {
+        headline = Tr(L"Could not check for updates");
+        detail = Tr(L"Check your connection and try again");
+    } else if (status.checked) {
+        wchar_t when[16] = L"";
+        const std::time_t at = static_cast<std::time_t>(status.checkedAt);
+        std::tm local{};
+        if (localtime_s(&local, &at) == 0) wcsftime(when, 16, L"%H:%M", &local);
+        headline = Tr(L"Bruma is up to date");
+        detail = core::i18n::Format(Tr(L"Version {0}, checked at {1}"), {current, when});
+    } else {
+        headline = core::i18n::Format(Tr(L"Bruma {0}"), {current});
+        detail = Tr(L"Not checked yet");
+    }
+    if (!updateNote.empty()) {
+        detail = updateNote;
+        bad = true;
+    }
+
+    const float buttons = status.available ? 252.0f : 126.0f;
+    b->SetColor(th::Text);
+    Text(c, b, body.Get(), headline, D2D1::RectF(r.left + 16, r.top + 8, r.right - buttons - 8, r.top + 34));
+    b->SetColor(bad ? th::Danger : th::TextDim);
+    Text(c, b, fine.Get(), detail, D2D1::RectF(r.left + 16, r.top + 34, r.right - buttons - 8, r.top + 54));
+
+    // "Check now" is quiet; "Update" is the one thing to do when there is something new.
+    const D2D1_RECT_F check = D2D1::RectF(r.right - 16 - 110, r.top + 14, r.right - 16, r.top + 46);
+    fill(check, 8, mix(th::Ink, status.checking ? 0.05f : 0.10f));
+    b->SetColor(status.checking ? th::TextDim : th::Text);
+    Text(c, b, body.Get(), Tr(L"Check now"), check, DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (!status.checking) hits.push_back({check, rowIndex, 4});
+    if (status.available) {
+        const D2D1_RECT_F update = D2D1::RectF(check.left - 10 - 110, check.top, check.left - 10, check.bottom);
+        fill(update, 8, th::Accent);
+        b->SetColor(th::BarBg);
+        Text(c, b, body.Get(), Tr(L"Update"), update, DWRITE_TEXT_ALIGNMENT_CENTER);
+        hits.push_back({update, rowIndex, 5});
+
+        b->SetColor(th::TextDim);
+        Text(c, b, fine.Get(), Tr(L"What's new"), D2D1::RectF(r.left + 16, r.top + kUpdateTop + 2, r.right - 16, r.top + kUpdateTop + 24));
+        const D2D1_RECT_F box = D2D1::RectF(r.left + 12, r.top + kUpdateTop + 28, r.right - 12, r.bottom - 14);
+        fill(box, 8, mix(th::Ink, 0.06f));
+        std::wstring text = NotesText();
+        if (text.empty()) text = Tr(L"No release notes.");
+        b->SetColor(th::Text);
+        c->DrawText(text.c_str(), static_cast<UINT32>(text.size()), notesText.Get(),
+                    D2D1::RectF(box.left + 10, box.top + 10, box.right - 10, box.bottom - 10), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+}
+
 void SettingsWindow::Impl::Paint() {
     if (!device || !hwnd) return;
     RECT client{};
@@ -340,6 +444,8 @@ void SettingsWindow::Impl::Paint() {
     }
     hits.clear();
     items.clear();
+    if (updates) status = updates->Status();
+    seenRevision = status.revision;
     surface.Draw(*device, [&](ID2D1DeviceContext* c, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> brush;
         c->CreateSolidColorBrush(th::BarBg, brush.GetAddressOf());
@@ -390,12 +496,16 @@ void SettingsWindow::Impl::Paint() {
             const D2D1_RECT_F r = D2D1::RectF(kSidebar + kPad, y, width - kPad, y + rowHeight - 4);
             y += rowHeight;
             if (r.bottom < kTop - 6 || r.top > height) continue; // not on screen: no work, no hit
-            const bool plain = row.kind != Kind::Bar;
+            const bool plain = row.kind != Kind::Bar && row.kind != Kind::Updates;
             fill(r, 10, plain && static_cast<int>(i) == hoverRow ? th::HoverBg : th::GroupBg);
             if (r.bottom > kTop) hits.push_back({r, static_cast<int>(i)}); // a row scrolled out above is not clickable
 
             if (row.kind == Kind::Bar) {
                 PaintBarEditor(c, b, r, static_cast<int>(i));
+                continue;
+            }
+            if (row.kind == Kind::Updates) {
+                PaintUpdates(c, b, r, static_cast<int>(i));
                 continue;
             }
             const bool hasHint = row.hint && row.hint[0];
@@ -542,6 +652,13 @@ int SettingsWindow::Impl::DragTarget(float listTop, size_t shownCount) const {
 
 void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int part, int slot) {
     const Row& row = pages[static_cast<size_t>(page)].rows[static_cast<size_t>(rowIndex)];
+    if (row.kind == Kind::Updates) {
+        updateNote.clear();
+        if (part == 4 && updates) updates->CheckNow();
+        if (part == 5 && !platform::LaunchUpdater()) updateNote = Tr(L"The installer was not found next to Bruma");
+        Paint();
+        return;
+    }
     if (row.kind == Kind::Bar) {
         if (part != 1) return;
         std::vector<int> shown = ShownIcons();
@@ -703,8 +820,14 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         // Raising the window from the hotkey bounces the focus for an instant, so look again once it settles.
         if (LOWORD(wParam) == WA_INACTIVE && IsWindowVisible(window)) PostMessageW(window, kWmCheckFocus, 0, 0);
         return 0;
-    case kWmCheckFocus:
     case WM_TIMER:
+        if (wParam == kUpdateTimer) {
+            // The check runs on another thread: redraw when it has something new to show.
+            if (self->updates && IsWindowVisible(window) && self->updates->Status().revision != self->seenRevision) self->Paint();
+            return 0;
+        }
+        [[fallthrough]];
+    case kWmCheckFocus:
         // Its own dropdown takes the focus while it is open: that is not leaving. Look again when it closes.
         if (self->menu.Visible()) {
             SetTimer(window, kFocusTimer, 150, nullptr);
@@ -841,9 +964,12 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
         !impl_->Format(impl_->body, th::UiFont, 13.5f, DWRITE_FONT_WEIGHT_NORMAL) ||
         !impl_->Format(impl_->fine, th::UiFont, 11.5f, DWRITE_FONT_WEIGHT_NORMAL) ||
         !impl_->Format(impl_->title, th::UiFont, 24.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD) ||
-        !impl_->Format(impl_->icon, th::IconFont, 15.0f, DWRITE_FONT_WEIGHT_NORMAL)) {
+        !impl_->Format(impl_->icon, th::IconFont, 15.0f, DWRITE_FONT_WEIGHT_NORMAL) ||
+        !impl_->Format(impl_->notesText, th::UiFont, 12.5f, DWRITE_FONT_WEIGHT_NORMAL)) {
         return false;
     }
+    impl_->notesText->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    impl_->notesText->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
     impl_->icon->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     SyncDialogs(settings);
     impl_->BuildPages();
@@ -869,11 +995,14 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
                                   work.left + (work.right - work.left - w) / 2, work.top + (work.bottom - work.top - h) / 2, w, h,
                                   nullptr, nullptr, instance, impl_.get());
     if (!impl_->hwnd) return false;
+    SetTimer(impl_->hwnd, kUpdateTimer, 400, nullptr);
     const int round = 2; // DWMWCP_ROUND
     DwmSetWindowAttribute(impl_->hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
     Repaint();
     return true;
 }
+
+void SettingsWindow::SetUpdates(platform::UpdateChecker* updates) { impl_->updates = updates; }
 
 void SettingsWindow::Repaint() {
     if (!impl_->hwnd) return;

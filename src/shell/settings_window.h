@@ -10,6 +10,10 @@ namespace bruma::platform {
 class SettingsStore;
 }
 
+namespace bruma::platform {
+class UpdateChecker;
+}
+
 namespace bruma::shell {
 
 // The settings window (Win+I): a sidebar of pages and, beside it, one row per preference of the page.
@@ -26,6 +30,8 @@ public:
     SettingsWindow& operator=(const SettingsWindow&) = delete;
 
     bool Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStore& settings);
+    // Where the Updates page reads what was found, and what its "Check now" asks. May be null.
+    void SetUpdates(platform::UpdateChecker* updates);
     void Stop();
 
     // Opens the window, or closes it when it is already the open one.

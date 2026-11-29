@@ -4,6 +4,7 @@
 #include <shellapi.h>
 
 #include <chrono>
+#include <ctime>
 
 #include "bruma_version.h"
 #include "core/log.h"
@@ -38,10 +39,23 @@ void UpdateChecker::Stop() {
     if (thread_.joinable()) thread_.join();
 }
 
+void UpdateChecker::SetAutomatic(bool on) {
+    {
+        std::lock_guard<std::mutex> guard(lock_);
+        if (automatic_ == on) return;
+        automatic_ = on;
+        if (on && !status_.checked) now_ = true; // just switched on and never looked: look now
+    }
+    wake_.notify_all();
+}
+
 void UpdateChecker::CheckNow() {
     {
         std::lock_guard<std::mutex> guard(lock_);
+        if (status_.checking) return; // one request at a time
         now_ = true;
+        status_.checking = true;
+        ++status_.revision;
     }
     wake_.notify_all();
 }
@@ -77,13 +91,28 @@ void UpdateChecker::Run() {
             std::unique_lock<std::mutex> guard(lock_);
             wake_.wait_for(guard, wait, [this] { return stop_ || now_; });
             if (stop_) return;
+            const bool asked = now_;
             now_ = false;
+            if (!asked && !automatic_) {
+                wait = std::chrono::duration_cast<std::chrono::seconds>(kInterval); // off: only a manual check looks
+                continue;
+            }
+            status_.checking = true;
+            ++status_.revision;
         }
         UpdateStatus found;
         const bool ok = Fetch(found);
         {
             std::lock_guard<std::mutex> guard(lock_);
-            if (ok) status_ = found;
+            const unsigned revision = status_.revision + 1;
+            if (ok) {
+                status_ = found;
+                status_.checkedAt = static_cast<long long>(std::time(nullptr));
+            } else {
+                status_.failed = true; // what was known before stays
+            }
+            status_.checking = false;
+            status_.revision = revision;
         }
         if (ok && found.available) {
             core::Log(L"updates: %hs is available (running %hs)", found.release.tag.c_str(), BRUMA_VERSION);

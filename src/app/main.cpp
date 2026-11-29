@@ -1073,6 +1073,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             key == "*") {
             PostMessageW(hwnd, kWmApplyHotkeys, 0, 0); // the listener may run on the settings thread
         }
+        if (key == "updates.check" || key == "*") gUpdates.SetAutomatic(gSettings.Bool("updates.check"));
         if (key == "explorer.view") gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
         if (key == "island.enabled" && gBar.SetIslandEnabled(gSettings.Bool("island.enabled"))) Paint(hwnd);
         if (key == "notice.seconds") gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
@@ -1112,9 +1113,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (gSettings.Bool("explorer.take_folders")) {
         gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
     }
-    if (gSettings.Bool("updates.check")) gUpdates.Start();
+    gUpdates.SetAutomatic(gSettings.Bool("updates.check")); // a manual check works with it off
+    gUpdates.Start();
     gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"));
     gSnipHotkey = gSnip.Start(instance);
+    gSettingsWindow.SetUpdates(&gUpdates);
     if (!gSettingsWindow.Start(instance, gDevice, gSettings)) core::Log(L"app: settings window start failed");
     // Win tap -> Spotlight, Win+E -> the file explorer, Win+I -> these settings, Win+Shift+S -> the snip
     // tool; each switch (`spotlight.win_key`, `explorer.win_e`, `settings.win_i`, `snip.intercept`) gives

@@ -86,6 +86,20 @@ void RunUpdateTests() {
         CHECK(!ParseRelease(Release() + " trailing", none));
         CHECK(none.tag.empty());
     }
+    // Release notes become plain lines: headings and marks go, bullets get a dot, blank runs collapse.
+    {
+        const auto lines = ReleaseNoteLines("## What's new\r\n\r\n\r\n- **feat**: a `thing`\n* fix: \xC3\xA9\n\nplain\n\n");
+        CHECK(lines.size() == 6);
+        CHECK(lines[0] == L"What's new");
+        CHECK(lines[1].empty());
+        CHECK(lines[2] == L"\u2022 feat: a thing");
+        CHECK(lines[3] == L"\u2022 fix: \u00E9");
+        CHECK(lines[4].empty());
+        CHECK(lines[5] == L"plain");
+        CHECK(ReleaseNoteLines("").empty());
+        CHECK(ReleaseNoteLines("\n \n").empty());
+        CHECK(ReleaseNoteLines("a - b *c*").front() == L"a - b *c*"); // a dash inside a line is not a bullet
+    }
     // Digests: GitHub's "sha256:" prefix, either case, exactly 64 digits.
     CHECK(NormaliseSha256(kDigest) == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     CHECK(NormaliseSha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef").size() == 64);
