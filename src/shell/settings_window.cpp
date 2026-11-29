@@ -30,7 +30,7 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"BrumaSettingsWindow";
 constexpr float kWidth = 780.0f;
-constexpr float kHeight = 520.0f;
+constexpr float kHeight = 660.0f; // fits the longest page (Island) without scrolling
 constexpr float kSidebar = 200.0f;
 constexpr float kPad = 28.0f;
 constexpr float kRowHeight = 50.0f;
@@ -115,7 +115,12 @@ void SettingsWindow::Impl::BuildPages() {
            [store] { store->Reset(); }}}},
         {TrMark(L"Appearance"), L"", {{Kind::Choice, TrMark(L"Theme"), "appearance.theme", L"", themes}}},
         {TrMark(L"Island"), L"",
-         {{Kind::Toggle, TrMark(L"Lyrics in the bar"), "lyrics", TrMark(L"Applies after restarting Bruma")},
+         {{Kind::Toggle, TrMark(L"Media tab"), "island.media", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Weather tab"), "island.weather", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Timers tab"), "island.timers", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Clipboard tab"), "island.clipboard", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Wallpaper tab"), "island.wallpaper", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Lyrics in the bar"), "lyrics", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Microphone indicator"), "mic.dot", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Weather"), "weather", TrMark(L"Applies after restarting Bruma")},
           {Kind::Toggle, TrMark(L"Notice when something is copied"), "notice.clipboard"},

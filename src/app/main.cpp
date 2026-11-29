@@ -962,12 +962,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         !gWallpaperPage.Create(gIslandPanel.Factory(), gWallpapers)) {
         core::Log(L"app: island panel create failed");
     }
-    gIslandPanel.AddPage(gMediaPage);
+    // The user may drop pages in the settings; with all of them off the island would be empty, so Media stays.
+    const bool anyPage = gSettings.Bool("island.weather") || gSettings.Bool("island.timers") ||
+                         gSettings.Bool("island.clipboard") || gSettings.Bool("island.wallpaper");
+    if (gSettings.Bool("island.media") || !anyPage) gIslandPanel.AddPage(gMediaPage);
     // The weather before the timers; a running timer still opens first, being live.
-    gIslandPanel.AddPage(gWeatherPage);
-    gIslandPanel.AddPage(gTimerPage);
-    gIslandPanel.AddPage(gClipboardPage);
-    gIslandPanel.AddPage(gWallpaperPage);
+    if (gSettings.Bool("island.weather")) gIslandPanel.AddPage(gWeatherPage);
+    if (gSettings.Bool("island.timers")) gIslandPanel.AddPage(gTimerPage);
+    if (gSettings.Bool("island.clipboard")) gIslandPanel.AddPage(gClipboardPage);
+    if (gSettings.Bool("island.wallpaper")) gIslandPanel.AddPage(gWallpaperPage);
     gPanels.Register(Slot::Island, gIslandPanel);
 
     // Only the length is logged: what was copied stays out of the log.

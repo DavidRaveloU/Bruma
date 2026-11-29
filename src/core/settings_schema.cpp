@@ -22,6 +22,11 @@ const std::vector<SettingDef> kSchema = {
     {"lyrics", K::Bool, "1", "island", true},
     {"lyrics.offset", K::Int, "0", "island", true, -10000, 10000},
     {"weather", K::Bool, "1", "island", true},
+    {"island.media", K::Bool, "1", "island", true}, // the pages of the expanded island
+    {"island.weather", K::Bool, "1", "island", true},
+    {"island.timers", K::Bool, "1", "island", true},
+    {"island.clipboard", K::Bool, "1", "island", true},
+    {"island.wallpaper", K::Bool, "1", "island", true},
     {"notice.clipboard", K::Bool, "1", "island", true}, // the collapsed island says "Copied"
     {"notice.drives", K::Bool, "1", "island", true},    // a drive or USB stick connected or removed
     {"notice.bluetooth", K::Bool, "1", "island", true}, // a Bluetooth device connected or lost
