@@ -120,7 +120,7 @@ struct SettingsWindow::Impl {
     std::function<void()> onReport;
     std::function<void()> onTour;
     std::function<std::wstring(const std::wstring&, HWND)> chooseFolder;
-    std::atomic<bool> choosing{false}; // the chooser is open: Settings is away until it closes
+    std::atomic<bool> choosing{false}; // the chooser is open: Settings stays up, disabled, behind it
     unsigned seenRevision = 0;
     std::wstring updateNote;       // what went wrong starting the installer
     std::wstring NotesText() const {
@@ -214,8 +214,9 @@ std::string ToUtf8(const std::wstring& wide) {
 void SettingsWindow::Impl::BrowseScreenshotsFolder() {
     if (chooseFolder) {
         if (choosing.exchange(true)) return;
+        EnableWindow(hwnd, FALSE); // Settings and the chooser act as one window: nothing here works until it closes
         std::thread([this, window = hwnd] {
-            const std::wstring chosen = chooseFolder(FromUtf8(settings->Text("snip.folder")), nullptr);
+            const std::wstring chosen = chooseFolder(FromUtf8(settings->Text("snip.folder")), window);
             if (!chosen.empty()) settings->Set("snip.folder", ToUtf8(chosen));
             choosing = false;
             PostMessageW(window, kWmFolderChosen, 0, 0);
@@ -1121,13 +1122,15 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
             return 0;
         }
         KillTimer(window, kFocusTimer);
-        if (GetForegroundWindow() != window && IsWindowVisible(window)) ShowWindow(window, SW_HIDE);
+        if (!self->choosing && GetForegroundWindow() != window && IsWindowVisible(window)) ShowWindow(window, SW_HIDE);
         return 0;
-    case kWmFolderChosen: // Settings went away behind the chooser: bring it back with the new folder
+    case kWmFolderChosen: // the chooser closed: Settings is itself again, with the new folder
+        EnableWindow(window, TRUE);
         self->BuildPages();
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-        self->Paint();
+        if (IsWindowVisible(window)) {
+            SetForegroundWindow(window);
+            self->Paint();
+        }
         return 0;
     case WM_MOUSEMOVE: {
         float x, y;

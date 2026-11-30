@@ -2026,6 +2026,11 @@ struct Explorer::Impl {
         const HWND owner = reinterpret_cast<HWND>(static_cast<UINT_PTR>(r.owner));
         if (r.owner && IsWindow(owner)) {
             SetWindowLongPtrW(w.hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+            // An owned window sits above its owner only among windows of the same band: over a topmost owner
+            // (Bruma's settings) it has to be topmost too, or it opens behind it.
+            if (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) {
+                SetWindowPos(w.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
             SetTimer(w.hwnd, kOwnerTimer, 500, nullptr);
         }
         if (!r.title.empty()) SetWindowTextW(w.hwnd, r.title.c_str());
