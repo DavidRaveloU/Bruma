@@ -192,6 +192,7 @@ constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr UINT kWmApplyHotkeys = WM_APP + 3; // a shortcut switch changed: rebuild the table
 constexpr UINT kWmApplyDock = WM_APP + 4;    // dock.enabled changed: start or stop the Dock
 constexpr UINT kWmApplyFolders = WM_APP + 7; // explorer.take_folders changed
+constexpr ULONG_PTR kCopyOpenFolder = 0x42464F31; // WM_COPYDATA from `Bruma.exe --open`: a folder to open
 constexpr UINT kWmCloseApp = WM_APP + 6;     // wParam: 1 closes Bruma and opens it again
 constexpr UINT kWmApplyBar = WM_APP + 5;     // bar.enabled changed: show or hide the bar
 constexpr int kHotkeySnip = 1;
@@ -905,6 +906,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case kWmApplyFolders:
         ApplyFolders();
         return 0;
+    case WM_COPYDATA: {
+        const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
+        if (!data || data->dwData != kCopyOpenFolder || !data->lpData) return FALSE;
+        const std::wstring folder(static_cast<const wchar_t*>(data->lpData), data->cbData / sizeof(wchar_t));
+        // A browser's "Show in folder" waits 20 s for an Explorer window that never comes, fails, and then opens the folder
+        // a second time: the same folder again within that window is that retry, not a new request.
+        static std::wstring lastFolder;
+        static ULONGLONG lastAt = 0;
+        const ULONGLONG now = GetTickCount64();
+        const bool retry = folder == lastFolder && now - lastAt < 30000;
+        core::Log(L"folder verb: %ls%ls", folder.c_str(), retry ? L" (a retry, ignored)" : L"");
+        lastFolder = folder;
+        lastAt = now;
+        if (!retry) gExplorer.Open(folder);
+        return TRUE;
+    }
     case kWmCloseApp:
         CloseBruma(hwnd, wParam != 0);
         return 0;
@@ -949,13 +966,13 @@ int RunOpen() {
     }
     LocalFree(argv);
     if (folder.empty()) return 2;
-    // SHOpenFolderAndSelectItems (a browser's "Show in folder") waits for a real Explorer window to appear and gives up after
-    // 20 s otherwise, so a running Bruma gets one that FolderHandoff then takes over, selection included.
-    std::wstring command = L"explorer.exe \"" + folder + L"\"";
-    if (!FindWindowW(kClassName, nullptr)) {
-        command = core::ExpandVerbCommand(platform::ReplacedFolderCommand(), folder);
-        if (command.empty()) command = L"explorer.exe \"" + folder + L"\"";
+    if (HWND running = FindWindowW(kClassName, nullptr)) {
+        COPYDATASTRUCT data{kCopyOpenFolder, static_cast<DWORD>(folder.size() * sizeof(wchar_t)), folder.data()};
+        DWORD_PTR result = 0;
+        if (SendMessageTimeoutW(running, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, 3000, &result) && result) return 0;
     }
+    std::wstring command = core::ExpandVerbCommand(platform::ReplacedFolderCommand(), folder);
+    if (command.empty()) command = L"explorer.exe \"" + folder + L"\"";
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION started{};
     if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &started)) return 3;
