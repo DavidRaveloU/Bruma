@@ -10,7 +10,7 @@ const std::vector<TourStep>& TourSteps() {
 
 const std::vector<const char*>& TourKeys(TourStep step) {
     static const std::vector<const char*> none;
-    static const std::vector<const char*> bar = {"bar.icons", "bar.spacing", "bar.app_name", "bar.desktop_dots"};
+    static const std::vector<const char*> bar = {"bar.enabled", "bar.icons", "bar.spacing", "bar.app_name", "bar.desktop_dots"};
     static const std::vector<const char*> dock = {"dock.enabled", "dock.size", "dock.magnify"};
     static const std::vector<const char*> island = {"island.enabled", "island.media",     "island.weather",
                                                     "island.timers",  "island.clipboard", "island.wallpaper"};

@@ -10,11 +10,11 @@ void RunTourTests() {
     CHECK(steps.size() == 7 && steps.front() == TourStep::Welcome && steps.back() == TourStep::Finish);
     CHECK(TourKeys(TourStep::Welcome).empty());
 
-    // Every key a step offers is a real setting that a change can write; the bar has no on/off key.
+    // Every key a step offers is a real setting that a change can write.
     for (const TourStep step : steps) {
         for (const char* key : TourKeys(step)) CHECK(FindSetting(key) != nullptr);
     }
-    CHECK(FindSetting("bar.enabled") == nullptr);
+    CHECK(FindSetting("bar.enabled") != nullptr);
 
     // The tour is a setting that is saved, off until it is finished.
     const SettingDef* done = FindSetting("tour.done");

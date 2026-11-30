@@ -185,6 +185,7 @@ constexpr UINT kLyricFrameMs = 16;
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr UINT kWmApplyHotkeys = WM_APP + 3; // a shortcut switch changed: rebuild the table
 constexpr UINT kWmApplyDock = WM_APP + 4;    // dock.enabled changed: start or stop the Dock
+constexpr UINT kWmApplyBar = WM_APP + 5;     // bar.enabled changed: show or hide the bar
 constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
 constexpr int kHotkeyWinE = 3;
@@ -222,7 +223,30 @@ void ApplyMaximizedMargin(HWND hwnd) {
     UINT dpi = GetDpiForWindow(hwnd);
     if (dpi == 0) dpi = 96;
     const int px = MulDiv(static_cast<int>(bruma::ui::theme::BarMarginX), static_cast<int>(dpi), 96);
-    bruma::platform::SetPrimarySideMargins(gSettings.Bool("bar.maximized_margin") ? px : 0);
+    bruma::platform::SetPrimarySideMargins(gSettings.Bool("bar.enabled") && gSettings.Bool("bar.maximized_margin") ? px : 0);
+}
+
+void Paint(HWND hwnd);
+
+// The strip the bar reserves at the top: only while the bar is on.
+void ReserveBar(HWND hwnd) {
+    if (gSettings.Bool("bar.enabled")) bruma::platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+}
+
+// Shows or hides the bar and gives or takes its strip at the top. The window itself stays, because it also hosts
+// the timers, the tray and the hotkeys. Register and Unregister are tolerant of being repeated.
+void ApplyBar(HWND hwnd) {
+    if (gSettings.Bool("bar.enabled")) {
+        if (!bruma::platform::RegisterAppBar(hwnd)) bruma::core::Log(L"app: appbar registration failed");
+        bruma::platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+        if (!gHiddenForFullscreen) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        Paint(hwnd);
+    } else {
+        gPanels.HideAll();
+        ShowWindow(hwnd, SW_HIDE);
+        bruma::platform::UnregisterAppBar(hwnd);
+    }
+    ApplyMaximizedMargin(hwnd);
 }
 
 // A slot's pointer target in screen pixels; the bar window has no frame, so the
@@ -360,6 +384,7 @@ void UpdateForFullscreen(HWND hwnd) {
         return;
     }
 
+    if (!gSettings.Bool("bar.enabled")) return; // the bar is off: nothing comes back
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -525,6 +550,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case kWmApplyHotkeys:
         ApplyHotkeys(hwnd);
         return 0;
+    case kWmApplyBar:
+        ApplyBar(hwnd);
+        return 0;
     case kWmApplyDock:
         // The Windows taskbar is hidden only while the Dock replaces it. Init, Start, Stop and Shutdown are all
         // no-ops when already in that state, so the switch can flip as often as it likes.
@@ -580,7 +608,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case platform::kAppBarMessage:
         switch (lParam) {
         case ABN_POSCHANGED:
-            platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+            ReserveBar(hwnd);
             Paint(hwnd);
             break;
         case ABN_FULLSCREENAPP:
@@ -768,7 +796,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         return 0;
     }
     case WM_DISPLAYCHANGE:
-        platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+        ReserveBar(hwnd);
         gWindowsTaskbar.ReclaimWorkArea();
         ApplyMaximizedMargin(hwnd);
         Paint(hwnd);
@@ -788,7 +816,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                      target->bottom - target->top, SWP_NOZORDER | SWP_NOACTIVATE);
         gSurface.Detach(gDevice);
         gPanels.HideAll();
-        platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+        ReserveBar(hwnd);
         ApplyMaximizedMargin(hwnd);
         Paint(hwnd);
         return 0;
@@ -1187,6 +1215,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
+        if (key == "bar.enabled") PostMessageW(hwnd, kWmApplyBar, 0, 0); // the listener may run on the settings thread
         if (key == "dock.enabled") PostMessageW(hwnd, kWmApplyDock, 0, 0); // the listener may run on the settings thread
         if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator") gDock.Reload();
         if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "spotlight.enabled" ||
@@ -1218,11 +1247,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             bruma::platform::InvalidateOwnWindows();
         }
     });
-    if (!platform::RegisterAppBar(hwnd)) core::Log(L"app: appbar registration failed");
-    platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
-
-    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-    Paint(hwnd);
+    ApplyBar(hwnd);
     SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
     // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
     gPicker.Start(instance);

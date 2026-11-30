@@ -546,7 +546,6 @@ const Entry kEntries[] = {
     {L"Skip", L"跳过"},
     {L"Finish", L"完成"},
     {L"The bar sits at the top of the screen. Choose what it shows.", L"栏位于屏幕顶部。选择它显示的内容。"},
-    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"程序坞放置你固定的和正在运行的应用。显示或隐藏它需要重启 Bruma 后生效。"},
     {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"栏中间的灵动岛显示通知、音乐等内容。其标签页需要重启 Bruma 后生效。"},
     {L"Spotlight and Explorer", L"Spotlight 和资源管理器"},
     {L"Choose which Windows shortcuts Bruma takes over.", L"选择由 Bruma 接管的 Windows 快捷键。"},
@@ -568,6 +567,8 @@ const Entry kEntries[] = {
     {L"Use Ctrl, Alt or Win plus a key", L"请使用 Ctrl、Alt 或 Win 加一个键"},
     {L"Turn off 'Open with the Windows key' to use a shortcut", L"关闭“使用 Windows 键打开”后才能使用快捷键"},
     {L"Replaces Windows Search", L"替代 Windows 搜索"},
+    {L"Show the bar", L"显示栏"},
+    {L"The dock holds your pinned and running apps.", L"程序坞显示你固定的和正在运行的应用。"},
 };
 
 } // namespace

@@ -42,6 +42,7 @@ const std::vector<SettingDef> kSchema = {
     {"weather.lat", K::Text, "", "island", true},
     {"weather.lon", K::Text, "", "island", true},
     {"wallpaper.dir", K::Text, "", "island", true},
+    {"bar.enabled", K::Bool, "1", "bar", true},       // the bar itself; off hides it and gives its strip back
     {"bar.icons", K::Text, "volume,network,mic,input,picker,bluetooth,battery,settings", "bar", true}, // the right pill, in order
     {"bar.spacing", K::Choice, "normal", "bar", true, 0, 0, "compact|normal|wide"},
     {"bar.maximized_margin", K::Bool, "0", "bar", true}, // maximised windows keep the bar's side margins

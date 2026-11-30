@@ -323,7 +323,7 @@ void TourWindow::Impl::Paint() {
             break;
         case TourStep::Dock:
             heading = Tr(L"Dock");
-            blurb = Tr(L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.");
+            blurb = Tr(L"The dock holds your pinned and running apps.");
             break;
         case TourStep::Island:
             heading = Tr(L"Island");

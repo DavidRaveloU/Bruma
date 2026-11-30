@@ -546,7 +546,6 @@ const Entry kEntries[] = {
     {L"Skip", L"スキップ"},
     {L"Finish", L"完了"},
     {L"The bar sits at the top of the screen. Choose what it shows.", L"バーは画面の上部に表示されます。表示する内容を選びましょう。"},
-    {L"The dock holds your pinned and running apps. Showing or hiding it applies after restarting Bruma.", L"Dockにはピン留めしたアプリと実行中のアプリが並びます。表示の切り替えはBrumaの再起動後に反映されます。"},
     {L"The island in the middle of the bar shows notices, music and more. Its tabs apply after restarting Bruma.", L"バーの中央にあるアイランドには、通知や音楽などが表示されます。タブの変更はBrumaの再起動後に反映されます。"},
     {L"Spotlight and Explorer", L"SpotlightとExplorer"},
     {L"Choose which Windows shortcuts Bruma takes over.", L"Brumaが引き継ぐWindowsのショートカットを選びます。"},
@@ -568,6 +567,8 @@ const Entry kEntries[] = {
     {L"Use Ctrl, Alt or Win plus a key", L"Ctrl、Alt、Win のいずれかとキーを組み合わせてください"},
     {L"Turn off 'Open with the Windows key' to use a shortcut", L"ショートカットを使うには「Windows キーで開く」をオフにしてください"},
     {L"Replaces Windows Search", L"Windows の検索を置き換えます"},
+    {L"Show the bar", L"バーを表示"},
+    {L"The dock holds your pinned and running apps.", L"Dock には、ピン留めしたアプリと実行中のアプリが並びます。"},
 };
 
 } // namespace
