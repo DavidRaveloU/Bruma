@@ -4,8 +4,11 @@
 #include <dwmapi.h>
 #include <dwrite.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 
+#include <atomic>
 #include <cstring>
+#include <thread>
 #include <windowsx.h>
 #include <wrl/client.h>
 
@@ -46,6 +49,7 @@ constexpr float kWidth = 780.0f;
 constexpr float kHeight = 700.0f;
 constexpr float kCaption = 44.0f; // the strip that drags the window; it holds the minimise and close buttons
 constexpr UINT kWmCheckFocus = WM_APP + 1;
+constexpr UINT kWmFolderChosen = WM_APP + 2; // the screenshots folder was set from another thread: show it
 constexpr UINT_PTR kFocusTimer = 1;
 constexpr UINT_PTR kUpdateTimer = 2; // looks at whether the update check has news, while the window is open
 constexpr float kUpdateTop = 64.0f;   // the card's title line, buttons included
@@ -115,6 +119,8 @@ struct SettingsWindow::Impl {
     platform::UpdateStatus status; // a snapshot taken when the window is drawn
     std::function<void()> onReport;
     std::function<void()> onTour;
+    std::function<std::wstring(const std::wstring&, HWND)> chooseFolder;
+    std::atomic<bool> choosing{false}; // the chooser is open: Settings is away until it closes
     unsigned seenRevision = 0;
     std::wstring updateNote;       // what went wrong starting the installer
     std::wstring NotesText() const {
@@ -155,6 +161,8 @@ struct SettingsWindow::Impl {
     bool dragMoved = false;
 
     void BuildPages();
+    void BrowseScreenshotsFolder();
+    std::wstring screenshotsHint; // the current folder, shown under its row
     float Dpi() const { return GetDpiForWindow(hwnd) / 96.0f * 96.0f; }
     void Paint();
     void Click(float x, float y);
@@ -188,7 +196,53 @@ std::vector<int> SettingsWindow::Impl::ShownIcons() const {
     return shown.empty() ? core::ParseSystemIcons(core::DefaultSystemIcons()) : shown;
 }
 
+std::wstring FromUtf8(const std::string& utf8) {
+    const int n = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0);
+    std::wstring out(n > 1 ? n - 1 : 0, L' ');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, out.data(), n);
+    return out;
+}
+
+std::string ToUtf8(const std::wstring& wide) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string out(n > 1 ? n - 1 : 0, ' ');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+// Asks for a folder with the common dialog, which is Bruma's own explorer when that is what Open and Save use.
+void SettingsWindow::Impl::BrowseScreenshotsFolder() {
+    if (chooseFolder) {
+        if (choosing.exchange(true)) return;
+        std::thread([this, window = hwnd] {
+            const std::wstring chosen = chooseFolder(FromUtf8(settings->Text("snip.folder")), nullptr);
+            if (!chosen.empty()) settings->Set("snip.folder", ToUtf8(chosen));
+            choosing = false;
+            PostMessageW(window, kWmFolderChosen, 0, 0);
+        }).detach();
+        return;
+    }
+    ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.GetAddressOf())))) return;
+    DWORD options = 0;
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    dialog->SetTitle(Tr(L"Screenshots folder"));
+    if (FAILED(dialog->Show(hwnd))) return; // cancelled
+    ComPtr<IShellItem> item;
+    PWSTR path = nullptr;
+    if (FAILED(dialog->GetResult(item.GetAddressOf())) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return;
+    const std::string utf8 = ToUtf8(path);
+    CoTaskMemFree(path);
+    if (utf8.empty()) return;
+    settings->Set("snip.folder", utf8);
+    BuildPages();
+    Paint();
+}
+
 void SettingsWindow::Impl::BuildPages() {
+    const std::string folder = settings->Text("snip.folder");
+    screenshotsHint = folder.empty() ? Tr(L"The Screenshots folder in Pictures, like Windows") : FromUtf8(folder);
     const auto languages = [] {
         std::vector<Choice> out{{"system", Tr(L"Use the system language")}};
         for (const core::i18n::Language& language : core::i18n::Languages()) {
@@ -209,6 +263,9 @@ void SettingsWindow::Impl::BuildPages() {
     const auto explorerViews = [] {
         return std::vector<Choice>{{"details", Tr(L"Details")}, {"icons", Tr(L"Icons")}, {"large", Tr(L"Large icons")},
                                    {"xl", Tr(L"Extra large")}, {"carousel", Tr(L"Carousel")}};
+    };
+    const auto startPlaces = [] {
+        return std::vector<Choice>{{"home", Tr(L"Home")}, {"thispc", Tr(L"This PC")}};
     };
     const auto dialogScopes = [] {
         return std::vector<Choice>{{"listed", Tr(L"Only the listed ones")}, {"all", Tr(L"Every program")}};
@@ -307,6 +364,8 @@ void SettingsWindow::Impl::BuildPages() {
          {{Kind::Toggle, TrMark(L"Open the file explorer with Win+E"), "explorer.win_e", L""},
           {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", TrMark(L"Applies after restarting Bruma")},
           {Kind::Choice, TrMark(L"New windows and tabs open as"), "explorer.view", L"", explorerViews},
+          {Kind::Toggle, TrMark(L"Reopen where I left off"), "explorer.restore_session", TrMark(L"Off starts a fresh window each time")},
+          {Kind::Choice, TrMark(L"A fresh window opens on"), "explorer.start_at", L"", startPlaces, {}, 0, 0, L"", L"", 0.0f, "", "explorer.restore_session"},
           {Kind::Toggle, TrMark(L"Use Bruma's explorer in Open and Save dialogs"), "explorer.dialogs", TrMark(L"Hold Shift on a dialog for the system one")},
           {Kind::Choice, TrMark(L"Programs that use it"), "explorer.dialog_scope", L"", dialogScopes},
           {Kind::Button, TrMark(L"List of programs"), "", TrMark(L"One program per line; a leading minus leaves one out"), {},
@@ -315,6 +374,7 @@ void SettingsWindow::Impl::BuildPages() {
         {TrMark(L"Screenshots"), L"",
          {{Kind::Toggle, TrMark(L"Take Win+Shift+S"), "snip.intercept", L""},
           {Kind::Toggle, TrMark(L"Save screenshots to a file"), "snip.save", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Button, TrMark(L"Screenshots folder"), "", screenshotsHint.c_str(), {}, [this] { BrowseScreenshotsFolder(); }, 0, 0, L"", TrMark(L"Browse")},
           {Kind::Toggle, TrMark(L"Show a thumbnail after a screenshot"), "snip.thumbnail", TrMark(L"Applies after restarting Bruma")}}},
         {TrMark(L"Updates"), L"\uE895",
          {{Kind::Toggle, TrMark(L"Check for updates automatically"), "updates.check", TrMark(L"Every few hours, and a few minutes after Bruma starts")},
@@ -1063,6 +1123,12 @@ LRESULT CALLBACK SettingsWindow::Impl::WndProc(HWND window, UINT message, WPARAM
         KillTimer(window, kFocusTimer);
         if (GetForegroundWindow() != window && IsWindowVisible(window)) ShowWindow(window, SW_HIDE);
         return 0;
+    case kWmFolderChosen: // Settings went away behind the chooser: bring it back with the new folder
+        self->BuildPages();
+        ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+        self->Paint();
+        return 0;
     case WM_MOUSEMOVE: {
         float x, y;
         dip(lParam, x, y);
@@ -1237,6 +1303,10 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
 }
 
 void SettingsWindow::SetReportHandler(std::function<void()> handler) { impl_->onReport = std::move(handler); }
+
+void SettingsWindow::SetFolderChooser(std::function<std::wstring(const std::wstring&, HWND)> chooser) {
+    impl_->chooseFolder = std::move(chooser);
+}
 
 void SettingsWindow::SetTourHandler(std::function<void()> handler) { impl_->onTour = std::move(handler); }
 

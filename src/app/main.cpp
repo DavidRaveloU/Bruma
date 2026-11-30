@@ -48,6 +48,8 @@
 #include "shell/wallpaper_page.h"
 #include "shell/timer_page.h"
 #include "platform/lyrics.h"
+#include "platform/image_output.h"
+#include "core/lyrics.h"
 #include "platform/mic_privacy.h"
 #include "shell/weather_page.h"
 #include "platform/timers.h"
@@ -1233,6 +1235,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         if (key == "updates.check" || key == "*") gUpdates.SetAutomatic(gSettings.Bool("updates.check"));
         if (key == "startup.run") std::thread([on = gSettings.Bool("startup.run")] { platform::SetStartWithSystem(on); }).detach();
         if (key == "explorer.view") gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
+        if (key == "explorer.restore_session" || key == "explorer.start_at" || key == "*") {
+            gExplorer.SetStartup(gSettings.Bool("explorer.restore_session"), gSettings.Text("explorer.start_at") == "thispc");
+        }
+        if (key == "snip.folder" || key == "*") platform::SetScreenshotsFolder(core::Utf8ToWide(gSettings.Text("snip.folder")));
         if (key == "island.enabled" && gBar.SetIslandEnabled(gSettings.Bool("island.enabled"))) Paint(hwnd);
         if (key == "notice.seconds") gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
         if (key == "bar.icons" || key == "bar.spacing") {
@@ -1261,6 +1267,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSpotlight.SetUpdates(&gUpdates);
     gSpotlight.SetOpenFiles([] { gExplorer.Open(); });
     gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
+    gExplorer.SetStartup(gSettings.Bool("explorer.restore_session"), gSettings.Text("explorer.start_at") == "thispc");
+    platform::SetScreenshotsFolder(core::Utf8ToWide(gSettings.Text("snip.folder")));
     gSpotlight.SetSources(gSettings.Bool("spotlight.calculator"), gSettings.Bool("spotlight.web"));
     gSpotlight.Start(instance);
     gExplorer.Start(instance);
@@ -1278,6 +1286,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSettingsWindow.SetUpdates(&gUpdates);
     gSettingsWindow.SetReportHandler([] { SendReport(false); });
     gSettingsWindow.SetTourHandler([] { gTourWindow.Open(); });
+    gSettingsWindow.SetFolderChooser([](const std::wstring& start, HWND owner) -> std::wstring {
+        core::ChooseRequest request;
+        request.kind = core::ChooseKind::Folder;
+        request.title = Tr(L"Screenshots folder");
+        request.startDir = start;
+        request.owner = reinterpret_cast<unsigned long long>(owner);
+        const std::vector<std::wstring> picked = gExplorer.Choose(request);
+        return picked.empty() ? std::wstring() : picked.front();
+    });
     if (platform::HasNewCrash()) {
         core::NotificationEntry entry;
         entry.app = L"Bruma";

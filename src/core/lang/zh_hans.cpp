@@ -569,6 +569,12 @@ const Entry kEntries[] = {
     {L"Replaces Windows Search", L"替代 Windows 搜索"},
     {L"Show the bar", L"显示栏"},
     {L"The dock holds your pinned and running apps.", L"程序坞显示你固定的和正在运行的应用。"},
+    {L"Screenshots folder", L"截图文件夹"},
+    {L"Browse", L"浏览"},
+    {L"The Screenshots folder in Pictures, like Windows", L"图片中的屏幕截图文件夹，与 Windows 相同"},
+    {L"Reopen where I left off", L"从上次离开的位置继续"},
+    {L"Off starts a fresh window each time", L"关闭后每次都打开新窗口"},
+    {L"A fresh window opens on", L"新窗口打开到"},
 };
 
 } // namespace

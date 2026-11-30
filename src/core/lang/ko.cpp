@@ -569,6 +569,12 @@ const Entry kEntries[] = {
     {L"Replaces Windows Search", L"Windows 검색을 대체합니다"},
     {L"Show the bar", L"막대 표시"},
     {L"The dock holds your pinned and running apps.", L"Dock에는 고정한 앱과 실행 중인 앱이 표시됩니다."},
+    {L"Screenshots folder", L"스크린샷 폴더"},
+    {L"Browse", L"찾아보기"},
+    {L"The Screenshots folder in Pictures, like Windows", L"사진의 스크린샷 폴더 (Windows와 동일)"},
+    {L"Reopen where I left off", L"마지막 위치에서 다시 열기"},
+    {L"Off starts a fresh window each time", L"끄면 매번 새 창으로 시작합니다"},
+    {L"A fresh window opens on", L"새 창이 열리는 위치"},
 };
 
 } // namespace

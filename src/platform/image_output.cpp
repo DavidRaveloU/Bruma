@@ -1,5 +1,7 @@
 #include "platform/image_output.h"
 
+#include <mutex>
+
 #include <shlobj.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -63,7 +65,25 @@ bool CopyFrameToClipboard(const Frame& frame) {
     return ok;
 }
 
+namespace {
+std::mutex gFolderLock;
+std::wstring gCustomFolder; // set from the settings thread, read when a screenshot is saved
+} // namespace
+
+void SetScreenshotsFolder(const std::wstring& folder) {
+    std::lock_guard<std::mutex> lock(gFolderLock);
+    gCustomFolder = folder;
+}
+
 std::wstring ScreenshotsFolder() {
+    {
+        std::wstring custom;
+        {
+            std::lock_guard<std::mutex> lock(gFolderLock);
+            custom = gCustomFolder;
+        }
+        if (!custom.empty() && core::EnsureDirectory(custom)) return custom;
+    }
     std::wstring folder;
     PWSTR known = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Screenshots, KF_FLAG_CREATE, nullptr, &known))) {

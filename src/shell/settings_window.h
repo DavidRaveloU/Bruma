@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace bruma::gfx {
@@ -54,6 +55,9 @@ public:
     void SetReportHandler(std::function<void()> handler);
     // Called when "Show the tour" is pressed.
     void SetTourHandler(std::function<void()> handler);
+    // Asks for a folder, starting at the one given, and returns it (empty when cancelled). Called on a thread of its own,
+    // so it may block until the explorer's chooser closes. Without one, Settings shows the system's dialog.
+    void SetFolderChooser(std::function<std::wstring(const std::wstring& start, HWND owner)> chooser);
     void Stop();
 
     // Opens the window, or closes it when it is already the open one.

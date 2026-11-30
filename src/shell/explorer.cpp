@@ -135,6 +135,8 @@ D2D1_COLOR_F Faded(D2D1_COLOR_F color, bool faded) {
 std::wstring PinsPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-pins.txt"); }
 
 std::atomic<int> gDefaultView{0}; // core::ViewMode as an int, set from the UI thread
+std::atomic<bool> gRestoreSession{true}; // set from the UI thread
+std::atomic<bool> gStartAtThisPc{false};
 core::ViewMode DefaultView() { return static_cast<core::ViewMode>(gDefaultView.load()); }
 
 std::wstring SessionPath() { return core::Join(core::Join(core::RoamingAppData(), L"Bruma"), L"explorer-session.txt"); }
@@ -319,11 +321,12 @@ struct Explorer::Impl {
         core::TextEdit addressEdit, filterEdit, renameEdit;
         std::wstring renameFrom; // the name being edited while focus is Rename: the row is found by it, so a reload cannot misplace the field
         Focus focus = Focus::List;
-        enum class Drag { None, Band, Thumb, Tab } drag = Drag::None;
+        enum class Drag { None, Band, Thumb, Tab, Address } drag = Drag::None;
         float bandX = 0, bandY = 0;  // where the rubber band started, in content coordinates
         float bandNowX = 0, bandNowY = 0;
         float thumbGrab = 0;         // where inside the thumb it was grabbed
         std::size_t dragTab = 0;     // the tab being moved
+        std::size_t addressAnchor = 0; // where a mouse selection in the address field started
         std::vector<std::wstring> keepSelected; // names selected before a reload of the same folder
         bool sidebarWanted = true;
         std::vector<SideItem> side;
@@ -493,12 +496,13 @@ struct Explorer::Impl {
         }
         if (!font && !CreateFonts()) return;
 
-        std::wstring start = requested.empty() ? platform::HomeFolder() : requested;
+        // A fresh start opens where the settings say; "This PC" is the empty path.
+        std::wstring start = !requested.empty() ? requested : !gRestoreSession && gStartAtThisPc ? std::wstring() : platform::HomeFolder();
         const bool first = windows.empty();
         auto win = std::make_unique<Win>(start);
         if (choose) win->choose = std::move(choose);
         bool restored = false;
-        if (first && requested.empty() && !win->choose) {
+        if (first && requested.empty() && !win->choose && gRestoreSession) {
             const core::SessionState saved = core::ParseSession(ReadSession());
             if (!saved.tabs.empty()) {
                 win->tabs = core::RestoreSession(saved, start);
@@ -2926,8 +2930,26 @@ struct Explorer::Impl {
     }
 
     // The rubber band follows the pointer: the cells between its start and here are selected.
+    // The character boundary of the address text nearest to a pointer position.
+    std::size_t AddressIndexAt(Win& w, const ui::ExplorerLayout& l, float x) {
+        const std::wstring& text = w.addressEdit.Text();
+        const float want = x - (l.address.left + 12.0f);
+        std::size_t best = 0;
+        float bestGap = std::abs(want);
+        for (std::size_t i = 1; i <= text.size(); ++i) {
+            const float gap = std::abs(TextWidth(text.substr(0, i), font.Get()) - want);
+            if (gap < bestGap) { bestGap = gap; best = i; }
+        }
+        return best;
+    }
+
     void DragTo(Win& w, float x, float y) {
         const ui::ExplorerLayout l = Layout(w);
+        if (w.drag == Win::Drag::Address) {
+            w.addressEdit.SelectRange(w.addressAnchor, AddressIndexAt(w, l, x));
+            Paint(w);
+            return;
+        }
         if (w.drag == Win::Drag::Thumb) {
             core::ExplorerTab& tab = Tab(w);
             tab.scroll = ui::ScrollFromThumb(Metrics(w), y - l.list.top - w.thumbGrab);
@@ -3012,6 +3034,18 @@ struct Explorer::Impl {
         if (Inside(l.forward, x, y)) return Execute(w, ExplorerCommand::Forward);
         if (Inside(l.up, x, y)) return Execute(w, ExplorerCommand::Up);
         if (Inside(l.menu, x, y)) return ShowOptionsMenu(w);
+        if (Inside(l.address, x, y) && w.focus == Focus::Address) { // the field is being edited: the mouse selects its text
+            if (doubleClick) {
+                w.addressEdit.SelectAll();
+            } else {
+                w.addressAnchor = AddressIndexAt(w, l, x);
+                w.addressEdit.SelectRange(w.addressAnchor, w.addressAnchor);
+                w.drag = Win::Drag::Address;
+                SetCapture(w.hwnd);
+            }
+            Paint(w);
+            return;
+        }
         if (Inside(l.address, x, y) && w.focus != Focus::Address) {
             for (const Crumb& crumb : Crumbs(w, l.address)) {
                 if (Inside(crumb.rect, x, y)) return GoTo(w, crumb.path);
@@ -3381,6 +3415,11 @@ void Explorer::SetDefaultView(const std::string& name) {
                                     : name == "xl"       ? core::ViewMode::GridXL
                                     : name == "carousel" ? core::ViewMode::Carousel
                                                          : core::ViewMode::Details);
+}
+
+void Explorer::SetStartup(bool restoreSession, bool thisPc) {
+    gRestoreSession = restoreSession;
+    gStartAtThisPc = thisPc;
 }
 
 void Explorer::Stop() {

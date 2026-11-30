@@ -569,6 +569,12 @@ const Entry kEntries[] = {
     {L"Replaces Windows Search", L"Windows の検索を置き換えます"},
     {L"Show the bar", L"バーを表示"},
     {L"The dock holds your pinned and running apps.", L"Dock には、ピン留めしたアプリと実行中のアプリが並びます。"},
+    {L"Screenshots folder", L"スクリーンショットの保存先"},
+    {L"Browse", L"参照"},
+    {L"The Screenshots folder in Pictures, like Windows", L"ピクチャのスクリーンショット フォルダー（Windows と同じ）"},
+    {L"Reopen where I left off", L"前回の続きから開く"},
+    {L"Off starts a fresh window each time", L"オフにすると毎回新しいウィンドウで始まります"},
+    {L"A fresh window opens on", L"新しいウィンドウの開始位置"},
 };
 
 } // namespace
