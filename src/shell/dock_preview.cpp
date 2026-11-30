@@ -125,7 +125,7 @@ bool DockPreview::Impl::Create() {
     windowClass.hInstance = instance;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     windowClass.lpszClassName = kClassName;
-    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, kClassName,
                            L"BrumaDockPreview", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
     return hwnd != nullptr;

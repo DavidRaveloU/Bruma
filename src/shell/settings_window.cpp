@@ -287,7 +287,7 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Notice when a Bluetooth device connects"), "notice.bluetooth"}}},
         {TrMark(L"Dock"), L"",
          {{Kind::Preview, L"", "dock", L"", {}, {}, 0, 0, L"", L"", 118.0f},
-          {Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Show the dock"), "dock.enabled"},
           {Kind::Slider, TrMark(L"Icon size"), "dock.size", L"", {}, {}, 32, 72, L"px"},
           {Kind::Toggle, TrMark(L"Magnify icons under the pointer"), "dock.magnify"},
           {Kind::Slider, TrMark(L"Magnify strength"), "dock.magnify_amount", L"", {}, {}, 110, 180, L"%", L"", 0.0f, "dock.magnify"},

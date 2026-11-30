@@ -184,6 +184,7 @@ constexpr UINT kLyricFrameMs = 16;
 // A global shortcut fired (wParam = the chord id); see platform/hotkeys.
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr UINT kWmApplyHotkeys = WM_APP + 3; // a shortcut switch changed: rebuild the table
+constexpr UINT kWmApplyDock = WM_APP + 4;    // dock.enabled changed: start or stop the Dock
 constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
 constexpr int kHotkeyWinE = 3;
@@ -523,6 +524,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     switch (message) {
     case kWmApplyHotkeys:
         ApplyHotkeys(hwnd);
+        return 0;
+    case kWmApplyDock:
+        // The Windows taskbar is hidden only while the Dock replaces it. Init, Start, Stop and Shutdown are all
+        // no-ops when already in that state, so the switch can flip as often as it likes.
+        if (gSettings.Bool("dock.enabled")) {
+            gWindowsTaskbar.Init();
+            if (!gDock.Start(reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE)), gDevice, gSettings, &gWindowsTaskbar,
+                             &gMedia)) {
+                gWindowsTaskbar.Shutdown();
+            }
+        } else {
+            gDock.Stop();
+            gWindowsTaskbar.Shutdown();
+        }
         return 0;
     case kWmHotkey:
         // The feature behind the shortcut opens here, on the UI thread; the hook only posted.
@@ -987,8 +1002,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     }
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
-    // The dock replaces the Windows taskbar, which must leave nothing on screen.
-    gWindowsTaskbar.Init();
+    // The dock replaces the Windows taskbar, which must leave nothing on screen; without the dock it stays.
+    if (gSettings.Bool("dock.enabled")) gWindowsTaskbar.Init();
     gDock.SetOpenFolder([](const std::wstring& path) { gExplorer.Open(path); });
     gDock.Start(instance, gDevice, gSettings, &gWindowsTaskbar, &gMedia);
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
@@ -1172,6 +1187,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
+        if (key == "dock.enabled") PostMessageW(hwnd, kWmApplyDock, 0, 0); // the listener may run on the settings thread
         if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator") gDock.Reload();
         if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "spotlight.enabled" ||
             key == "spotlight.hotkey" || key == "snip.intercept" ||
