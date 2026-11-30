@@ -33,6 +33,8 @@
 #include "platform/user_account.h"
 #include "platform/bluetooth.h"
 #include "platform/display.h"
+#include "platform/folder_verb.h"
+#include "core/folder_verb.h"
 #include "shell/popup_menu.h"
 #include "platform/network.h"
 #include "platform/notifications.h"
@@ -189,6 +191,8 @@ constexpr UINT kLyricFrameMs = 16;
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr UINT kWmApplyHotkeys = WM_APP + 3; // a shortcut switch changed: rebuild the table
 constexpr UINT kWmApplyDock = WM_APP + 4;    // dock.enabled changed: start or stop the Dock
+constexpr UINT kWmApplyFolders = WM_APP + 7; // explorer.take_folders changed
+constexpr ULONG_PTR kCopyOpenFolder = 0x42464F31; // WM_COPYDATA from `Bruma.exe --open`: a folder to open
 constexpr UINT kWmCloseApp = WM_APP + 6;     // wParam: 1 closes Bruma and opens it again
 constexpr UINT kWmApplyBar = WM_APP + 5;     // bar.enabled changed: show or hide the bar
 constexpr int kHotkeySnip = 1;
@@ -257,6 +261,21 @@ void CloseBruma(HWND hwnd, bool restart) {
         }
     }
     DestroyWindow(hwnd);
+}
+
+// Folders other programs open ("Show in folder", a folder path run from anywhere) open in Bruma's explorer
+// while `explorer.take_folders` is on: Explorer's own windows are taken over, and Bruma holds the verb that
+// ShellExecute uses for a folder. Off, or when Bruma closes, both are given back.
+void ApplyFolders() {
+    if (gSettings.Bool("explorer.take_folders")) {
+        gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        bruma::platform::InstallFolderVerb(exe);
+    } else {
+        gFolders.Stop();
+        bruma::platform::RemoveFolderVerb();
+    }
 }
 
 // The strip the bar reserves at the top: only while the bar is on.
@@ -884,6 +903,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                         });
         return 0;
     }
+    case kWmApplyFolders:
+        ApplyFolders();
+        return 0;
+    case WM_COPYDATA: {
+        const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
+        if (!data || data->dwData != kCopyOpenFolder || !data->lpData) return FALSE;
+        gExplorer.Open(std::wstring(static_cast<const wchar_t*>(data->lpData), data->cbData / sizeof(wchar_t)));
+        return TRUE;
+    }
     case kWmCloseApp:
         CloseBruma(hwnd, wParam != 0);
         return 0;
@@ -912,6 +940,37 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
 // `Bruma.exe --choose <request> <answer>`: only the explorer, in its choose state, for the file dialog
 // replacement of other programs. Reads the request, shows the window, writes the chosen paths (one per
 // line, nothing when cancelled) and exits: 0 when something was chosen, 1 when cancelled, 2 on a bad call.
+// `Bruma.exe --open <folder>`: what Windows runs to open a folder once Bruma holds the verb. A running Bruma
+// opens it in its explorer; otherwise the handler that was replaced gets it, or Windows Explorer when there was none.
+int RunOpen() {
+    using namespace bruma;
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return 2;
+    std::wstring folder;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (wcscmp(argv[i], L"--open") == 0) {
+            folder = argv[i + 1];
+            break;
+        }
+    }
+    LocalFree(argv);
+    if (folder.empty()) return 2;
+    if (HWND running = FindWindowW(kClassName, nullptr)) {
+        COPYDATASTRUCT data{kCopyOpenFolder, static_cast<DWORD>(folder.size() * sizeof(wchar_t)), folder.data()};
+        DWORD_PTR result = 0;
+        if (SendMessageTimeoutW(running, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, 3000, &result) && result) return 0;
+    }
+    std::wstring command = core::ExpandVerbCommand(platform::ReplacedFolderCommand(), folder);
+    if (command.empty()) command = L"explorer.exe \"" + folder + L"\"";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION started{};
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &started)) return 3;
+    CloseHandle(started.hThread);
+    CloseHandle(started.hProcess);
+    return 0;
+}
+
 int RunChooser(HINSTANCE instance) {
     using namespace bruma;
     int argc = 0;
@@ -968,6 +1027,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             CloseHandle(previous);
         }
     }
+
+    if (commandLine && wcsncmp(commandLine, L"--open", 6) == 0 && commandLine[6] == L' ') return RunOpen(); // no bar, no instance check
 
     core::Log(L"app: start, log at %s", core::LogPath());
     platform::InstallCrashHandler();
@@ -1271,6 +1332,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
+        if (key == "explorer.take_folders") PostMessageW(hwnd, kWmApplyFolders, 0, 0); // the hook needs the UI thread
         if (key == "bar.enabled") PostMessageW(hwnd, kWmApplyBar, 0, 0); // the listener may run on the settings thread
         if (key == "dock.enabled") PostMessageW(hwnd, kWmApplyDock, 0, 0); // the listener may run on the settings thread
         if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator") gDock.Reload();
@@ -1324,9 +1386,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gExplorer.Start(instance);
     // Folders other programs open in Windows Explorer ("Show in folder") open here instead;
     // `explorer.take_folders=0` leaves them to Explorer.
-    if (gSettings.Bool("explorer.take_folders")) {
-        gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
-    }
+    ApplyFolders();
     // Re-register the task on each start so it follows the exe if Bruma was moved or updated.
     if (gSettings.Bool("startup.run")) std::thread([] { platform::SetStartWithSystem(true); }).detach();
     gUpdates.SetAutomatic(gSettings.Bool("updates.check")); // a manual check works with it off
@@ -1373,6 +1433,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    bruma::platform::RemoveFolderVerb(); // the folder handler Bruma replaced goes back while Bruma is not there
     // Hands every icon back to the Windows taskbar.
     gWallpapers.Stop();
     gHotkeys.Stop();

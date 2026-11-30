@@ -368,7 +368,7 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Offer to search the web"), "spotlight.web", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"}}},
         {TrMark(L"Files"), L"",
          {{Kind::Toggle, TrMark(L"Open the file explorer with Win+E"), "explorer.win_e", L""},
-          {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", TrMark(L"Applies after restarting Bruma")},
+          {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", L""},
           {Kind::Choice, TrMark(L"New windows and tabs open as"), "explorer.view", L"", explorerViews},
           {Kind::Toggle, TrMark(L"Reopen where I left off"), "explorer.restore_session", TrMark(L"Off starts a fresh window each time")},
           {Kind::Choice, TrMark(L"A fresh window opens on"), "explorer.start_at", L"", startPlaces, {}, 0, 0, L"", L"", 0.0f, "", "explorer.restore_session"},

@@ -31,6 +31,7 @@ add_library(bruma_core STATIC
     src/core/spotify.cpp
     src/core/hotkey.cpp
     src/core/chord_text.cpp
+    src/core/folder_verb.cpp
     src/core/color_pick.cpp
     src/core/guard_policy.cpp
     src/core/taskbar_state.cpp
@@ -144,6 +145,7 @@ add_library(bruma_platform STATIC
     src/platform/text_file.cpp
     src/platform/ui_language.cpp
     src/platform/folder_handoff.cpp
+    src/platform/folder_verb.cpp
     src/platform/dialog_hook.cpp
     src/platform/file_clipboard.cpp
     src/platform/file_drag.cpp
@@ -299,6 +301,7 @@ add_executable(bruma_tests
     tests/spotify_tests.cpp
     tests/hotkey_tests.cpp
     tests/chord_text_tests.cpp
+    tests/folder_verb_tests.cpp
     tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
     tests/taskbar_state_tests.cpp
