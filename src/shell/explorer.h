@@ -34,6 +34,8 @@ public:
     // Opens a window on `path` (the user's home folder when empty). Safe from any thread.
     // `select` is the name of an item in it to select.
     void Open(const std::wstring& path = L"", const std::wstring& select = L"");
+    // Like Open, but a window already on `path` is brought to the front instead of opening another one.
+    void Reveal(const std::wstring& path);
 
     // The choose state: a window that asks for a file, several, a folder or a name to save. Blocks the
     // caller (never the UI thread) until the window closes; empty when cancelled. The window is

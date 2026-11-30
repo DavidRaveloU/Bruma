@@ -434,6 +434,14 @@ struct Explorer::Impl {
         auto* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (self && message == kWmOpen) {
             std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(lParam));
+            if (wParam == 1) { // reveal: bring a window already on this folder to the front instead of opening another
+                for (auto& w : self->windows) {
+                    if (_wcsicmp(self->Path(*w).c_str(), path->c_str()) != 0) continue;
+                    if (IsIconic(w->hwnd)) ShowWindow(w->hwnd, SW_RESTORE);
+                    SetForegroundWindow(w->hwnd);
+                    return 0;
+                }
+            }
             const std::size_t split = path->find(L'\n'); // "folder", a new line, "name to select"
             self->OpenWindow(path->substr(0, split), nullptr, split == std::wstring::npos ? L"" : path->substr(split + 1));
             return 0;
@@ -3448,6 +3456,10 @@ std::vector<std::wstring> Explorer::Choose(const core::ChooseRequest& request, i
     std::vector<std::wstring> chosen = answer.get();
     if (filterIndex) *filterIndex = *filterOut;
     return chosen;
+}
+
+void Explorer::Reveal(const std::wstring& path) {
+    if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmOpen, 1, reinterpret_cast<LPARAM>(new std::wstring(path)));
 }
 
 void Explorer::Open(const std::wstring& path, const std::wstring& select) {

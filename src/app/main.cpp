@@ -911,15 +911,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (!data || data->dwData != kCopyOpenFolder || !data->lpData) return FALSE;
         const std::wstring folder(static_cast<const wchar_t*>(data->lpData), data->cbData / sizeof(wchar_t));
         // A browser's "Show in folder" waits 20 s for an Explorer window that never comes, fails, and then opens the folder
-        // a second time: the same folder again within that window is that retry, not a new request.
-        static std::wstring lastFolder;
-        static ULONGLONG lastAt = 0;
-        const ULONGLONG now = GetTickCount64();
-        const bool retry = folder == lastFolder && now - lastAt < 30000;
-        core::Log(L"folder verb: %ls%ls", folder.c_str(), retry ? L" (a retry, ignored)" : L"");
-        lastFolder = folder;
-        lastAt = now;
-        if (!retry) gExplorer.Open(folder);
+        // a second time: an open window on it is brought forward, so that retry (and a repeated click) opens no duplicate.
+        gExplorer.Reveal(folder);
         return TRUE;
     }
     case kWmCloseApp:
@@ -967,6 +960,9 @@ int RunOpen() {
     LocalFree(argv);
     if (folder.empty()) return 2;
     if (HWND running = FindWindowW(kClassName, nullptr)) {
+        DWORD brumaPid = 0;
+        GetWindowThreadProcessId(running, &brumaPid);
+        AllowSetForegroundWindow(brumaPid); // this process was started by the click, so it may hand the foreground over
         COPYDATASTRUCT data{kCopyOpenFolder, static_cast<DWORD>(folder.size() * sizeof(wchar_t)), folder.data()};
         DWORD_PTR result = 0;
         if (SendMessageTimeoutW(running, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, 3000, &result) && result) return 0;
