@@ -233,18 +233,25 @@ void ReserveBar(HWND hwnd) {
     if (gSettings.Bool("bar.enabled")) bruma::platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
 }
 
-// Shows or hides the bar and gives or takes its strip at the top. The window itself stays, because it also hosts
-// the timers, the tray and the hotkeys. Register and Unregister are tolerant of being repeated.
+// Shows or hides the bar and gives or takes its strip at the top. Windows ignores an appbar that reserves no
+// height, so turning the bar off removes the appbar and turning it on registers it again; the window is shown
+// before it reserves, or the reservation is lost. The window stays alive: it hosts the timers, the tray and the hotkeys.
 void ApplyBar(HWND hwnd) {
-    if (gSettings.Bool("bar.enabled")) {
+    static bool registered = false;
+    if (!registered) {
         if (!bruma::platform::RegisterAppBar(hwnd)) bruma::core::Log(L"app: appbar registration failed");
-        bruma::platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+        registered = true;
+    }
+    if (gSettings.Bool("bar.enabled")) {
         if (!gHiddenForFullscreen) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        bruma::platform::ReserveSpace(hwnd, WindowHeightPx(hwnd));
+        bruma::platform::SetTopOfPrimary(WindowHeightPx(hwnd));
         Paint(hwnd);
     } else {
         gPanels.HideAll();
         ShowWindow(hwnd, SW_HIDE);
-        bruma::platform::UnregisterAppBar(hwnd);
+        bruma::platform::ReserveSpace(hwnd, 0);
+        bruma::platform::SetTopOfPrimary(0);
     }
     ApplyMaximizedMargin(hwnd);
 }

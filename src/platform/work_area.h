@@ -21,6 +21,10 @@ void ReapplySideMargins();
 
 // Tells every maximised window of another process to refit the work area, which is what the
 // broadcast would do; the broadcast itself makes Explorer recompute and undo the change.
+// Sets the strip kept free at the top of the primary work area (0 gives it back). The appbar alone is not
+// enough after the bar is turned off and on: Explorer sees the same position and leaves the work area as it is.
+void SetTopOfPrimary(int px);
+
 void RefitMaximisedWindows();
 
 } // namespace bruma::platform

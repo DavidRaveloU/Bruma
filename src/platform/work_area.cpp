@@ -51,6 +51,16 @@ void ReleaseBottomOfPrimary() {
     if (PrimaryInfo(info)) SetPrimaryBottom(info.rcMonitor.bottom);
 }
 
+void SetTopOfPrimary(int px) {
+    MONITORINFO info{};
+    if (!PrimaryInfo(info)) return;
+    RECT want = info.rcWork;
+    want.top = info.rcMonitor.top + (px > 0 ? px : 0);
+    if (EqualRect(&want, &info.rcWork)) return;
+    SystemParametersInfoW(SPI_SETWORKAREA, 0, &want, 0);
+    RefitMaximisedWindows();
+}
+
 void RefitMaximisedWindows() {
     EnumWindows(
         [](HWND window, LPARAM) -> BOOL {
