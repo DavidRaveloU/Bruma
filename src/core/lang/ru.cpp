@@ -576,6 +576,12 @@ const Entry kEntries[] = {
     {L"Off starts a fresh window each time", L"Выключено: каждый раз новое окно"},
     {L"A fresh window opens on", L"Новое окно открывается в"},
     {L"Copy screenshots to the clipboard", L"Копировать снимки экрана в буфер обмена"},
+    {L"Restart Bruma", L"Перезапустить Bruma"},
+    {L"Quit Bruma", L"Закрыть Bruma"},
+    {L"Quit", L"Закрыть"},
+    {L"Settings", L"Настройки"},
+    {L"Closes and opens it again, keeping your settings", L"Закрывает и открывает снова, настройки сохраняются"},
+    {L"Closes the bar, the dock and everything else it runs", L"Закрывает панель, Dock и всё остальное"},
 };
 
 } // namespace

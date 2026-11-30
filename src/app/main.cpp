@@ -33,6 +33,7 @@
 #include "platform/user_account.h"
 #include "platform/bluetooth.h"
 #include "platform/display.h"
+#include "shell/popup_menu.h"
 #include "platform/network.h"
 #include "platform/notifications.h"
 #include "platform/radio.h"
@@ -153,6 +154,7 @@ bruma::shell::ColorPicker gPicker;
 bruma::shell::Spotlight gSpotlight;
 bruma::shell::Explorer gExplorer;
 bruma::shell::SettingsWindow gSettingsWindow;
+bruma::shell::PopupMenu gBarMenu; // the right click on the bar
 bruma::shell::TourWindow gTourWindow;
 bruma::platform::FolderHandoff gFolders;
 bool gLyricsOn = false;
@@ -187,6 +189,7 @@ constexpr UINT kLyricFrameMs = 16;
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr UINT kWmApplyHotkeys = WM_APP + 3; // a shortcut switch changed: rebuild the table
 constexpr UINT kWmApplyDock = WM_APP + 4;    // dock.enabled changed: start or stop the Dock
+constexpr UINT kWmCloseApp = WM_APP + 6;     // wParam: 1 closes Bruma and opens it again
 constexpr UINT kWmApplyBar = WM_APP + 5;     // bar.enabled changed: show or hide the bar
 constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
@@ -229,6 +232,32 @@ void ApplyMaximizedMargin(HWND hwnd) {
 }
 
 void Paint(HWND hwnd);
+
+// Closes Bruma, or closes it and starts it again. Closing waits for a running file operation (cutting it short
+// could lose files), and while it waits nothing else answers, so the question comes first. The new process waits
+// for this one to end before it takes the single-instance lock.
+void CloseBruma(HWND hwnd, bool restart) {
+    if (gExplorer.Busy() &&
+        MessageBoxW(hwnd, Tr(L"The file explorer is still working on files.\n\nClosing Bruma now waits until it finishes. Close anyway?"),
+                    L"Bruma", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+    if (restart) {
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring command = L"\"" + std::wstring(exe) + L"\" --restart " + std::to_wstring(GetCurrentProcessId());
+        STARTUPINFOW startup{sizeof(startup)};
+        PROCESS_INFORMATION started{};
+        if (CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &started)) {
+            CloseHandle(started.hThread);
+            CloseHandle(started.hProcess);
+        } else {
+            bruma::core::Log(L"app: the restart could not start a new Bruma");
+            return; // closing now would leave nothing running
+        }
+    }
+    DestroyWindow(hwnd);
+}
 
 // The strip the bar reserves at the top: only while the bar is on.
 void ReserveBar(HWND hwnd) {
@@ -839,16 +868,25 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             ClickTrayIcon(gBarIconIds[static_cast<size_t>(trayIcon)], WM_RBUTTONUP);
             return 0;
         }
-        // Closing waits for a running file operation (cutting it short could lose files), and while it
-        // waits nothing else answers, so the question comes first.
-        if (gExplorer.Busy() &&
-            MessageBoxW(hwnd, Tr(L"The file explorer is still working on files.\n\nClosing Bruma now waits until it finishes. Close anyway?"),
-                        L"Bruma", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
-            return 0;
-        }
-        DestroyWindow(hwnd);
+        // Anywhere else on the bar: Bruma's own menu.
+        gPanels.HideAll();
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        std::vector<bruma::shell::MenuItem> items;
+        items.push_back({1, Tr(L"Settings"), false, true, false, L"\uE713"});
+        items.push_back({0, L"", true});
+        items.push_back({2, Tr(L"Restart Bruma"), false, true, false, L"\uE72C"});
+        items.push_back({3, Tr(L"Quit Bruma"), false, true, true, L"\uE7E8"});
+        gBarMenu.ShowAt(std::move(items), RECT{cursor.x, cursor.y, cursor.x, cursor.y}, platform::MonitorRect(hwnd),
+                        [hwnd](int id) {
+                            if (id == 1) gSettingsWindow.Toggle();
+                            if (id == 2 || id == 3) PostMessageW(hwnd, kWmCloseApp, id == 2, 0);
+                        });
         return 0;
     }
+    case kWmCloseApp:
+        CloseBruma(hwnd, wParam != 0);
+        return 0;
     case WM_ENDSESSION:
         // Windows may end the process right after this returns, without WM_DESTROY.
         // Banners Bruma turned off must come back now, or they stay off for good
@@ -922,6 +960,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     using namespace bruma;
 
     if (commandLine && wcsncmp(commandLine, L"--choose", 8) == 0 && (commandLine[8] == L' ' || commandLine[8] == 0)) return RunChooser(instance); // no bar, no instance check
+
+    // `--restart <pid>`: the Bruma that started this one is closing; wait for it, or the lock below still belongs to it.
+    if (const wchar_t* restart = commandLine ? wcsstr(commandLine, L"--restart ") : nullptr) {
+        if (HANDLE previous = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(wcstoul(restart + 10, nullptr, 10)))) {
+            WaitForSingleObject(previous, 15000);
+            CloseHandle(previous);
+        }
+    }
 
     core::Log(L"app: start, log at %s", core::LogPath());
     platform::InstallCrashHandler();
@@ -1104,6 +1150,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         GetWindowRect(bar, &barRect);
         gPanels.Show(slot, static_cast<float>(dpi), IconRectPx(bar, dpi, slot), barRect);
     });
+    gBarMenu.Create(instance, gDevice);
     gPanels.Register(Slot::Power, gPowerPanel);
     gPanels.Register(Slot::Input, gInputPanel);
     gPanels.Register(Slot::Volume, gVolumePopover);
@@ -1289,6 +1336,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gSettingsWindow.SetUpdates(&gUpdates);
     gSettingsWindow.SetReportHandler([] { SendReport(false); });
     gSettingsWindow.SetTourHandler([] { gTourWindow.Open(); });
+    gSettingsWindow.SetCloseHandler([](bool restart) { PostMessageW(gBarWindow, kWmCloseApp, restart, 0); });
     gSettingsWindow.SetFolderChooser([](const std::wstring& start, HWND owner) -> std::wstring {
         core::ChooseRequest request;
         request.kind = core::ChooseKind::Folder;

@@ -119,6 +119,7 @@ struct SettingsWindow::Impl {
     platform::UpdateStatus status; // a snapshot taken when the window is drawn
     std::function<void()> onReport;
     std::function<void()> onTour;
+    std::function<void(bool)> onClose;
     std::function<std::wstring(const std::wstring&, HWND)> chooseFolder;
     std::atomic<bool> choosing{false}; // the chooser is open: Settings stays up, disabled, behind it
     unsigned seenRevision = 0;
@@ -294,6 +295,10 @@ void SettingsWindow::Impl::BuildPages() {
          {{Kind::Choice, TrMark(L"Language"), "language", L"", languages},
           {Kind::Toggle, TrMark(L"Start Bruma with the system"), "startup.run", L""},
           {Kind::Toggle, TrMark(L"Open these settings with Win+I"), "settings.win_i", L""},
+          {Kind::Button, TrMark(L"Restart Bruma"), "", TrMark(L"Closes and opens it again, keeping your settings"), {},
+           [this] { if (onClose) onClose(true); }, 0, 0, L"", TrMark(L"Restart")},
+          {Kind::Button, TrMark(L"Quit Bruma"), "", TrMark(L"Closes the bar, the dock and everything else it runs"), {},
+           [this] { if (onClose) onClose(false); }, 0, 0, L"", TrMark(L"Quit")},
           {Kind::Button, TrMark(L"Restore default settings"), "", TrMark(L"Your pins and tray choices stay"), {},
            [store] { store->Reset(); }},
           {Kind::Button, TrMark(L"Show the tour"), "", TrMark(L"Walk through the main options again"), {},
@@ -1311,6 +1316,8 @@ void SettingsWindow::SetReportHandler(std::function<void()> handler) { impl_->on
 void SettingsWindow::SetFolderChooser(std::function<std::wstring(const std::wstring&, HWND)> chooser) {
     impl_->chooseFolder = std::move(chooser);
 }
+
+void SettingsWindow::SetCloseHandler(std::function<void(bool)> handler) { impl_->onClose = std::move(handler); }
 
 void SettingsWindow::SetTourHandler(std::function<void()> handler) { impl_->onTour = std::move(handler); }
 

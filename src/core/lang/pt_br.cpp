@@ -576,6 +576,12 @@ const Entry kEntries[] = {
     {L"Off starts a fresh window each time", L"Desligado, cada vez começa uma janela nova"},
     {L"A fresh window opens on", L"Uma janela nova abre em"},
     {L"Copy screenshots to the clipboard", L"Copiar as capturas para a área de transferência"},
+    {L"Restart Bruma", L"Reiniciar o Bruma"},
+    {L"Quit Bruma", L"Fechar o Bruma"},
+    {L"Quit", L"Fechar"},
+    {L"Settings", L"Configurações"},
+    {L"Closes and opens it again, keeping your settings", L"Fecha e abre de novo, mantendo suas configurações"},
+    {L"Closes the bar, the dock and everything else it runs", L"Fecha a barra, o Dock e tudo o mais"},
 };
 
 } // namespace

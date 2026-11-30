@@ -55,6 +55,8 @@ public:
     void SetReportHandler(std::function<void()> handler);
     // Called when "Show the tour" is pressed.
     void SetTourHandler(std::function<void()> handler);
+    // Closes Bruma, or closes it and starts it again (`restart`). Called from the UI thread of Settings.
+    void SetCloseHandler(std::function<void(bool restart)> handler);
     // Asks for a folder, starting at the one given, and returns it (empty when cancelled). Called on a thread of its own,
     // so it may block until the explorer's chooser closes. Without one, Settings shows the system's dialog.
     void SetFolderChooser(std::function<std::wstring(const std::wstring& start, HWND owner)> chooser);

@@ -576,6 +576,12 @@ const Entry kEntries[] = {
     {L"Off starts a fresh window each time", L"关闭后每次都打开新窗口"},
     {L"A fresh window opens on", L"新窗口打开到"},
     {L"Copy screenshots to the clipboard", L"将截图复制到剪贴板"},
+    {L"Restart Bruma", L"重新启动 Bruma"},
+    {L"Quit Bruma", L"退出 Bruma"},
+    {L"Quit", L"退出"},
+    {L"Settings", L"设置"},
+    {L"Closes and opens it again, keeping your settings", L"关闭后重新打开，设置保持不变"},
+    {L"Closes the bar, the dock and everything else it runs", L"关闭栏、程序坞及其运行的一切"},
 };
 
 } // namespace
