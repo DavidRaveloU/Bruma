@@ -1150,7 +1150,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         GetWindowRect(bar, &barRect);
         gPanels.Show(slot, static_cast<float>(dpi), IconRectPx(bar, dpi, slot), barRect);
     });
-    gBarMenu.Create(instance, gDevice);
+    gBarMenu.Create(instance, gDevice, true); // the tight density, like the explorer's menus
     gPanels.Register(Slot::Power, gPowerPanel);
     gPanels.Register(Slot::Input, gInputPanel);
     gPanels.Register(Slot::Volume, gVolumePopover);
