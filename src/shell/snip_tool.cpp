@@ -71,6 +71,7 @@ struct SnipTool::Impl {
     HWND messageWindow = nullptr;
     std::atomic<bool> save{true};
     std::atomic<bool> thumbnail{true};
+    std::atomic<bool> clipboard{true};
 
     ComPtr<ID2D1Factory> d2d;
     ComPtr<IDWriteFactory> dwrite;
@@ -285,7 +286,7 @@ struct SnipTool::Impl {
         EndSession();
         if (!picture.Valid()) return;
 
-        if (!platform::CopyFrameToClipboard(picture)) core::Log(L"snip: the clipboard was busy");
+        if ((clipboard.load() || clipboardOnly) && !platform::CopyFrameToClipboard(picture)) core::Log(L"snip: the clipboard was busy");
         std::wstring path;
         if (save.load() && !clipboardOnly) {
             path = platform::NewScreenshotPath();
@@ -632,8 +633,9 @@ void SnipTool::Trigger() {
     if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmTrigger, 0, 0);
 }
 
-void SnipTool::SetOptions(bool save, bool thumbnail) {
+void SnipTool::SetOptions(bool save, bool thumbnail, bool clipboard) {
     impl_->save = save;
+    impl_->clipboard = clipboard;
     impl_->thumbnail = thumbnail;
 }
 

@@ -575,6 +575,7 @@ const Entry kEntries[] = {
     {L"Reopen where I left off", L"Открывать там, где я остановился"},
     {L"Off starts a fresh window each time", L"Выключено: каждый раз новое окно"},
     {L"A fresh window opens on", L"Новое окно открывается в"},
+    {L"Copy screenshots to the clipboard", L"Копировать снимки экрана в буфер обмена"},
 };
 
 } // namespace

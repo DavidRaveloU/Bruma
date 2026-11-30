@@ -84,6 +84,7 @@ const std::vector<SettingDef> kSchema = {
     {"explorer.take_folders", K::Bool, "1", "files", true},
     // services
     {"snip.folder", K::Text, "", "services", true}, // where screenshots are saved; empty is Pictures\Screenshots
+    {"snip.clipboard", K::Bool, "1", "services", true}, // copy each screenshot to the clipboard
     {"snip.save", K::Bool, "1", "services", true},
     {"snip.thumbnail", K::Bool, "1", "services", true},
     {"snip.intercept", K::Bool, "1", "services", true},

@@ -1238,6 +1238,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         if (key == "explorer.restore_session" || key == "explorer.start_at" || key == "*") {
             gExplorer.SetStartup(gSettings.Bool("explorer.restore_session"), gSettings.Text("explorer.start_at") == "thispc");
         }
+        if (key == "snip.save" || key == "snip.thumbnail" || key == "snip.clipboard" || key == "*") {
+            gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"), gSettings.Bool("snip.clipboard"));
+        }
         if (key == "snip.folder" || key == "*") platform::SetScreenshotsFolder(core::Utf8ToWide(gSettings.Text("snip.folder")));
         if (key == "island.enabled" && gBar.SetIslandEnabled(gSettings.Bool("island.enabled"))) Paint(hwnd);
         if (key == "notice.seconds") gBar.SetNoticeSeconds(gSettings.Int("notice.seconds"));
@@ -1281,7 +1284,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (gSettings.Bool("startup.run")) std::thread([] { platform::SetStartWithSystem(true); }).detach();
     gUpdates.SetAutomatic(gSettings.Bool("updates.check")); // a manual check works with it off
     gUpdates.Start();
-    gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"));
+    gSnip.SetOptions(gSettings.Bool("snip.save"), gSettings.Bool("snip.thumbnail"), gSettings.Bool("snip.clipboard"));
     gSnipHotkey = gSnip.Start(instance);
     gSettingsWindow.SetUpdates(&gUpdates);
     gSettingsWindow.SetReportHandler([] { SendReport(false); });
