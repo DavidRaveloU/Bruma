@@ -40,6 +40,7 @@
 #include "platform/file_clipboard.h"
 #include "platform/file_drag.h"
 #include "platform/file_icons.h"
+#include "platform/shell_window.h"
 #include "platform/file_ops.h"
 #include "platform/focus.h"
 #include "platform/folder_handoff.h"
@@ -354,6 +355,7 @@ struct Explorer::Impl {
         int captionHover = 0;  // 1 minimize, 2 maximize, 3 close: the window buttons are drawn here, not by the system
         bool tracking = false;
         std::unique_ptr<Chooser> choose; // set in the choose state
+        platform::ShellWindowEntry shellEntry; // a browser's "Show in folder" waits for Explorer windows; see the header
 
         explicit Win(std::wstring start) : tabs(std::move(start)) {}
     };
@@ -571,6 +573,10 @@ struct Explorer::Impl {
         }
         if (raw->choose) PrepareChooser(*raw);
         else Tab(*raw).focusName = select;
+        if (!raw->choose) {
+            raw->shellEntry.Register(raw->hwnd);
+            raw->shellEntry.Navigate(Path(*raw)); // listed before the folder is read: the caller that asked for it is already waiting
+        }
         ShowWindow(hwnd, SW_SHOW);
         platform::BringToFront(hwnd);
         // The first window of a session can be the active one and still sit one window behind (seen
@@ -765,6 +771,7 @@ struct Explorer::Impl {
         w->loading = false;
         w->error = listed.listing.ok ? 0 : listed.listing.error;
         w->raw = std::move(listed.listing.entries);
+        if (!w->choose) w->shellEntry.Navigate(Path(*w));
         Rebuild(*w);
         Paint(*w);
     }

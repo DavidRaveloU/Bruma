@@ -146,6 +146,7 @@ add_library(bruma_platform STATIC
     src/platform/ui_language.cpp
     src/platform/folder_handoff.cpp
     src/platform/folder_verb.cpp
+    src/platform/shell_window.cpp
     src/platform/dialog_hook.cpp
     src/platform/file_clipboard.cpp
     src/platform/file_drag.cpp
