@@ -1284,7 +1284,7 @@ bool SettingsWindow::Start(HINSTANCE instance, gfx::Device& device, platform::Se
     impl_->icon->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     SyncDialogs(settings);
     impl_->BuildPages();
-    impl_->menu.Create(instance, device);
+    impl_->menu.Create(instance, device, true);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);

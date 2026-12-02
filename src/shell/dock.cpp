@@ -933,7 +933,7 @@ bool Dock::Start(HINSTANCE instance, gfx::Device& device, platform::SettingsStor
     if (!impl->preview.Create(instance, device, media, [impl] { return impl->pointerActive; })) {
         core::Log(L"dock: the preview card could not be created");
     }
-    if (!impl->menu.Create(instance, device)) core::Log(L"dock: the context menu could not be created");
+    if (!impl->menu.Create(instance, device, true)) core::Log(L"dock: the context menu could not be created");
     if (taskbar) taskbar->SetBottomOwned(true);
     impl_->trashChecked = {};
     impl_->items.clear(); // a restart after Stop keeps the old layout, and Refresh would see nothing to lay out
