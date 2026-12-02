@@ -382,6 +382,8 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Copy screenshots to the clipboard"), "snip.clipboard", L""},
           {Kind::Toggle, TrMark(L"Save screenshots to a file"), "snip.save", L""},
           {Kind::Button, TrMark(L"Screenshots folder"), "", screenshotsHint.c_str(), {}, [this] { BrowseScreenshotsFolder(); }, 0, 0, L"", TrMark(L"Browse")},
+          {Kind::Button, TrMark(L"Default screenshots folder"), "", TrMark(L"The Screenshots folder in Pictures, like Windows"), {},
+           [this] { settings->Set("snip.folder", ""); BuildPages(); Paint(); }, 0, 0, L"", TrMark(L"Default")},
           {Kind::Toggle, TrMark(L"Show a thumbnail after a screenshot"), "snip.thumbnail", L""}}},
         {TrMark(L"Updates"), L"\uE895",
          {{Kind::Toggle, TrMark(L"Check for updates automatically"), "updates.check", TrMark(L"Every few hours, and a few minutes after Bruma starts")},

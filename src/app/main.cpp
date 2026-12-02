@@ -1009,6 +1009,8 @@ int RunOpen() {
         }
     }
     LocalFree(argv);
+    // A drive root arrives as `"C:\"`, whose backslash escapes the closing quote and leaves `C:"`.
+    if (!folder.empty() && folder.back() == L'"') folder.back() = L'\\';
     if (folder.empty()) return 2;
     if (HWND running = FindWindowW(kClassName, nullptr)) {
         DWORD brumaPid = 0;
