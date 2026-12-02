@@ -249,7 +249,6 @@ const Entry kEntries[] = {
     {L"Open console here", L"ここでコンソールを開く"},
     {L"Open in Windows Explorer", L"Windows エクスプローラーで開く"},
     {L"Open in new tab", L"新しいタブで開く"},
-    {L"Open the file explorer with Win+E", L"Win+E でエクスプローラーを開く"},
     {L"Open these settings with Win+I", L"Win+I でこの設定を開く"},
     {L"Open with the Windows key", L"Windows キーで開く"},
     {L"Options", L"オプション"},
@@ -312,7 +311,6 @@ const Entry kEntries[] = {
     {L"Show a thumbnail after a screenshot", L"スクリーンショットの後にサムネイルを表示"},
     {L"Show file extensions", L"ファイル名拡張子を表示"},
     {L"Show hidden files", L"隠しファイルを表示"},
-    {L"Show in folder opens the file explorer", L"[フォルダーに表示] でエクスプローラーを開く"},
     {L"Show sidebar", L"サイドバーを表示"},
     {L"Show system files", L"システム ファイルを表示"},
     {L"Show the dock", L"ドックを表示"},
@@ -474,8 +472,6 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"オフにするとバーの中央は空になります"},
     {L"How long a notice stays", L"通知の表示時間"},
     {L"{0} second|{0} seconds", L"{0} 秒"},
-    {L"Use Bruma's explorer in Open and Save dialogs", L"「開く」と「保存」のダイアログで Bruma のエクスプローラーを使う"},
-    {L"Hold Shift on a dialog for the system one", L"Shift キーを押しながら開くとシステムのダイアログになります"},
     {L"Programs that use it", L"対象のプログラム"},
     {L"Only the listed ones", L"リストにあるものだけ"},
     {L"Every program", L"すべてのプログラム"},
@@ -581,6 +577,8 @@ const Entry kEntries[] = {
     {L"Settings", L"設定"},
     {L"Closes and opens it again, keeping your settings", L"閉じてもう一度開きます。設定はそのままです"},
     {L"Closes the bar, the dock and everything else it runs", L"バー、Dock、その他すべてを閉じます"},
+    {L"Use Bruma's file explorer", L"Bruma のファイルエクスプローラーを使う"},
+    {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E、「フォルダーで表示」、開く/保存ダイアログ"},
 };
 
 } // namespace

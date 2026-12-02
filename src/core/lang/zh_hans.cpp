@@ -249,7 +249,6 @@ const Entry kEntries[] = {
     {L"Open console here", L"在此处打开控制台"},
     {L"Open in Windows Explorer", L"在 Windows 资源管理器中打开"},
     {L"Open in new tab", L"在新标签页中打开"},
-    {L"Open the file explorer with Win+E", L"使用 Win+E 打开文件资源管理器"},
     {L"Open these settings with Win+I", L"使用 Win+I 打开这些设置"},
     {L"Open with the Windows key", L"使用 Windows 键打开"},
     {L"Options", L"选项"},
@@ -312,7 +311,6 @@ const Entry kEntries[] = {
     {L"Show a thumbnail after a screenshot", L"截图后显示缩略图"},
     {L"Show file extensions", L"显示文件扩展名"},
     {L"Show hidden files", L"显示隐藏的文件"},
-    {L"Show in folder opens the file explorer", L"“在文件夹中显示”将打开文件资源管理器"},
     {L"Show sidebar", L"显示侧边栏"},
     {L"Show system files", L"显示系统文件"},
     {L"Show the dock", L"显示程序坞"},
@@ -474,8 +472,6 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"关闭后，栏的中间保持空白"},
     {L"How long a notice stays", L"通知停留时间"},
     {L"{0} second|{0} seconds", L"{0} 秒"},
-    {L"Use Bruma's explorer in Open and Save dialogs", L"在“打开”和“保存”对话框中使用 Bruma 文件资源管理器"},
-    {L"Hold Shift on a dialog for the system one", L"在对话框上按住 Shift 可使用系统对话框"},
     {L"Programs that use it", L"使用它的程序"},
     {L"Only the listed ones", L"仅列表中的程序"},
     {L"Every program", L"所有程序"},
@@ -581,6 +577,8 @@ const Entry kEntries[] = {
     {L"Settings", L"设置"},
     {L"Closes and opens it again, keeping your settings", L"关闭后重新打开，设置保持不变"},
     {L"Closes the bar, the dock and everything else it runs", L"关闭栏、程序坞及其运行的一切"},
+    {L"Use Bruma's file explorer", L"使用 Bruma 文件资源管理器"},
+    {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E、“在文件夹中显示”以及打开和保存对话框"},
 };
 
 } // namespace

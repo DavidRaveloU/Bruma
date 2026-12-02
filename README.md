@@ -60,7 +60,8 @@ which you set in Settings (Win+I) under Spotlight.
 
 ## File explorer
 
-Win+E opens a file explorer (`explorer.win_e=0` in the settings leaves Win+E to Windows). It is
+Win+E opens a file explorer. One switch, `explorer.enabled` (Settings > Files), decides whether Bruma's explorer is used: on, Win+E,
+the folders other programs open ("Show in folder") and the Open and Save dialogs are all Bruma's; off, all of it goes back to Windows. It is
 Behavior follows Filey; the look is Bruma's own.
 
 - Tabs (`Ctrl+T` duplicates, `Ctrl+W` closes, drag to reorder, middle click closes), back/forward/up,

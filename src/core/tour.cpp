@@ -14,7 +14,7 @@ const std::vector<const char*>& TourKeys(TourStep step) {
     static const std::vector<const char*> dock = {"dock.enabled", "dock.size", "dock.magnify"};
     static const std::vector<const char*> island = {"island.enabled", "island.media",     "island.weather",
                                                     "island.timers",  "island.clipboard", "island.wallpaper"};
-    static const std::vector<const char*> search = {"spotlight.win_key", "explorer.win_e"};
+    static const std::vector<const char*> search = {"spotlight.win_key", "explorer.enabled"};
     static const std::vector<const char*> look = {"appearance.theme", "appearance.accent", "appearance.corners", "appearance.surfaces"};
     static const std::vector<const char*> finish = {"startup.run"};
     switch (step) {

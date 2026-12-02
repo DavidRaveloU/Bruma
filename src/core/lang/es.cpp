@@ -249,7 +249,6 @@ const Entry kEntries[] = {
     {L"Open console here", L"Abrir consola aquí"},
     {L"Open in Windows Explorer", L"Abrir en el Explorador de Windows"},
     {L"Open in new tab", L"Abrir en una pestaña nueva"},
-    {L"Open the file explorer with Win+E", L"Abrir el explorador de archivos con Win+E"},
     {L"Open these settings with Win+I", L"Abrir esta configuración con Win+I"},
     {L"Open with the Windows key", L"Abrir con la tecla Windows"},
     {L"Options", L"Opciones"},
@@ -312,7 +311,6 @@ const Entry kEntries[] = {
     {L"Show a thumbnail after a screenshot", L"Mostrar una miniatura después de una captura de pantalla"},
     {L"Show file extensions", L"Extensiones de nombre de archivo"},
     {L"Show hidden files", L"Elementos ocultos"},
-    {L"Show in folder opens the file explorer", L"Mostrar en carpeta abre el explorador de archivos"},
     {L"Show sidebar", L"Mostrar barra lateral"},
     {L"Show system files", L"Mostrar archivos del sistema"},
     {L"Show the dock", L"Mostrar el Dock"},
@@ -474,8 +472,6 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"Si se apaga, el centro de la barra queda vacío"},
     {L"How long a notice stays", L"Cuánto dura un aviso"},
     {L"{0} second|{0} seconds", L"{0} segundo|{0} segundos"},
-    {L"Use Bruma's explorer in Open and Save dialogs", L"Usar el explorador de Bruma en los diálogos Abrir y Guardar"},
-    {L"Hold Shift on a dialog for the system one", L"Mantené Shift en un diálogo para ver el del sistema"},
     {L"Programs that use it", L"Programas que lo usan"},
     {L"Only the listed ones", L"Solo los de la lista"},
     {L"Every program", L"Todos los programas"},
@@ -581,6 +577,8 @@ const Entry kEntries[] = {
     {L"Settings", L"Ajustes"},
     {L"Closes and opens it again, keeping your settings", L"Lo cierra y lo abre de nuevo, con tus ajustes intactos"},
     {L"Closes the bar, the dock and everything else it runs", L"Cierra la barra, el Dock y todo lo demás que ejecuta"},
+    {L"Use Bruma's file explorer", L"Usar el explorador de archivos de Bruma"},
+    {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E, Mostrar en carpeta y los diálogos Abrir y Guardar"},
 };
 
 } // namespace

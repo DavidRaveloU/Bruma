@@ -249,7 +249,6 @@ const Entry kEntries[] = {
     {L"Open console here", L"Открыть консоль здесь"},
     {L"Open in Windows Explorer", L"Открыть в проводнике Windows"},
     {L"Open in new tab", L"Открыть в новой вкладке"},
-    {L"Open the file explorer with Win+E", L"Открывать проводник по Win+E"},
     {L"Open these settings with Win+I", L"Открывать эти параметры по Win+I"},
     {L"Open with the Windows key", L"Открывать клавишей Windows"},
     {L"Options", L"Параметры"},
@@ -312,7 +311,6 @@ const Entry kEntries[] = {
     {L"Show a thumbnail after a screenshot", L"Показывать эскиз после снимка экрана"},
     {L"Show file extensions", L"Показывать расширения имён файлов"},
     {L"Show hidden files", L"Показывать скрытые файлы"},
-    {L"Show in folder opens the file explorer", L"«Показать в папке» открывает проводник"},
     {L"Show sidebar", L"Показать боковую панель"},
     {L"Show system files", L"Показывать системные файлы"},
     {L"Show the dock", L"Показывать Док"},
@@ -474,8 +472,6 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"Если выключить, центр панели остаётся пустым"},
     {L"How long a notice stays", L"Сколько показывается уведомление"},
     {L"{0} second|{0} seconds", L"{0} секунда|{0} секунды|{0} секунд"},
-    {L"Use Bruma's explorer in Open and Save dialogs", L"Использовать проводник Bruma в диалогах «Открыть» и «Сохранить»"},
-    {L"Hold Shift on a dialog for the system one", L"Удерживайте Shift на диалоге, чтобы открыть системный"},
     {L"Programs that use it", L"Программы, которые его используют"},
     {L"Only the listed ones", L"Только из списка"},
     {L"Every program", L"Все программы"},
@@ -581,6 +577,8 @@ const Entry kEntries[] = {
     {L"Settings", L"Настройки"},
     {L"Closes and opens it again, keeping your settings", L"Закрывает и открывает снова, настройки сохраняются"},
     {L"Closes the bar, the dock and everything else it runs", L"Закрывает панель, Dock и всё остальное"},
+    {L"Use Bruma's file explorer", L"Использовать проводник Bruma"},
+    {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E, «Показать в папке» и диалоги «Открыть» и «Сохранить»"},
 };
 
 } // namespace

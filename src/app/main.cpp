@@ -192,7 +192,7 @@ constexpr UINT kLyricFrameMs = 16;
 constexpr UINT kWmHotkey = WM_APP + 2; // WM_APP + 1 is the appbar's
 constexpr UINT kWmApplyHotkeys = WM_APP + 3; // a shortcut switch changed: rebuild the table
 constexpr UINT kWmApplyDock = WM_APP + 4;    // dock.enabled changed: start or stop the Dock
-constexpr UINT kWmApplyFolders = WM_APP + 7; // explorer.take_folders changed
+constexpr UINT kWmApplyExplorer = WM_APP + 7; // explorer.enabled changed
 constexpr ULONG_PTR kCopyOpenFolder = 0x42464F31; // WM_COPYDATA from `Bruma.exe --open`: a folder to open
 constexpr UINT kWmCloseApp = WM_APP + 6;     // wParam: 1 closes Bruma and opens it again
 constexpr UINT kWmApplyIsland = WM_APP + 9;  // an island option changed: apply it on the UI thread
@@ -265,18 +265,39 @@ void CloseBruma(HWND hwnd, bool restart) {
     DestroyWindow(hwnd);
 }
 
-// Folders other programs open ("Show in folder", a folder path run from anywhere) open in Bruma's explorer
-// while `explorer.take_folders` is on: Explorer's own windows are taken over, and Bruma holds the verb that
-// ShellExecute uses for a folder. Off, or when Bruma closes, both are given back.
-void ApplyFolders() {
-    if (gSettings.Bool("explorer.take_folders")) {
+// Bruma's file explorer is one switch, `explorer.enabled`. On: Win+E, the folders other programs open ("Show in
+// folder", a folder path run from anywhere: Explorer's own windows are taken over and Bruma holds the verb that
+// ShellExecute uses for a folder) and the Open and Save dialogs are all Bruma's. Off: all of it goes back to
+// Windows. Closing Bruma also gives the folder handler back; the dialog component stays registered and falls back
+// to the system dialog when Bruma is not there.
+void ApplyExplorer() {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring dialogDll = exe;
+    dialogDll.erase(dialogDll.find_last_of(L'\\') + 1);
+    dialogDll += L"BrumaDialog.dll";
+    if (gSettings.Bool("explorer.enabled")) {
         gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
-        wchar_t exe[MAX_PATH];
-        GetModuleFileNameW(nullptr, exe, MAX_PATH);
         bruma::platform::InstallFolderVerb(exe);
+        // No dll beside Bruma.exe (a development build): the dialogs stay the system's.
+        if (GetFileAttributesW(dialogDll.c_str()) != INVALID_FILE_ATTRIBUTES && bruma::platform::EnableDialogHook(dialogDll)) {
+            bruma::platform::EnsureDialogProgramList();
+        }
     } else {
         gFolders.Stop();
         bruma::platform::RemoveFolderVerb();
+        bruma::platform::DisableDialogHook(dialogDll);
+    }
+}
+
+// Where Bruma's own "open a folder" goes: its explorer, or Windows' when the user turned Files off.
+void OpenInExplorer(const std::wstring& folder = {}, const std::wstring& selected = {}) {
+    if (gSettings.Bool("explorer.enabled")) {
+        gExplorer.Open(folder, selected);
+    } else if (!selected.empty()) {
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + selected + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+    } else {
+        ShellExecuteW(nullptr, L"open", folder.empty() ? L"explorer.exe" : folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
 
@@ -635,7 +656,7 @@ void ApplyHotkeys(HWND hwnd) {
     std::optional<core::Chord> chord;
     if (spotlight && !winKey) chord = core::ParseChordText(gSettings.Text("spotlight.hotkey"));
     if (chord && !core::IsValidSpotlightChord(*chord)) chord.reset();
-    const bool winE = gSettings.Bool("explorer.win_e");
+    const bool winE = gSettings.Bool("explorer.enabled");
     const bool winI = gSettings.Bool("settings.win_i");
     if (snip) gHotkeys.Add({kHotkeySnip, 'S', core::Modifiers{true, true, false, false}});
     if (winKey) gHotkeys.AddWinTap(kHotkeyWinTap);
@@ -954,8 +975,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                         });
         return 0;
     }
-    case kWmApplyFolders:
-        ApplyFolders();
+    case kWmApplyExplorer:
+        ApplyExplorer();
         return 0;
     case WM_COPYDATA: {
         const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
@@ -1068,7 +1089,7 @@ void SendReport(bool crash) {
     std::thread([crash] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         const std::wstring zip = bruma::platform::BuildReport();
-        if (!zip.empty()) gExplorer.Open(zip.substr(0, zip.rfind(L'\\')), zip);
+        if (!zip.empty()) OpenInExplorer(zip.substr(0, zip.rfind(L'\\')), zip);
         ShellExecuteW(nullptr, L"open", bruma::platform::IssueUrl(crash).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         CoUninitialize();
     }).detach();
@@ -1176,7 +1197,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     gToastSuppressor.Init();
     // The dock replaces the Windows taskbar, which must leave nothing on screen; without the dock it stays.
     if (gSettings.Bool("dock.enabled")) gWindowsTaskbar.Init();
-    gDock.SetOpenFolder([](const std::wstring& path) { gExplorer.Open(path); });
+    gDock.SetOpenFolder([](const std::wstring& path) { OpenInExplorer(path); });
     gDock.Start(instance, gDevice, gSettings, &gWindowsTaskbar, &gMedia);
     if (!gBar.Init(gDevice, gAudio, gNetwork)) {
         MessageBoxW(nullptr, Tr(L"Failed to create text resources."), L"Bruma", MB_ICONERROR);
@@ -1352,11 +1373,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             ApplyTheme(hwnd);
             gSettingsWindow.Repaint();
         }
-        if (key == "explorer.take_folders") PostMessageW(hwnd, kWmApplyFolders, 0, 0); // the hook needs the UI thread
+        if (key == "explorer.enabled" || key == "*") PostMessageW(hwnd, kWmApplyExplorer, 0, 0); // the hook needs the UI thread
         if (key == "bar.enabled") PostMessageW(hwnd, kWmApplyBar, 0, 0); // the listener may run on the settings thread
         if (key == "dock.enabled") PostMessageW(hwnd, kWmApplyDock, 0, 0); // the listener may run on the settings thread
         if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator") gDock.Reload();
-        if (key == "explorer.win_e" || key == "settings.win_i" || key == "spotlight.win_key" || key == "spotlight.enabled" ||
+        if (key == "explorer.enabled" || key == "settings.win_i" || key == "spotlight.win_key" || key == "spotlight.enabled" ||
             key == "spotlight.hotkey" || key == "snip.intercept" ||
             key == "*") {
             PostMessageW(hwnd, kWmApplyHotkeys, 0, 0); // the listener may run on the settings thread
@@ -1400,16 +1421,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // Win+Shift+S is taken from Windows for the screenshot tool; `snip.intercept=0` gives it back.
     gPicker.Start(instance);
     gSpotlight.SetUpdates(&gUpdates);
-    gSpotlight.SetOpenFiles([] { gExplorer.Open(); });
+    gSpotlight.SetOpenFiles([] { OpenInExplorer(); });
     gExplorer.SetDefaultView(gSettings.Text("explorer.view"));
     gExplorer.SetStartup(gSettings.Bool("explorer.restore_session"), gSettings.Text("explorer.start_at") == "thispc");
     platform::SetScreenshotsFolder(core::Utf8ToWide(gSettings.Text("snip.folder")));
     gSpotlight.SetSources(gSettings.Bool("spotlight.calculator"), gSettings.Bool("spotlight.web"));
     gSpotlight.Start(instance);
     gExplorer.Start(instance);
-    // Folders other programs open in Windows Explorer ("Show in folder") open here instead;
-    // `explorer.take_folders=0` leaves them to Explorer.
-    ApplyFolders();
+    // Folders other programs open in Windows Explorer ("Show in folder") and the Open and Save dialogs open here
+    // instead; `explorer.enabled=0` leaves them to Windows.
+    ApplyExplorer();
     // Re-register the task on each start so it follows the exe if Bruma was moved or updated.
     if (gSettings.Bool("startup.run")) std::thread([] { platform::SetStartWithSystem(true); }).detach();
     gUpdates.SetAutomatic(gSettings.Bool("updates.check")); // a manual check works with it off
@@ -1444,7 +1465,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (core::ShouldOpenTour(tourDone, freshInstall, commandLine && wcsstr(commandLine, L"--tour"))) gTourWindow.Open();
     else if (!tourDone) gSettings.ChangeBool("tour.done", true);
     // Win tap -> Spotlight, Win+E -> the file explorer, Win+I -> these settings, Win+Shift+S -> the snip
-    // tool; each switch (`spotlight.win_key`, `explorer.win_e`, `settings.win_i`, `snip.intercept`) gives
+    // tool; each switch (`spotlight.win_key`, `explorer.enabled`, `settings.win_i`, `snip.intercept`) gives
     // its shortcut back to Windows, and takes effect at once.
     ApplyHotkeys(hwnd);
     // Last: apps that were already running are told to send their icons again, and

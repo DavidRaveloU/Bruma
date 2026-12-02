@@ -249,7 +249,6 @@ const Entry kEntries[] = {
     {L"Open console here", L"Abrir console aqui"},
     {L"Open in Windows Explorer", L"Abrir no Explorador de Arquivos"},
     {L"Open in new tab", L"Abrir em nova guia"},
-    {L"Open the file explorer with Win+E", L"Abrir o explorador de arquivos com Win+E"},
     {L"Open these settings with Win+I", L"Abrir estas configurações com Win+I"},
     {L"Open with the Windows key", L"Abrir com a tecla Windows"},
     {L"Options", L"Opções"},
@@ -312,7 +311,6 @@ const Entry kEntries[] = {
     {L"Show a thumbnail after a screenshot", L"Mostrar uma miniatura após uma captura de tela"},
     {L"Show file extensions", L"Mostrar extensões de arquivo"},
     {L"Show hidden files", L"Mostrar arquivos ocultos"},
-    {L"Show in folder opens the file explorer", L"Mostrar na pasta abre o explorador de arquivos"},
     {L"Show sidebar", L"Mostrar barra lateral"},
     {L"Show system files", L"Mostrar arquivos do sistema"},
     {L"Show the dock", L"Mostrar o Dock"},
@@ -474,8 +472,6 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"Desligada, o centro da barra fica vazio"},
     {L"How long a notice stays", L"Quanto tempo um aviso permanece"},
     {L"{0} second|{0} seconds", L"{0} segundo|{0} segundos"},
-    {L"Use Bruma's explorer in Open and Save dialogs", L"Usar o explorador do Bruma nas caixas Abrir e Salvar"},
-    {L"Hold Shift on a dialog for the system one", L"Segure Shift em uma caixa para ver a do sistema"},
     {L"Programs that use it", L"Programas que o usam"},
     {L"Only the listed ones", L"Somente os da lista"},
     {L"Every program", L"Todos os programas"},
@@ -581,6 +577,8 @@ const Entry kEntries[] = {
     {L"Settings", L"Configurações"},
     {L"Closes and opens it again, keeping your settings", L"Fecha e abre de novo, mantendo suas configurações"},
     {L"Closes the bar, the dock and everything else it runs", L"Fecha a barra, o Dock e tudo o mais"},
+    {L"Use Bruma's file explorer", L"Usar o explorador de arquivos do Bruma"},
+    {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E, Mostrar na pasta e as caixas Abrir e Salvar"},
 };
 
 } // namespace

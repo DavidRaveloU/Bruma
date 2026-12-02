@@ -368,16 +368,14 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Answer calculations"), "spotlight.calculator", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"},
           {Kind::Toggle, TrMark(L"Offer to search the web"), "spotlight.web", L"", {}, {}, 0, 0, L"", L"", 0.0f, "spotlight.enabled"}}},
         {TrMark(L"Files"), L"",
-         {{Kind::Toggle, TrMark(L"Open the file explorer with Win+E"), "explorer.win_e", L""},
-          {Kind::Toggle, TrMark(L"Show in folder opens the file explorer"), "explorer.take_folders", L""},
-          {Kind::Choice, TrMark(L"New windows and tabs open as"), "explorer.view", L"", explorerViews},
-          {Kind::Toggle, TrMark(L"Reopen where I left off"), "explorer.restore_session", TrMark(L"Off starts a fresh window each time")},
-          {Kind::Choice, TrMark(L"A fresh window opens on"), "explorer.start_at", L"", startPlaces, {}, 0, 0, L"", L"", 0.0f, "", "explorer.restore_session"},
-          {Kind::Toggle, TrMark(L"Use Bruma's explorer in Open and Save dialogs"), "explorer.dialogs", TrMark(L"Hold Shift on a dialog for the system one")},
-          {Kind::Choice, TrMark(L"Programs that use it"), "explorer.dialog_scope", L"", dialogScopes},
+         {{Kind::Toggle, TrMark(L"Use Bruma's file explorer"), "explorer.enabled", TrMark(L"Win+E, Show in folder and the Open and Save dialogs")},
+          {Kind::Choice, TrMark(L"New windows and tabs open as"), "explorer.view", L"", explorerViews, {}, 0, 0, L"", L"", 0.0f, "explorer.enabled"},
+          {Kind::Toggle, TrMark(L"Reopen where I left off"), "explorer.restore_session", TrMark(L"Off starts a fresh window each time"), {}, {}, 0, 0, L"", L"", 0.0f, "explorer.enabled"},
+          {Kind::Choice, TrMark(L"A fresh window opens on"), "explorer.start_at", L"", startPlaces, {}, 0, 0, L"", L"", 0.0f, "explorer.enabled", "explorer.restore_session"},
+          {Kind::Choice, TrMark(L"Programs that use it"), "explorer.dialog_scope", L"", dialogScopes, {}, 0, 0, L"", L"", 0.0f, "explorer.enabled"},
           {Kind::Button, TrMark(L"List of programs"), "", TrMark(L"One program per line; a leading minus leaves one out"), {},
            [] { ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + platform::EnsureDialogProgramList() + L"\"").c_str(), nullptr, SW_SHOWNORMAL); },
-           0, 0, L"", TrMark(L"Edit")}}},
+           0, 0, L"", TrMark(L"Edit"), 0.0f, "explorer.enabled"}}},
         {TrMark(L"Screenshots"), L"",
          {{Kind::Toggle, TrMark(L"Take Win+Shift+S"), "snip.intercept", L""},
           {Kind::Toggle, TrMark(L"Copy screenshots to the clipboard"), "snip.clipboard", L""},
@@ -1257,24 +1255,10 @@ std::wstring DialogDll() {
 
 void SyncDialogs(platform::SettingsStore& settings) {
     const std::wstring dll = DialogDll();
-    const bool on = platform::DialogHookEnabled(dll);
-    if (settings.Bool("explorer.dialogs") != on) settings.SetBool("explorer.dialogs", on);
     const char* scope = platform::DialogProgramsAll() ? "all" : "listed";
     if (settings.Text("explorer.dialog_scope") != scope) settings.Set("explorer.dialog_scope", scope);
-    settings.Subscribe([&settings, dll](const std::string& key) {
-        if (key == "explorer.dialogs") {
-            const bool want = settings.Bool("explorer.dialogs");
-            if (want == platform::DialogHookEnabled(dll)) return;
-            if (!want) {
-                platform::DisableDialogHook(dll);
-            } else if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES || !platform::EnableDialogHook(dll)) {
-                settings.SetBool("explorer.dialogs", false); // no dll beside Bruma.exe: nothing was changed
-            } else {
-                platform::EnsureDialogProgramList();
-            }
-        } else if (key == "explorer.dialog_scope") {
-            platform::SetDialogProgramsAll(settings.Text("explorer.dialog_scope") == "all");
-        }
+    settings.Subscribe([&settings](const std::string& key) {
+        if (key == "explorer.dialog_scope") platform::SetDialogProgramsAll(settings.Text("explorer.dialog_scope") == "all");
     });
 }
 } // namespace

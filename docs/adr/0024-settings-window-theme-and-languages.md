@@ -38,9 +38,11 @@ every text was English.
 - **Island**: `island.enabled` removes the island (idle, media, timer and notices) from the layout;
   `notice.seconds` sets a notice's time.
 - **Dock**: `dock.size`, `dock.magnify`, `dock.running_apps`, `dock.previews`; `Dock::Reload` lays out again.
-- **Files**: the Open and Save dialog switch is the registry state of `platform/dialog_hook`, not a stored
-  value, so `explorer.dialogs` and `explorer.dialog_scope` are not resettable and are re-read at start; the
-  program list stays the text file `dialog-programs.txt`, edited from the window.
+- **Files**: one switch, `explorer.enabled`, turns Bruma's file explorer on or off as a whole (Win+E, the folder
+  verb and hand-off, the Open and Save dialogs); there are no separate switches. The dialog component is registered
+  or removed from it at start and on change. `explorer.dialog_scope` is the registry state of `platform/dialog_hook`,
+  not a stored value, so it is not resettable and is re-read at start; the program list stays the text file
+  `dialog-programs.txt`, edited from the window.
 - **Control Center**: `cc.*` switches filter the modules at every open.
 
 ## Known limits

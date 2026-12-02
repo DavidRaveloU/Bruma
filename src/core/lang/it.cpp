@@ -249,7 +249,6 @@ const Entry kEntries[] = {
     {L"Open console here", L"Apri console qui"},
     {L"Open in Windows Explorer", L"Apri in Esplora file di Windows"},
     {L"Open in new tab", L"Apri in una nuova scheda"},
-    {L"Open the file explorer with Win+E", L"Apri Esplora file con Win+E"},
     {L"Open these settings with Win+I", L"Apri queste impostazioni con Win+I"},
     {L"Open with the Windows key", L"Apri con il tasto Windows"},
     {L"Options", L"Opzioni"},
@@ -312,7 +311,6 @@ const Entry kEntries[] = {
     {L"Show a thumbnail after a screenshot", L"Mostra un'anteprima dopo una schermata"},
     {L"Show file extensions", L"Mostra estensioni dei nomi file"},
     {L"Show hidden files", L"Mostra file nascosti"},
-    {L"Show in folder opens the file explorer", L"Mostra nella cartella apre Esplora file"},
     {L"Show sidebar", L"Mostra barra laterale"},
     {L"Show system files", L"Mostra file di sistema"},
     {L"Show the dock", L"Mostra il Dock"},
@@ -474,8 +472,6 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"Se disattivata, il centro della barra resta vuoto"},
     {L"How long a notice stays", L"Durata di un avviso"},
     {L"{0} second|{0} seconds", L"{0} secondo|{0} secondi"},
-    {L"Use Bruma's explorer in Open and Save dialogs", L"Usa l’esplora file di Bruma nelle finestre Apri e Salva"},
-    {L"Hold Shift on a dialog for the system one", L"Tieni premuto Maiusc su una finestra per vedere quella di sistema"},
     {L"Programs that use it", L"Programmi che lo usano"},
     {L"Only the listed ones", L"Solo quelli dell’elenco"},
     {L"Every program", L"Tutti i programmi"},
@@ -581,6 +577,8 @@ const Entry kEntries[] = {
     {L"Settings", L"Impostazioni"},
     {L"Closes and opens it again, keeping your settings", L"Lo chiude e lo riapre, con le tue impostazioni"},
     {L"Closes the bar, the dock and everything else it runs", L"Chiude la barra, il Dock e tutto il resto"},
+    {L"Use Bruma's file explorer", L"Usa l’esplora file di Bruma"},
+    {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E, Mostra nella cartella e le finestre Apri e Salva"},
 };
 
 } // namespace

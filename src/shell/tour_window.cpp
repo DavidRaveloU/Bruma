@@ -65,7 +65,7 @@ const Label kLabels[] = {
     {"island.clipboard", TrMark(L"Clipboard tab")},
     {"island.wallpaper", TrMark(L"Wallpaper tab")},
     {"spotlight.win_key", TrMark(L"Open Spotlight with the Windows key")},
-    {"explorer.win_e", TrMark(L"Open the file explorer with Win+E")},
+    {"explorer.enabled", TrMark(L"Use Bruma's file explorer")},
     {"appearance.theme", TrMark(L"Theme")},
     {"appearance.accent", TrMark(L"Accent colour")},
     {"appearance.corners", TrMark(L"Corners")},
@@ -167,7 +167,7 @@ void TourWindow::Impl::PaintSearch(ID2D1DeviceContext* c, ID2D1SolidColorBrush* 
     const float mid = (area.left + area.right) / 2;
     const float top = area.top + 10;
     const bool spotlight = settings->Bool("spotlight.win_key");
-    const bool explorer = settings->Bool("explorer.win_e");
+    const bool explorer = settings->Bool("explorer.enabled");
     const D2D1_RECT_F box = D2D1::RectF(mid - 290, top + 16, mid - 20, top + 56);
     Fill(c, b, box, 14, Mix(th::BarBg, spotlight ? 1.0f : 0.45f));
     Text(c, b, body.Get(), Tr(L"Spotlight"), D2D1::RectF(box.left + 16, box.top, box.right - 8, box.bottom), Mix(th::Text, spotlight ? 0.6f : 0.3f));
@@ -355,7 +355,7 @@ void TourWindow::Impl::Paint() {
             y += pitch;
         }
         if (last) { // the summary: what the main pieces are set to
-            for (const char* key : {"dock.enabled", "island.enabled", "spotlight.win_key", "explorer.win_e"}) {
+            for (const char* key : {"dock.enabled", "island.enabled", "spotlight.win_key", "explorer.enabled"}) {
                 Text(c, b, body.Get(), Lookup(kLabels, std::size(kLabels), key), D2D1::RectF(kPad + 16, y, width - kPad - 120, y + 26), th::TextDim);
                 Text(c, b, body.Get(), settings->Bool(key) ? Tr(L"On") : Tr(L"Off"), D2D1::RectF(width - kPad - 120, y, width - kPad - 16, y + 26),
                      settings->Bool(key) ? th::Accent : th::TextDim, DWRITE_TEXT_ALIGNMENT_TRAILING);

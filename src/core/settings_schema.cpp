@@ -75,13 +75,11 @@ const std::vector<SettingDef> kSchema = {
     {"spotlight.calculator", K::Bool, "1", "spotlight", true}, // the answer to a sum typed in the box
     {"spotlight.web", K::Bool, "1", "spotlight", true},        // the "Search the web" row
     // files
-    {"explorer.win_e", K::Bool, "1", "files", true},
+    {"explorer.enabled", K::Bool, "1", "files", true}, // Bruma's file explorer: Win+E, folders other programs open, Open and Save dialogs
     {"explorer.view", K::Choice, "details", "files", true, 0, 0, "details|icons|large|xl|carousel"}, // what a new window or tab opens in
-    {"explorer.dialogs", K::Bool, "0", "files", false},          // Bruma's explorer in Open and Save dialogs
     {"explorer.dialog_scope", K::Choice, "all", "files", false, 0, 0, "listed|all"},
     {"explorer.restore_session", K::Bool, "0", "files", true}, // reopen the tabs the last window had; off starts fresh
     {"explorer.start_at", K::Choice, "home", "files", true, 0, 0, "home|thispc"}, // where a fresh start opens
-    {"explorer.take_folders", K::Bool, "1", "files", true},
     // services
     {"snip.folder", K::Text, "", "services", true}, // where screenshots are saved; empty is Pictures\Screenshots
     {"snip.clipboard", K::Bool, "1", "services", true}, // copy each screenshot to the clipboard

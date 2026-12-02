@@ -249,7 +249,6 @@ const Entry kEntries[] = {
     {L"Open console here", L"여기에서 콘솔 열기"},
     {L"Open in Windows Explorer", L"Windows 탐색기에서 열기"},
     {L"Open in new tab", L"새 탭에서 열기"},
-    {L"Open the file explorer with Win+E", L"Win+E로 파일 탐색기 열기"},
     {L"Open these settings with Win+I", L"Win+I로 이 설정 열기"},
     {L"Open with the Windows key", L"Windows 키로 열기"},
     {L"Options", L"옵션"},
@@ -312,7 +311,6 @@ const Entry kEntries[] = {
     {L"Show a thumbnail after a screenshot", L"스크린샷 후 미리 보기 표시"},
     {L"Show file extensions", L"파일 확장명 표시"},
     {L"Show hidden files", L"숨긴 파일 표시"},
-    {L"Show in folder opens the file explorer", L"폴더에 표시하면 파일 탐색기가 열립니다"},
     {L"Show sidebar", L"사이드바 표시"},
     {L"Show system files", L"시스템 파일 표시"},
     {L"Show the dock", L"독 표시"},
@@ -474,8 +472,6 @@ const Entry kEntries[] = {
     {L"The centre of the bar stays empty when it is off", L"끄면 막대 가운데가 비어 있습니다"},
     {L"How long a notice stays", L"알림 표시 시간"},
     {L"{0} second|{0} seconds", L"{0}초"},
-    {L"Use Bruma's explorer in Open and Save dialogs", L"열기 및 저장 대화 상자에서 Bruma 탐색기 사용"},
-    {L"Hold Shift on a dialog for the system one", L"대화 상자에서 Shift를 누르고 있으면 시스템 대화 상자가 열립니다"},
     {L"Programs that use it", L"사용하는 프로그램"},
     {L"Only the listed ones", L"목록에 있는 프로그램만"},
     {L"Every program", L"모든 프로그램"},
@@ -581,6 +577,8 @@ const Entry kEntries[] = {
     {L"Settings", L"설정"},
     {L"Closes and opens it again, keeping your settings", L"닫았다가 다시 엽니다. 설정은 유지됩니다"},
     {L"Closes the bar, the dock and everything else it runs", L"막대, Dock 및 실행 중인 모든 것을 닫습니다"},
+    {L"Use Bruma's file explorer", L"Bruma 파일 탐색기 사용"},
+    {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E, 폴더에서 보기, 열기/저장 대화 상자"},
 };
 
 } // namespace
