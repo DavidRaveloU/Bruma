@@ -581,7 +581,6 @@ const Entry kEntries[] = {
     {L"Settings", L"设置"},
     {L"Closes and opens it again, keeping your settings", L"关闭后重新打开，设置保持不变"},
     {L"Closes the bar, the dock and everything else it runs", L"关闭栏、程序坞及其运行的一切"},
-    {L"Default screenshots folder", L"默认截图文件夹"},
 };
 
 } // namespace

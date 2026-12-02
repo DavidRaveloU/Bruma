@@ -581,7 +581,6 @@ const Entry kEntries[] = {
     {L"Settings", L"설정"},
     {L"Closes and opens it again, keeping your settings", L"닫았다가 다시 엽니다. 설정은 유지됩니다"},
     {L"Closes the bar, the dock and everything else it runs", L"막대, Dock 및 실행 중인 모든 것을 닫습니다"},
-    {L"Default screenshots folder", L"기본 스크린샷 폴더"},
 };
 
 } // namespace

@@ -97,6 +97,7 @@ struct Row {
     float height = 0.0f;                   // 0 is the usual row; the bar editor is taller
     const char* needs = "";                // a Toggle setting that must be on, or the row is dimmed and does nothing
     const char* unless = "";               // a Toggle setting that must be off, or the row is dimmed and does nothing
+    const char* resets = "";               // Button only: a Text setting; while it is not empty, a button beside this one clears it
 };
 
 struct Page {
@@ -381,9 +382,8 @@ void SettingsWindow::Impl::BuildPages() {
          {{Kind::Toggle, TrMark(L"Take Win+Shift+S"), "snip.intercept", L""},
           {Kind::Toggle, TrMark(L"Copy screenshots to the clipboard"), "snip.clipboard", L""},
           {Kind::Toggle, TrMark(L"Save screenshots to a file"), "snip.save", L""},
-          {Kind::Button, TrMark(L"Screenshots folder"), "", screenshotsHint.c_str(), {}, [this] { BrowseScreenshotsFolder(); }, 0, 0, L"", TrMark(L"Browse")},
-          {Kind::Button, TrMark(L"Default screenshots folder"), "", TrMark(L"The Screenshots folder in Pictures, like Windows"), {},
-           [this] { settings->Set("snip.folder", ""); BuildPages(); Paint(); }, 0, 0, L"", TrMark(L"Default")},
+          {Kind::Button, TrMark(L"Screenshots folder"), "", screenshotsHint.c_str(), {}, [this] { BrowseScreenshotsFolder(); }, 0, 0, L"", TrMark(L"Browse"),
+           0.0f, "", "", "snip.folder"},
           {Kind::Toggle, TrMark(L"Show a thumbnail after a screenshot"), "snip.thumbnail", L""}}},
         {TrMark(L"Updates"), L"\uE895",
          {{Kind::Toggle, TrMark(L"Check for updates automatically"), "updates.check", TrMark(L"Every few hours, and a few minutes after Bruma starts")},
@@ -748,7 +748,8 @@ void SettingsWindow::Impl::Paint() {
             }
             const bool hasHint = !hint.empty();
             // The text stops where the control starts: a toggle is narrow, a button wider, a choice widest.
-            const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? 142.0f : 230.0f);
+            const bool resettable = row.kind == Kind::Button && row.resets[0] && !settings->Text(row.resets).empty();
+            const float textRight = r.right - (row.kind == Kind::Toggle ? 80.0f : row.kind == Kind::Button ? (resettable ? 178.0f : 142.0f) : 230.0f);
             b->SetColor(enabled ? th::Text : th::TextDim);
             Text(c, b, body.Get(), Tr(row.label), D2D1::RectF(r.left + 16, r.top + (hasHint ? 2 : 0), textRight, r.bottom - (hasHint ? 14 : 0)));
             if (hasHint) {
@@ -814,6 +815,12 @@ void SettingsWindow::Impl::Paint() {
                 fill(t, 8, th::AccentSoft);
                 b->SetColor(th::Text);
                 Text(c, b, body.Get(), Tr(row.button[0] ? row.button : L"Restore"), t, DWRITE_TEXT_ALIGNMENT_CENTER);
+                if (resettable) {
+                    const D2D1_RECT_F again = D2D1::RectF(t.left - 8 - 30, t.top, t.left - 8, t.bottom);
+                    fill(again, 8, th::AccentSoft);
+                    glyph(L"", again, th::Text);
+                    if (enabled) hits.push_back({again, static_cast<int>(i), 6});
+                }
             }
         }
         c->PopAxisAlignedClip();
@@ -918,6 +925,12 @@ int SettingsWindow::Impl::DragTarget(float listTop, size_t shownCount) const {
 void SettingsWindow::Impl::Activate(int rowIndex, const D2D1_RECT_F& rect, int part, int slot) {
     const Row& row = pages[static_cast<size_t>(page)].rows[static_cast<size_t>(rowIndex)];
     if (!Enabled(row)) return;
+    if (part == 6) { // the button beside a Button row that clears a setting
+        settings->Set(row.resets, "");
+        BuildPages();
+        Paint();
+        return;
+    }
     if (row.kind == Kind::Hotkey) {
         captureRow = rowIndex;
         captureNote.clear();

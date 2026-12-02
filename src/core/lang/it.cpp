@@ -581,7 +581,6 @@ const Entry kEntries[] = {
     {L"Settings", L"Impostazioni"},
     {L"Closes and opens it again, keeping your settings", L"Lo chiude e lo riapre, con le tue impostazioni"},
     {L"Closes the bar, the dock and everything else it runs", L"Chiude la barra, il Dock e tutto il resto"},
-    {L"Default screenshots folder", L"Cartella degli screenshot predefinita"},
 };
 
 } // namespace
