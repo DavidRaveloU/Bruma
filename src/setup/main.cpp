@@ -1,7 +1,8 @@
 // BrumaSetup: installs, updates and removes Bruma for the current user. No admin rights: everything
 // goes to %LOCALAPPDATA% and HKCU.
 //
-//   BrumaSetup.exe                 install the files that sit beside this exe
+//   BrumaSetup.exe                 install the files that sit beside this exe, or the package appended to it
+//                                  (the single-file installer, Bruma-Setup-<version>.exe, built by tools/package.ps1)
 //   BrumaSetup.exe --update        download the newest release from GitHub, check it, install it
 //   BrumaSetup.exe --uninstall     remove Bruma (settings under %APPDATA% are kept)
 //   BrumaSetup.exe --dialogs-on    Open/Save dialogs of the programs in %APPDATA%\Bruma\dialog-programs.txt
@@ -391,6 +392,46 @@ void RemoveTree(const std::wstring& folder) {
     SHFileOperationW(&op);
 }
 
+// The single-file installer is this exe with the release zip appended and a 16 byte trailer: "BRUMAPKG" and
+// the zip's size (u64, little endian). Writes that zip to `zip`; false when this exe carries none.
+bool SaveEmbeddedZip(const std::wstring& zip) {
+    constexpr char kMagic[8] = {'B', 'R', 'U', 'M', 'A', 'P', 'K', 'G'};
+    wchar_t self[MAX_PATH];
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const HANDLE in = CreateFileW(self, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return false;
+    bool ok = false;
+    HANDLE out = INVALID_HANDLE_VALUE;
+    do {
+        LARGE_INTEGER total{}, at{};
+        unsigned char tail[16];
+        DWORD got = 0;
+        if (!GetFileSizeEx(in, &total) || total.QuadPart <= 16) break;
+        at.QuadPart = total.QuadPart - 16;
+        if (!SetFilePointerEx(in, at, nullptr, FILE_BEGIN) || !ReadFile(in, tail, 16, &got, nullptr) || got != 16) break;
+        if (memcmp(tail, kMagic, 8) != 0) break;
+        unsigned long long size = 0;
+        memcpy(&size, tail + 8, 8);
+        if (size == 0 || size > static_cast<unsigned long long>(kMaxZip) || static_cast<long long>(size) > total.QuadPart - 16) break;
+        at.QuadPart = total.QuadPart - 16 - static_cast<long long>(size);
+        if (!SetFilePointerEx(in, at, nullptr, FILE_BEGIN)) break;
+        out = CreateFileW(zip.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (out == INVALID_HANDLE_VALUE) break;
+        std::vector<char> buffer(64 * 1024);
+        unsigned long long left = size;
+        ok = true;
+        while (left > 0 && ok) {
+            const DWORD want = static_cast<DWORD>(std::min<unsigned long long>(left, buffer.size()));
+            DWORD wrote = 0;
+            ok = ReadFile(in, buffer.data(), want, &got, nullptr) && got == want && WriteFile(out, buffer.data(), got, &wrote, nullptr) && wrote == got;
+            left -= got;
+        }
+    } while (false);
+    if (out != INVALID_HANDLE_VALUE) CloseHandle(out);
+    CloseHandle(in);
+    return ok;
+}
+
 bool DoUpdate(const Options& options, const std::wstring& dir, const Report& report, std::wstring& error) {
     std::string expected = options.sha256;
     std::wstring zip = options.zip;
@@ -644,9 +685,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    // An install from the folder this exe sits in; an update from the installed copy has no payload
-    // beside it, and an uninstall needs none.
-    const std::wstring source = options.source.empty() ? ExeFolder() : options.source;
+    // An install from the folder this exe sits in, or from the package appended to it (the single-file
+    // installer); an update from the installed copy has no payload beside it, and an uninstall needs none.
+    std::wstring source = options.source.empty() ? ExeFolder() : options.source;
+    std::wstring embeddedWork;
+    if (options.mode == Mode::Install && options.source.empty()) {
+        embeddedWork = TempWork();
+        const std::wstring zip = embeddedWork.empty() ? std::wstring() : Combine(embeddedWork, L"payload.zip");
+        const std::wstring files = Combine(embeddedWork, L"files");
+        if (!zip.empty() && SaveEmbeddedZip(zip) && bruma::core::EnsureDirectory(files) && bruma::platform::ExtractZip(zip, files)) source = files;
+    }
     const std::wstring title = Tr(L"Bruma Setup");
 
     if (!options.silent) {
@@ -695,6 +743,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         worker.join();
     }
+    RemoveTree(embeddedWork);
     if (SUCCEEDED(com)) CoUninitialize();
     return succeeded ? 0 : 1;
 }

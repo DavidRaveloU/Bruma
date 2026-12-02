@@ -111,19 +111,20 @@ file in `src/core/lang/` and a line in `registry.cpp`; a test fails when it miss
 
 ## Install and updates
 
-`BrumaSetup.exe` installs Bruma for the current user, with no admin rights, to
+Download `Bruma-Setup-<version>.exe` from the latest release and run it: it is a single file with
+everything inside. It installs Bruma for the current user, with no admin rights, to
 `%LOCALAPPDATA%\Programs\Bruma`: it adds a Start menu shortcut, starts Bruma at sign-in and
 registers an uninstall entry (Settings > Apps). Bruma looks for a newer release on GitHub 90
 seconds after it starts and every 6 hours (`updates.check=0` turns it off); when there is one,
 open Spotlight and choose "Update Bruma to <version>". The installer downloads the zip, checks it
 against the SHA-256 that GitHub publishes for the asset (no checksum, or a mismatch, installs
 nothing), closes Bruma, replaces the files (a failed copy restores the old ones) and starts the new
-version. `BrumaSetup.exe --uninstall` removes it and keeps your settings.
+version. `BrumaSetup.exe --uninstall` (the copy Bruma installs) removes it and keeps your settings.
 
 To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt` and push to `main`. The
 `release` workflow (`.github/workflows/release.yml`) builds, tests and packages it, then creates the
-release `vx.y.z` with `Bruma-x.y.z.zip` (what the updater downloads) and `BrumaSetup.exe` (the first
-install). A version that already has a release is skipped. To publish by hand instead, run
+release `vx.y.z` with `Bruma-x.y.z.zip` (what the updater downloads) and `Bruma-Setup-x.y.z.exe` (the
+single-file installer: `BrumaSetup.exe` with the zip appended; the first install). A version that already has a release is skipped. To publish by hand instead, run
 `tools\publish.ps1 -Build` (`-DryRun` shows what would go out). See ADR 0018.
 
 ## Docs

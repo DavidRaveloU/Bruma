@@ -2,7 +2,7 @@ name: release
 
 # Publishes a GitHub release whenever main holds a version that has none yet: raise
 # project(Bruma VERSION x.y.z) in CMakeLists.txt, push to main, and the tag, the zip the updater
-# downloads and the first-install BrumaSetup.exe appear by themselves. A version that already has a
+# downloads and the single-file installer (Bruma-Setup-x.y.z.exe, the first install) appear by themselves. A version that already has a
 # release is left alone, so every other push only runs the build.
 
 on:
@@ -69,6 +69,6 @@ jobs:
           } else {
               Set-Content $notes -Value 'First public release.' -Encoding UTF8
           }
-          gh release create $tag "dist/Bruma-$version.zip" "build/windows-x64/Release/BrumaSetup.exe" `
+          gh release create $tag "dist/Bruma-$version.zip" "dist/Bruma-Setup-$version.exe" `
               --title "Bruma $tag" --notes-file $notes --latest --target ${{ github.sha }}
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
