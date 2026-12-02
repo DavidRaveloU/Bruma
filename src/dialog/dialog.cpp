@@ -53,6 +53,9 @@ HRESULT RealFactory(REFCLSID clsid, IClassFactory** out) {
 
 // Is this program listed? %APPDATA%\Bruma\dialog-programs.txt, one program per line: a name
 // ("notepad.exe"), "*" for all, or "-name.exe" for never. No file: no program. Bruma itself never.
+// Asked at every dialog a program creates, never once per process: COM keeps the class factory a process
+// first got, so an answer given then would stick, and a program that opened a dialog while this said no
+// would never get Bruma's after the user turned it on.
 constexpr ULONGLONG kHungMs = 8000;      // a chooser window that does not answer for this long is given up on
 constexpr ULONGLONG kNoWindowMs = 20000; // so is a chooser that has shown no window by then
 
@@ -78,6 +81,16 @@ int ChooserState(DWORD pid) {
     return found.state;
 }
 
+// `explorer.enabled=0` in the settings: Bruma's file explorer is off and every program gets the system dialog.
+bool FilesOff(const std::wstring& settings) {
+    for (const wchar_t* off : {L"explorer.enabled=0", L"explorer.enabled=false"}) {
+        for (size_t at = settings.find(off); at != std::wstring::npos; at = settings.find(off, at + 1)) {
+            if (at == 0 || settings[at - 1] == L'\n') return true;
+        }
+    }
+    return false;
+}
+
 bool Allowed() {
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -85,6 +98,8 @@ bool Allowed() {
     if (name.rfind(L"bruma", 0) == 0) return false;
     wchar_t appData[MAX_PATH];
     if (!GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH)) return false;
+    std::wstring settings;
+    if (bruma::platform::ReadTextFile(std::wstring(appData) + L"\\Bruma\\settings.ini", settings, 256 * 1024) && FilesOff(settings)) return false;
     std::wstring list;
     if (!bruma::platform::ReadTextFile(std::wstring(appData) + L"\\Bruma\\dialog-programs.txt", list, 64 * 1024)) return false;
     bool all = false, listed = false;
@@ -450,6 +465,11 @@ public:
         hr = real->CreateInstance(nullptr, IID_PPV_ARGS(&inner));
         real->Release();
         if (FAILED(hr)) return hr;
+        if (!Allowed()) { // not listed, or Files is off: the original, straight
+            hr = inner->QueryInterface(iid, out);
+            inner->Release();
+            return hr;
+        }
         auto* wrap = new Wrap(clsid == kSave, inner);
         hr = wrap->QueryInterface(iid, out);
         wrap->Release();
@@ -462,14 +482,6 @@ public:
 
 extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID clsid, REFIID iid, void** out) {
     if (clsid != kOpen && clsid != kSave) return CLASS_E_CLASSNOTAVAILABLE;
-    if (!Allowed()) { // not listed: the original, straight
-        IClassFactory* real = nullptr;
-        HRESULT hr = RealFactory(clsid, &real);
-        if (FAILED(hr)) return hr;
-        hr = real->QueryInterface(iid, out);
-        real->Release();
-        return hr;
-    }
     auto* factory = new Factory(clsid);
     const HRESULT hr = factory->QueryInterface(iid, out);
     factory->Release();

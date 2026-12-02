@@ -39,8 +39,8 @@ every text was English.
   `notice.seconds` sets a notice's time.
 - **Dock**: `dock.size`, `dock.magnify`, `dock.running_apps`, `dock.previews`; `Dock::Reload` lays out again.
 - **Files**: one switch, `explorer.enabled`, turns Bruma's file explorer on or off as a whole (Win+E, the folder
-  verb and hand-off, the Open and Save dialogs); there are no separate switches. The dialog component is registered
-  or removed from it at start and on change. `explorer.dialog_scope` is the registry state of `platform/dialog_hook`,
+  verb and hand-off, the Open and Save dialogs); there are no separate switches. The dialog component stays
+  registered while Bruma runs and reads the switch at every dialog. `explorer.dialog_scope` is the registry state of `platform/dialog_hook`,
   not a stored value, so it is not resettable and is re-read at start; the program list stays the text file
   `dialog-programs.txt`, edited from the window.
 - **Control Center**: `cc.*` switches filter the modules at every open.

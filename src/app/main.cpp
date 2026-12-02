@@ -268,25 +268,26 @@ void CloseBruma(HWND hwnd, bool restart) {
 // Bruma's file explorer is one switch, `explorer.enabled`. On: Win+E, the folders other programs open ("Show in
 // folder", a folder path run from anywhere: Explorer's own windows are taken over and Bruma holds the verb that
 // ShellExecute uses for a folder) and the Open and Save dialogs are all Bruma's. Off: all of it goes back to
-// Windows. Closing Bruma also gives the folder handler back; the dialog component stays registered and falls back
-// to the system dialog when Bruma is not there.
+// Windows. Closing Bruma also gives the folder handler back. The dialog component stays registered while Bruma
+// runs, on or off: COM keeps the server a program first got, so one that made a dialog while it was unregistered
+// would never see it later; the component itself answers with the system dialog when the switch is off or Bruma
+// is not running.
 void ApplyExplorer() {
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring dialogDll = exe;
     dialogDll.erase(dialogDll.find_last_of(L'\\') + 1);
     dialogDll += L"BrumaDialog.dll";
+    // No dll beside Bruma.exe (a development build): the dialogs stay the system's.
+    if (GetFileAttributesW(dialogDll.c_str()) != INVALID_FILE_ATTRIBUTES && bruma::platform::EnableDialogHook(dialogDll)) {
+        bruma::platform::EnsureDialogProgramList();
+    }
     if (gSettings.Bool("explorer.enabled")) {
         gFolders.Start([](const std::wstring& folder, const std::wstring& selected) { gExplorer.Open(folder, selected); });
         bruma::platform::InstallFolderVerb(exe);
-        // No dll beside Bruma.exe (a development build): the dialogs stay the system's.
-        if (GetFileAttributesW(dialogDll.c_str()) != INVALID_FILE_ATTRIBUTES && bruma::platform::EnableDialogHook(dialogDll)) {
-            bruma::platform::EnsureDialogProgramList();
-        }
     } else {
         gFolders.Stop();
         bruma::platform::RemoveFolderVerb();
-        bruma::platform::DisableDialogHook(dialogDll);
     }
 }
 
