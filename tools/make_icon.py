@@ -1,4 +1,4 @@
-"""Draws assets/bruma.ico (the Bruma Files icon) with no dependencies: a teal rounded square and a white folder.
+"""Draws assets/files.ico (the icon of the Files windows) with no dependencies: a teal rounded square and a white folder.
 Run from the repository root: python tools/make_icon.py"""
 import struct
 import zlib
@@ -64,6 +64,6 @@ for size, data in images:
     out += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data), offset)
     offset += len(data)
 out += b"".join(data for _, data in images)
-with open("assets/bruma.ico", "wb") as f:
+with open("assets/files.ico", "wb") as f:
     f.write(out)
-print("assets/bruma.ico", len(out), "bytes")
+print("assets/files.ico", len(out), "bytes")

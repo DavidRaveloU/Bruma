@@ -383,10 +383,10 @@ struct Explorer::Impl {
             windowClass.hInstance = instance;
             windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
             windowClass.lpszClassName = name;
-            if (name == kWindowClass) { // the icon Alt+Tab and the taskbar show; kept in Bruma.exe's resources
-                windowClass.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+            if (name == kWindowClass) { // the Files icon (resource 2; resource 1 is Bruma's own), shown by Alt+Tab and the taskbar
+                windowClass.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(2), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
                                                                   GetSystemMetrics(SM_CYICON), LR_SHARED));
-                windowClass.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                windowClass.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(2), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                                                     GetSystemMetrics(SM_CYSMICON), LR_SHARED));
             }
             RegisterClassExW(&windowClass);
