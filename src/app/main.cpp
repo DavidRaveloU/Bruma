@@ -162,6 +162,7 @@ bruma::platform::FolderHandoff gFolders;
 bool gLyricsOn = false;
 bruma::platform::MicPrivacy gMicPrivacy;
 bool gMicDot = false;
+bool gWeatherOn = false;
 int gLyricsOffsetMs = 0;
 bruma::shell::TimerPage gTimerPage;
 bruma::shell::WeatherPage gWeatherPage;
@@ -194,7 +195,8 @@ constexpr UINT kWmApplyDock = WM_APP + 4;    // dock.enabled changed: start or s
 constexpr UINT kWmApplyFolders = WM_APP + 7; // explorer.take_folders changed
 constexpr ULONG_PTR kCopyOpenFolder = 0x42464F31; // WM_COPYDATA from `Bruma.exe --open`: a folder to open
 constexpr UINT kWmCloseApp = WM_APP + 6;     // wParam: 1 closes Bruma and opens it again
-constexpr UINT kWmApplyBar = WM_APP + 5;     // bar.enabled changed: show or hide the bar
+constexpr UINT kWmApplyIsland = WM_APP + 9;  // an island option changed: apply it on the UI thread
+constexpr UINT kWmApplyBar = WM_APP + 5;    // bar.enabled changed: show or hide the bar
 constexpr int kHotkeySnip = 1;
 constexpr int kHotkeyWinTap = 2;
 constexpr int kHotkeyWinE = 3;
@@ -456,7 +458,7 @@ void UpdateForFullscreen(HWND hwnd) {
 bruma::shell::Bar::LyricGlance CurrentLyric() {
     const bruma::core::MediaState media = gMedia.State();
     const bruma::core::MediaTimeline timeline = gMedia.Timeline();
-    gLyrics.Follow(media.active, media.title, media.artist, timeline.durationMs);
+    gLyrics.Follow(gLyricsOn && media.active, media.title, media.artist, timeline.durationMs);
     bruma::shell::Bar::LyricGlance none;
     if (!media.playing) return none;
     const bruma::platform::LyricsState lyrics = gLyrics.Current();
@@ -466,6 +468,52 @@ bruma::shell::Bar::LyricGlance CurrentLyric() {
     if (index < 0) return none;
     return {(*lyrics.lines)[static_cast<size_t>(index)].text,
             bruma::core::LyricLineProgress(*lyrics.lines, index, position)};
+}
+
+// Puts the island in the state its options ask for, at launch and whenever one changes. UI thread.
+void ApplyIslandOptions() {
+    // A yellow dot beside the collapsed island while an app uses the microphone.
+    gMicDot = gSettings.Bool("mic.dot");
+
+    // The lyrics ask lrclib.net for the song playing; `lyrics.offset` (ms) shifts the timing, positive for earlier.
+    // Whether the collapsed island shows them is `lyrics.bar`, read each time.
+    gLyricsOn = gSettings.Bool("lyrics");
+    if (gLyricsOn) gLyrics.Start(); // a no-op once running; off, nothing asks for a song any more
+    gMediaPage.SetLyricsButton(gLyricsOn && gSettings.Bool("lyrics.button"));
+    gLyricsOffsetMs = gSettings.Int("lyrics.offset");
+    gMediaPage.SetLyricsOffsetMs(gLyricsOffsetMs);
+
+    // The weather asks the network; `weather.lat` and `weather.lon` pin a place instead of finding it from the public IP.
+    gWeatherOn = gSettings.Bool("weather");
+    if (gWeatherOn) {
+        bruma::platform::WeatherService::Place place;
+        const std::string lat = gSettings.Text("weather.lat");
+        const std::string lon = gSettings.Text("weather.lon");
+        if (!lat.empty() && !lon.empty()) {
+            char* latEnd = nullptr;
+            char* lonEnd = nullptr;
+            const double latitude = std::strtod(lat.c_str(), &latEnd);
+            const double longitude = std::strtod(lon.c_str(), &lonEnd);
+            place.fixed = *latEnd == '\0' && *lonEnd == '\0' && latitude >= -90.0 &&
+                          latitude <= 90.0 && longitude >= -180.0 && longitude <= 180.0;
+            place.latitude = latitude;
+            place.longitude = longitude;
+        }
+        // shortcut: once started it keeps polling after `weather` goes off (it is only hidden); a restart stops it.
+        gWeather.Start(place);
+    }
+
+    // The user may drop pages; with all of them off the island would be empty, so Media stays.
+    const bool anyPage = gSettings.Bool("island.weather") || gSettings.Bool("island.timers") ||
+                         gSettings.Bool("island.clipboard") || gSettings.Bool("island.wallpaper");
+    std::vector<bruma::shell::IslandPage*> pages;
+    if (gSettings.Bool("island.media") || !anyPage) pages.push_back(&gMediaPage);
+    // The weather before the timers; a running timer still opens first, being live.
+    if (gSettings.Bool("island.weather")) pages.push_back(&gWeatherPage);
+    if (gSettings.Bool("island.timers")) pages.push_back(&gTimerPage);
+    if (gSettings.Bool("island.clipboard")) pages.push_back(&gClipboardPage);
+    if (gSettings.Bool("island.wallpaper")) pages.push_back(&gWallpaperPage);
+    gIslandPanel.SetPages(std::move(pages));
 }
 
 // Feeds the collapsed island its lyric and, while there is one on show or the island is
@@ -610,6 +658,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     case kWmApplyBar:
         ApplyBar(hwnd);
         return 0;
+    case kWmApplyIsland:
+        ApplyIslandOptions();
+        return 0;
     case kWmApplyDock:
         // The Windows taskbar is hidden only while the Dock replaces it. Init, Start, Stop and Shutdown are all
         // no-ops when already in that state, so the switch can flip as often as it likes.
@@ -702,7 +753,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (gBar.SetMicInUse(gMicPrivacy.InUse(), gMicPrivacy.App())) dirty = true;
         }
         if (SyncTimers()) dirty = true;
-        if (gBar.SetWeather(gWeather.Current())) dirty = true;
+        if (gBar.SetWeather(gWeatherOn ? gWeather.Current() : bruma::core::Weather{})) dirty = true;
         {
             std::vector<uint8_t> art;
             int artPx = 0;
@@ -1112,43 +1163,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // id goes in settings.ini as `spotify.client_id`. Without one the heart is not shown.
     gSpotify.Start(gSettings.Text("spotify.client_id"));
     gTimers.Start();
-    // A yellow dot beside the collapsed island while an app uses the microphone;
-    // `mic.dot=0` in settings.ini turns it off.
-    gMicDot = gSettings.Bool("mic.dot");
     // The folder the wallpaper tab shows; `wallpaper.dir` in settings.ini overrides it.
     {
         const std::string folder = gSettings.Text("wallpaper.dir");
         gWallpapers.SetFolder(folder.empty() ? bruma::platform::Wallpapers::DefaultFolder()
                                              : bruma::core::Utf8ToWide(folder));
         gWallpapers.Start();
-    }
-    // The lyrics ask lrclib.net for the song playing. `lyrics=0` in settings.ini turns them
-    // off; `lyrics.offset` (ms) shifts the timing, positive for earlier.
-    if (gSettings.Bool("lyrics")) {
-        gLyricsOn = true; // whether the collapsed island shows them is `lyrics.bar`, read each time
-        gLyrics.Start();
-        gMediaPage.SetLyricsButton(gSettings.Bool("lyrics.button"));
-        gLyricsOffsetMs = gSettings.Int("lyrics.offset");
-        gMediaPage.SetLyricsOffsetMs(gLyricsOffsetMs);
-    }
-    // The island's weather asks the network, so it can be switched off in settings.ini
-    // (`weather=0`) and pinned to a place (`weather.lat`, `weather.lon`) instead of
-    // being found from the public IP.
-    if (gSettings.Bool("weather")) {
-        bruma::platform::WeatherService::Place place;
-        const std::string lat = gSettings.Text("weather.lat");
-        const std::string lon = gSettings.Text("weather.lon");
-        if (!lat.empty() && !lon.empty()) {
-            char* latEnd = nullptr;
-            char* lonEnd = nullptr;
-            const double latitude = std::strtod(lat.c_str(), &latEnd);
-            const double longitude = std::strtod(lon.c_str(), &lonEnd);
-            place.fixed = *latEnd == '\0' && *lonEnd == '\0' && latitude >= -90.0 &&
-                          latitude <= 90.0 && longitude >= -180.0 && longitude <= 180.0;
-            place.latitude = latitude;
-            place.longitude = longitude;
-        }
-        gWeather.Start(place);
     }
     // Its window hook is delivered through this thread's message loop.
     gToastSuppressor.Init();
@@ -1279,15 +1299,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         !gWallpaperPage.Create(gIslandPanel.Factory(), gWallpapers)) {
         core::Log(L"app: island panel create failed");
     }
-    // The user may drop pages in the settings; with all of them off the island would be empty, so Media stays.
-    const bool anyPage = gSettings.Bool("island.weather") || gSettings.Bool("island.timers") ||
-                         gSettings.Bool("island.clipboard") || gSettings.Bool("island.wallpaper");
-    if (gSettings.Bool("island.media") || !anyPage) gIslandPanel.AddPage(gMediaPage);
-    // The weather before the timers; a running timer still opens first, being live.
-    if (gSettings.Bool("island.weather")) gIslandPanel.AddPage(gWeatherPage);
-    if (gSettings.Bool("island.timers")) gIslandPanel.AddPage(gTimerPage);
-    if (gSettings.Bool("island.clipboard")) gIslandPanel.AddPage(gClipboardPage);
-    if (gSettings.Bool("island.wallpaper")) gIslandPanel.AddPage(gWallpaperPage);
+    ApplyIslandOptions();
     gPanels.Register(Slot::Island, gIslandPanel);
 
     // Only the length is logged: what was copied stays out of the log.
@@ -1370,7 +1382,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         if (key == "spotlight.calculator" || key == "spotlight.web") {
             gSpotlight.SetSources(gSettings.Bool("spotlight.calculator"), gSettings.Bool("spotlight.web"));
         }
-        if (key == "lyrics.button") gMediaPage.SetLyricsButton(gSettings.Bool("lyrics.button"));
+        if (key == "lyrics.button") gMediaPage.SetLyricsButton(gLyricsOn && gSettings.Bool("lyrics.button"));
+        if (key == "mic.dot" || key == "lyrics" || key == "lyrics.offset" || key == "weather" || key.rfind("island.", 0) == 0 || key == "*") {
+            PostMessageW(hwnd, kWmApplyIsland, 0, 0); // the listener may run on the settings thread
+        }
         if (key == "language") {
             platform::ApplyLanguage(gSettings.Text("language"));
             Paint(hwnd);

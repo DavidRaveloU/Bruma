@@ -21,7 +21,6 @@ const Entry kEntries[] = {
     {L"Appearance", L"外观"},
     {L"Application", L"应用程序"},
     {L"Applications", L"应用程序"},
-    {L"Applies after restarting Bruma", L"重启 Bruma 后生效"},
     {L"Apr", L"4月"},
     {L"April", L"四月"},
     {L"Aug", L"8月"},

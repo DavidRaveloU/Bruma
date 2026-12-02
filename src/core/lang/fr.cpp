@@ -21,7 +21,6 @@ const Entry kEntries[] = {
     {L"Appearance", L"Apparence"},
     {L"Application", L"Application"},
     {L"Applications", L"Applications"},
-    {L"Applies after restarting Bruma", L"S’applique après le redémarrage de Bruma"},
     {L"Apr", L"avr."},
     {L"April", L"avril"},
     {L"Aug", L"août"},
