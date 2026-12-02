@@ -43,7 +43,7 @@ const std::vector<SettingDef> kSchema = {
     {"weather.lon", K::Text, "", "island", true},
     {"wallpaper.dir", K::Text, "", "island", true},
     {"bar.enabled", K::Bool, "1", "bar", true},       // the bar itself; off hides it and gives its strip back
-    {"bar.icons", K::Text, "volume,network,mic,input,picker,bluetooth,battery,settings", "bar", true}, // the right pill, in order
+    {"bar.icons", K::Text, "network,volume,battery,settings", "bar", true}, // the right pill, in order
     {"bar.spacing", K::Choice, "normal", "bar", true, 0, 0, "compact|normal|wide"},
     {"bar.maximized_margin", K::Bool, "0", "bar", true}, // maximised windows keep the bar's side margins
     {"bar.app_name", K::Bool, "1", "bar", true},     // the name of the app in focus, in the left pill
@@ -59,10 +59,10 @@ const std::vector<SettingDef> kSchema = {
     {"tray.shown", K::Text, "", "bar", false},
     // dock
     {"dock.enabled", K::Bool, "1", "dock", true},
-    {"dock.size", K::Int, "48", "dock", true, 32, 72},                 // icon size in DIPs
-    {"dock.magnify_amount", K::Int, "155", "dock", true, 110, 180},    // how big the icon under the pointer gets, in percent
+    {"dock.size", K::Int, "38", "dock", true, 32, 72},                 // icon size in DIPs
+    {"dock.magnify_amount", K::Int, "150", "dock", true, 110, 180},    // how big the icon under the pointer gets, in percent
     {"dock.trash", K::Bool, "1", "dock", true},
-    {"dock.separator", K::Bool, "1", "dock", true},                    // a line between pinned apps and the others
+    {"dock.separator", K::Bool, "0", "dock", true},                    // a line between pinned apps and the others
     {"dock.lock_drag", K::Bool, "0", "dock", true},                    // pinned icons cannot be dragged to a new place
     {"dock.magnify", K::Bool, "1", "dock", true},      // icons grow under the pointer
     {"dock.running_apps", K::Bool, "1", "dock", true}, // apps that are open but not pinned
@@ -79,7 +79,7 @@ const std::vector<SettingDef> kSchema = {
     {"explorer.view", K::Choice, "details", "files", true, 0, 0, "details|icons|large|xl|carousel"}, // what a new window or tab opens in
     {"explorer.dialogs", K::Bool, "0", "files", false},          // Bruma's explorer in Open and Save dialogs
     {"explorer.dialog_scope", K::Choice, "all", "files", false, 0, 0, "listed|all"},
-    {"explorer.restore_session", K::Bool, "1", "files", true}, // reopen the tabs the last window had; off starts fresh
+    {"explorer.restore_session", K::Bool, "0", "files", true}, // reopen the tabs the last window had; off starts fresh
     {"explorer.start_at", K::Choice, "home", "files", true, 0, 0, "home|thispc"}, // where a fresh start opens
     {"explorer.take_folders", K::Bool, "1", "files", true},
     // services
