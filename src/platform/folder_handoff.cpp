@@ -1,5 +1,7 @@
 #include "platform/folder_handoff.h"
 
+#include "platform/recycle_bin.h"
+
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <servprov.h>
@@ -33,8 +35,15 @@ std::wstring ParsingName(IShellItem* item, SIGDN kind) {
     return out;
 }
 
+// The places that are not file system folders but that Files shows; "" for any other.
+std::wstring KnownPlace(const std::wstring& parsingName) {
+    if (_wcsicmp(parsingName.c_str(), L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}") == 0) return kThisPcView;
+    if (_wcsicmp(parsingName.c_str(), L"::{645FF040-5081-101B-9F08-00AA002F954E}") == 0) return kRecycleBinView;
+    return L"";
+}
+
 // The folder (and the first selected item) the Explorer window `target` shows. `found` says the window
-// is registered with the shell yet; `fileSystem` that its folder is a real path.
+// is registered with the shell yet; `fileSystem` that Files can show it: a real path or a known place.
 void Read(HWND target, bool& found, bool& fileSystem, std::wstring& folder, std::wstring& selected) {
     found = fileSystem = false;
     folder.clear();
@@ -70,12 +79,13 @@ void Read(HWND target, bool& found, bool& fileSystem, std::wstring& folder, std:
             ComPtr<IShellItem> item;
             if (SUCCEEDED(SHCreateItemFromIDList(pidl, IID_PPV_ARGS(&item)))) {
                 folder = ParsingName(item.Get(), SIGDN_FILESYSPATH);
+                if (folder.empty()) folder = KnownPlace(ParsingName(item.Get(), SIGDN_DESKTOPABSOLUTEPARSING));
                 fileSystem = !folder.empty();
             }
             CoTaskMemFree(pidl);
         }
         ComPtr<IShellItemArray> chosen;
-        if (fileSystem && SUCCEEDED(folderView->Items(SVGIO_SELECTION, IID_PPV_ARGS(&chosen))) && chosen) {
+        if (fileSystem && folder.rfind(L"::", 0) != 0 && SUCCEEDED(folderView->Items(SVGIO_SELECTION, IID_PPV_ARGS(&chosen))) && chosen) {
             DWORD n = 0;
             ComPtr<IShellItem> first;
             if (SUCCEEDED(chosen->GetCount(&n)) && n > 0 && SUCCEEDED(chosen->GetItemAt(0, &first))) {
@@ -125,7 +135,7 @@ void Work(HWND window, FolderHandler handler) {
     while (GetTickCount64() - start < kGiveUpMs && IsWindow(window)) {
         Read(window, found, fileSystem, folder, selected);
         if (found) {
-            if (!fileSystem) break; // This PC, the Recycle Bin ...: Explorer keeps it
+            if (!fileSystem) break; // Control Panel, Applications ...: Explorer keeps it
             Sleep(250);             // "select this file" arrives just after the folder: read it again
             bool again = false, same = false;
             std::wstring folder2, selected2;

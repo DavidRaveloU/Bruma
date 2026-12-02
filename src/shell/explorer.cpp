@@ -506,8 +506,11 @@ struct Explorer::Impl {
         }
         if (!font && !CreateFonts()) return;
 
-        // A fresh start opens where the settings say; "This PC" is the empty path.
-        std::wstring start = !requested.empty() ? requested : !gRestoreSession && gStartAtThisPc ? std::wstring() : platform::HomeFolder();
+        // A fresh start opens where the settings say; "This PC" is the empty path, and asking for it by name opens it.
+        std::wstring start = requested == platform::kThisPcView ? std::wstring()
+                             : !requested.empty()               ? requested
+                             : !gRestoreSession && gStartAtThisPc ? std::wstring()
+                                                                  : platform::HomeFolder();
         const bool first = windows.empty();
         auto win = std::make_unique<Win>(start);
         if (choose) win->choose = std::move(choose);
