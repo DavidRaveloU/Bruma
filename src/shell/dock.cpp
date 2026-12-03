@@ -92,6 +92,56 @@ std::wstring IconKey(const core::DockItem& item) { return Key(item.entry) + (ite
 
 bool IsAppsFolderEntry(const std::wstring& entry) { return entry.rfind(L"shell:AppsFolder\\", 0) == 0; }
 
+// The colour an icon is known by: its pixels averaged, the saturated ones counting most. A grey or white
+// icon has none; false then. `top` and `bottom` are the tile's gradient: the same hue, bright then deep.
+bool TileColors(const platform::AppIconPixels& icon, D2D1_COLOR_F& top, D2D1_COLOR_F& bottom) {
+    const int n = icon.size;
+    if (n < 8 || icon.bgra.size() < static_cast<size_t>(n) * n * 4) return false;
+    double sum[3] = {0, 0, 0}, weight = 0;
+    for (size_t i = 0; i + 3 < static_cast<size_t>(n) * n * 4; i += 4) {
+        const double a = icon.bgra[i + 3] / 255.0;
+        if (a < 0.5) continue;
+        const double b = icon.bgra[i] / 255.0 / a, g = icon.bgra[i + 1] / 255.0 / a, r = icon.bgra[i + 2] / 255.0 / a;
+        const double hi = (std::max)({r, g, b}), lo = (std::min)({r, g, b});
+        const double saturation = hi > 0 ? (hi - lo) / hi : 0;
+        const double w = saturation * saturation * a;
+        sum[0] += r * w;
+        sum[1] += g * w;
+        sum[2] += b * w;
+        weight += w;
+    }
+    if (weight < n * n * 0.01) return false;
+    const double r = sum[0] / weight, g = sum[1] / weight, b = sum[2] / weight;
+    const double hi = (std::max)({r, g, b}), lo = (std::min)({r, g, b});
+    if (hi <= 0 || (hi - lo) / hi < 0.15) return false;
+    double h;
+    if (hi == r) h = std::fmod((g - b) / (hi - lo), 6.0);
+    else if (hi == g) h = (b - r) / (hi - lo) + 2.0;
+    else h = (r - g) / (hi - lo) + 4.0;
+    if (h < 0) h += 6.0;
+    const auto hsv = [&](double saturation, double value) {
+        const double c = value * saturation, x = c * (1 - std::fabs(std::fmod(h, 2.0) - 1)), m = value - c;
+        const double rgb[6][3] = {{c, x, 0}, {x, c, 0}, {0, c, x}, {0, x, c}, {x, 0, c}, {c, 0, x}};
+        const double* k = rgb[static_cast<int>(h) % 6];
+        return D2D1::ColorF(static_cast<float>(k[0] + m), static_cast<float>(k[1] + m), static_cast<float>(k[2] + m));
+    };
+    const double saturation = (std::min)(0.85, (hi - lo) / hi + 0.1);
+    top = hsv(saturation, 0.78);
+    bottom = hsv((std::min)(0.95, saturation + 0.1), 0.45);
+    return true;
+}
+
+ComPtr<ID2D1LinearGradientBrush> MakePlate(ID2D1DeviceContext* context, const D2D1_COLOR_F& top, const D2D1_COLOR_F& bottom) {
+    const D2D1_GRADIENT_STOP stops[2] = {{0.0f, top}, {1.0f, bottom}};
+    ComPtr<ID2D1GradientStopCollection> collection;
+    ComPtr<ID2D1LinearGradientBrush> brush;
+    if (SUCCEEDED(context->CreateGradientStopCollection(stops, 2, collection.GetAddressOf()))) {
+        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(0, 1)),
+                                           collection.Get(), brush.GetAddressOf());
+    }
+    return brush;
+}
+
 constexpr float kIconCornerRatio = 0.225f; // corner radius of the icon square, as macOS draws it
 constexpr float kIconGlyphInset = 0.12f;   // a bare glyph's margin inside its plate, per side
 
@@ -165,6 +215,8 @@ struct Dock::Impl {
     bool pointerActive = false; // the pointer is over the pill or an icon
     std::chrono::steady_clock::time_point lastTick;
     std::map<std::wstring, ComPtr<ID2D1Bitmap>> bitmaps;
+    std::map<std::wstring, ComPtr<ID2D1LinearGradientBrush>> plateBrushes; // built on first draw
+    std::map<std::wstring, std::pair<D2D1_COLOR_F, D2D1_COLOR_F>> tileColors; // per icon key: the plate gradient of a bare glyph
     std::map<std::wstring, D2D1_RECT_F> ownSquare; // per icon key, in bitmap pixels: icons that are a square tile
     bool tracking = false;
     // Dragging a pinned icon to a new place: `pressed` is the item under the button, `dragging` once the
@@ -414,15 +466,7 @@ void Dock::Impl::Paint() {
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.55f), dim.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, tile.GetAddressOf());
-        {
-            // A slate tile, lighter at the top: white, yellow and blue glyphs all read on it.
-            const D2D1_GRADIENT_STOP stops[2] = {{0.0f, D2D1::ColorF(0x4A5060)}, {1.0f, D2D1::ColorF(0x2B2F3A)}};
-            ComPtr<ID2D1GradientStopCollection> collection;
-            if (SUCCEEDED(context->CreateGradientStopCollection(stops, 2, collection.GetAddressOf()))) {
-                context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(0, 1)),
-                                                   collection.Get(), plate.GetAddressOf());
-            }
-        }
+        plate = MakePlate(context, D2D1::ColorF(0x4A5060), D2D1::ColorF(0x2B2F3A)); // grey and white glyphs: slate
 
         const auto glass = [&](const D2D1_RECT_F& rect, float cornerRadius) { ui::DrawGlass(context, rect, cornerRadius); };
         const auto shadow = [&](const D2D1_RECT_F& rect, float cornerRadius, float strength, float drop) {
@@ -478,7 +522,11 @@ void Dock::Impl::Paint() {
                         if (bitmap) {
                             bitmaps[key] = bitmap;
                             D2D1_RECT_F square;
-                            if (FindOwnSquare(*pixels, square)) ownSquare[key] = square;
+                            if (FindOwnSquare(*pixels, square)) {
+                                ownSquare[key] = square;
+                            } else if (D2D1_COLOR_F bright, deep; TileColors(*pixels, bright, deep)) {
+                                tileColors[key] = {bright, deep};
+                            }
                         }
                     }
                 }
@@ -502,10 +550,16 @@ void Dock::Impl::Paint() {
                         context->FillRoundedRectangle(shape, fill.Get());
                     }
                 } else {
-                    if (plate) {
-                        plate->SetStartPoint(D2D1::Point2F(rect.left, rect.top));
-                        plate->SetEndPoint(D2D1::Point2F(rect.left, rect.bottom));
-                        context->FillRoundedRectangle(shape, plate.Get());
+                    ComPtr<ID2D1LinearGradientBrush> fill = plate;
+                    if (const auto colours = tileColors.find(key); colours != tileColors.end()) {
+                        auto& cached = plateBrushes[key];
+                        if (!cached) cached = MakePlate(context, colours->second.first, colours->second.second);
+                        if (cached) fill = cached;
+                    }
+                    if (fill) {
+                        fill->SetStartPoint(D2D1::Point2F(rect.left, rect.top));
+                        fill->SetEndPoint(D2D1::Point2F(rect.left, rect.bottom));
+                        context->FillRoundedRectangle(shape, fill.Get());
                     }
                     const float inset = side * kIconGlyphInset;
                     context->DrawBitmap(bitmap.Get(), D2D1::RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset),
