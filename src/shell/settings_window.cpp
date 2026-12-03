@@ -357,6 +357,7 @@ void SettingsWindow::Impl::BuildPages() {
           {Kind::Toggle, TrMark(L"Magnify icons under the pointer"), "dock.magnify"},
           {Kind::Slider, TrMark(L"Magnify strength"), "dock.magnify_amount", L"", {}, {}, 110, 180, L"%", L"", 0.0f, "dock.magnify"},
           {Kind::Toggle, TrMark(L"Show the Recycle Bin"), "dock.trash"},
+          {Kind::Toggle, TrMark(L"Same shape for every icon"), "dock.uniform_icons", TrMark(L"Rounded squares, with a tile in the icon's own colour behind bare ones")},
           {Kind::Toggle, TrMark(L"Separate pinned apps from the others"), "dock.separator"},
           {Kind::Toggle, TrMark(L"Lock the order of the icons"), "dock.lock_drag", TrMark(L"Drag a pinned icon to move it")},
           {Kind::Toggle, TrMark(L"Show apps that are open but not pinned"), "dock.running_apps"},

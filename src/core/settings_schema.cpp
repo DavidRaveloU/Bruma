@@ -62,6 +62,7 @@ const std::vector<SettingDef> kSchema = {
     {"dock.size", K::Int, "38", "dock", true, 32, 72},                 // icon size in DIPs
     {"dock.magnify_amount", K::Int, "150", "dock", true, 110, 180},    // how big the icon under the pointer gets, in percent
     {"dock.trash", K::Bool, "1", "dock", true},
+    {"dock.uniform_icons", K::Bool, "0", "dock", true},                // every icon in the same rounded square
     {"dock.separator", K::Bool, "0", "dock", true},                    // a line between pinned apps and the others
     {"dock.lock_drag", K::Bool, "0", "dock", true},                    // pinned icons cannot be dragged to a new place
     {"dock.magnify", K::Bool, "1", "dock", true},      // icons grow under the pointer

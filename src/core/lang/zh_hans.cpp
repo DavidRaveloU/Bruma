@@ -602,6 +602,8 @@ const Entry kEntries[] = {
     {L"Installing Bruma", L"正在安装 Bruma"},
     {L"Removing Bruma", L"正在移除 Bruma"},
     {L"Your settings are kept, so installing again finds them as you left them.", L"你的设置会保留，重新安装后仍和之前一样。"},
+    {L"Same shape for every icon", L"所有图标使用相同形状"},
+    {L"Rounded squares, with a tile in the icon's own colour behind bare ones", L"圆角方形，无底板的图标会衬上同色底板"},
 };
 
 } // namespace

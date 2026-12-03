@@ -602,6 +602,8 @@ const Entry kEntries[] = {
     {L"Installing Bruma", L"Bruma をインストールしています"},
     {L"Removing Bruma", L"Bruma を削除しています"},
     {L"Your settings are kept, so installing again finds them as you left them.", L"設定は保持されるので、再インストールしても前の状態のままです。"},
+    {L"Same shape for every icon", L"すべてのアイコンを同じ形にする"},
+    {L"Rounded squares, with a tile in the icon's own colour behind bare ones", L"角丸の四角形。単体のアイコンには同系色のタイルを敷きます"},
 };
 
 } // namespace

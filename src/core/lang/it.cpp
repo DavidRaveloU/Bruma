@@ -602,6 +602,8 @@ const Entry kEntries[] = {
     {L"Installing Bruma", L"Installazione di Bruma"},
     {L"Removing Bruma", L"Rimozione di Bruma"},
     {L"Your settings are kept, so installing again finds them as you left them.", L"Le tue impostazioni vengono conservate, quindi una nuova installazione le ritrova come le avevi lasciate."},
+    {L"Same shape for every icon", L"Stessa forma per tutte le icone"},
+    {L"Rounded squares, with a tile in the icon's own colour behind bare ones", L"Quadrati arrotondati; le icone semplici hanno un riquadro del loro colore"},
 };
 
 } // namespace

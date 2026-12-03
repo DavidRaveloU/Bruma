@@ -602,6 +602,8 @@ const Entry kEntries[] = {
     {L"Installing Bruma", L"Установка Bruma"},
     {L"Removing Bruma", L"Удаление Bruma"},
     {L"Your settings are kept, so installing again finds them as you left them.", L"Ваши настройки сохраняются: при повторной установке они останутся прежними."},
+    {L"Same shape for every icon", L"Одинаковая форма для всех значков"},
+    {L"Rounded squares, with a tile in the icon's own colour behind bare ones", L"Скруглённые квадраты; у «голых» значков появляется плитка их цвета"},
 };
 
 } // namespace

@@ -602,6 +602,8 @@ const Entry kEntries[] = {
     {L"Installing Bruma", L"Bruma 설치 중"},
     {L"Removing Bruma", L"Bruma 제거 중"},
     {L"Your settings are kept, so installing again finds them as you left them.", L"설정은 유지되므로 다시 설치해도 그대로 남아 있습니다."},
+    {L"Same shape for every icon", L"모든 아이콘을 같은 모양으로"},
+    {L"Rounded squares, with a tile in the icon's own colour behind bare ones", L"둥근 사각형, 배경이 없는 아이콘에는 같은 색의 타일을 깝니다"},
 };
 
 } // namespace

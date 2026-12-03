@@ -460,6 +460,7 @@ void Dock::Impl::Paint() {
         const float left = ox + frame.left, right = ox + frame.right, top = oy, bottom = oy + layout.heightDip;
         const float radius = ui::kDockRadiusDip;
 
+        const bool uniform = settings->Bool("dock.uniform_icons");
         ComPtr<ID2D1SolidColorBrush> text, dim, accent, tile;
         ComPtr<ID2D1LinearGradientBrush> plate;
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.96f), text.GetAddressOf());
@@ -531,7 +532,9 @@ void Dock::Impl::Paint() {
                     }
                 }
             }
-            if (bitmap) {
+            if (bitmap && !uniform) {
+                context->DrawBitmap(bitmap.Get(), rect, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            } else if (bitmap) {
                 // One shape for every app, as macOS does: an icon that already fills its square is cut to the
                 // rounded square; a bare glyph (Notepad, a folder) sits on a plate of that shape.
                 const float side = rect.right - rect.left;

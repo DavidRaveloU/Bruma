@@ -1377,7 +1377,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         if (key == "explorer.enabled" || key == "*") PostMessageW(hwnd, kWmApplyExplorer, 0, 0); // the hook needs the UI thread
         if (key == "bar.enabled") PostMessageW(hwnd, kWmApplyBar, 0, 0); // the listener may run on the settings thread
         if (key == "dock.enabled") PostMessageW(hwnd, kWmApplyDock, 0, 0); // the listener may run on the settings thread
-        if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator") gDock.Reload();
+        if (key == "dock.size" || key == "dock.running_apps" || key == "dock.trash" || key == "dock.separator" || key == "dock.uniform_icons") gDock.Reload();
         if (key == "explorer.enabled" || key == "settings.win_i" || key == "spotlight.win_key" || key == "spotlight.enabled" ||
             key == "spotlight.hotkey" || key == "snip.intercept" ||
             key == "*") {
