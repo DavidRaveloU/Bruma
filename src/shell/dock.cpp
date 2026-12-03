@@ -27,6 +27,7 @@
 #include "gfx/surface.h"
 #include "platform/app_icon.h"
 #include "platform/app_index.h"
+#include "platform/app_names.h"
 #include "platform/appbar.h"
 #include "platform/display.h"
 #include "platform/focus.h"
@@ -214,6 +215,10 @@ bool Dock::Impl::Create() {
 void Dock::Impl::Refresh() {
     if (dragging) return; // the order on screen is the user's, until the icon is dropped
     std::vector<core::DockItem> next = core::BuildDockItems(pins, platform::ListOpenWindows(), openOrder);
+    for (core::DockItem& item : next) {
+        const std::wstring name = platform::AppNameFor(item.entry);
+        if (!name.empty()) item.label = name;
+    }
     // "Only pinned apps": the others are left out, running or not.
     if (!settings->Bool("dock.running_apps")) {
         next.erase(std::remove_if(next.begin(), next.end(), [](const core::DockItem& i) { return !i.pinned; }), next.end());
@@ -227,7 +232,7 @@ void Dock::Impl::Refresh() {
         next.push_back(std::move(bin));
     }
     const auto same = [](const core::DockItem& a, const core::DockItem& b) {
-        return a.entry == b.entry && a.pinned == b.pinned && a.active == b.active && a.windows == b.windows &&
+        return a.entry == b.entry && a.label == b.label && a.pinned == b.pinned && a.active == b.active && a.windows == b.windows &&
                a.trash == b.trash && a.trashFull == b.trashFull;
     };
     if (next.size() == items.size() && std::equal(next.begin(), next.end(), items.begin(), same)) return;

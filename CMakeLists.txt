@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Bruma VERSION 0.2.2 LANGUAGES CXX RC)
+project(Bruma VERSION 0.2.3 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -113,6 +113,7 @@ add_library(bruma_platform STATIC
     src/platform/input_language.cpp
     src/platform/hotkeys.cpp
     src/platform/app_index.cpp
+    src/platform/app_names.cpp
     src/platform/app_icons.cpp
     src/platform/update_check.cpp
     src/platform/startup_task.cpp
