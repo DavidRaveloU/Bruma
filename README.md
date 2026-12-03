@@ -124,7 +124,7 @@ version. `BrumaSetup.exe --uninstall` (the copy Bruma installs) removes it and k
 `--silent` runs without a window, `--no-autostart` and `--no-explorer` set the two matching options,
 and `--preview <folder>` draws every wizard page as a PNG without installing anything.
 
-To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt` and push to `main`. The
+Work happens on `dev`, the permanent branch. To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt` on `dev`, then merge `dev` into `main`. The
 `release` workflow (`.github/workflows/release.yml`) builds, tests and packages it, then creates the
 release `vx.y.z` with `Bruma-x.y.z.zip` (what the updater downloads) and `Bruma-Setup-x.y.z.exe` (the
 single-file installer: `BrumaSetup.exe` with the zip appended; the first install). A version that already has a release is skipped. To publish by hand instead, run
