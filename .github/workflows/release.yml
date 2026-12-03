@@ -37,6 +37,7 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "exists=$($exists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           Write-Host "$tag exists: $exists"
+          exit 0 # the failed `gh release view` above is the answer, not an error
 
       - name: Configure
         if: steps.version.outputs.exists == 'false'
