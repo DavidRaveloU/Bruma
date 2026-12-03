@@ -555,7 +555,8 @@ bool DoUninstall(const Options& options, const std::wstring& dir, const Report& 
         if (RunningFrom(dir)) {
             DeleteSelfLater(dir);
         } else { // the wizard runs from a copy in %TEMP%, so the installed one is free to go
-            DeleteFileW(Combine(dir, L"BrumaSetup.exe").c_str());
+            const std::wstring installed = Combine(dir, L"BrumaSetup.exe");
+            for (int i = 0; i < 50 && !DeleteFileW(installed.c_str()) && Exists(installed); ++i) Sleep(100); // the launcher may still be ending
             RemoveDirectoryW(dir.c_str());
         }
         report.Say(Tr(L"Bruma was removed. Your settings were kept."), 100);
@@ -649,6 +650,16 @@ bool RelaunchFromTemp(const Options& options, const std::wstring& dir) {
     PROCESS_INFORMATION info{};
     if (!CreateProcessW(copy.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, work.c_str(), &startup, &info)) return false;
     CloseHandle(info.hThread);
+    // Windows' Program Compatibility Assistant flags an uninstaller that ends while its Apps entry is still
+    // there, so stay until the copy has removed the entry (or ended). Not longer: this exe must be gone to be deleted.
+    if (!options.noSystem) {
+        for (;;) { // the copy ends or removes the entry, whichever the user's choice leads to
+            HKEY key;
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, kUninstallKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) break;
+            RegCloseKey(key);
+            if (WaitForSingleObject(info.hProcess, 100) == WAIT_OBJECT_0) break;
+        }
+    }
     CloseHandle(info.hProcess);
     return true;
 }
