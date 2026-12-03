@@ -579,6 +579,11 @@ const Entry kEntries[] = {
     {L"Closes the bar, the dock and everything else it runs", L"关闭栏、程序坞及其运行的一切"},
     {L"Use Bruma's file explorer", L"使用 Bruma 文件资源管理器"},
     {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E、“在文件夹中显示”以及打开和保存对话框"},
+    {L"Welcome", L"欢迎"},
+    {L"Confirm", L"确认"},
+    {L"Removing", L"正在移除"},
+    {L"Installing", L"正在安装"},
+    {L"Done", L"完成"},
 };
 
 } // namespace

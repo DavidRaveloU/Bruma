@@ -32,6 +32,7 @@ add_library(bruma_core STATIC
     src/core/hotkey.cpp
     src/core/chord_text.cpp
     src/core/folder_verb.cpp
+    src/core/setup_wizard.cpp
     src/core/color_pick.cpp
     src/core/guard_policy.cpp
     src/core/taskbar_state.cpp
@@ -303,6 +304,7 @@ add_executable(bruma_tests
     tests/hotkey_tests.cpp
     tests/chord_text_tests.cpp
     tests/folder_verb_tests.cpp
+    tests/setup_wizard_tests.cpp
     tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
     tests/taskbar_state_tests.cpp

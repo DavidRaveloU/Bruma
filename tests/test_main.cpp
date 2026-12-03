@@ -58,6 +58,7 @@ void RunSpotifyTests();
 void RunHotkeyTests();
 void RunChordTextTests();
 void RunFolderVerbTests();
+void RunSetupWizardTests();
 void RunSnipTests();
 void RunSpotlightTests();
 void RunExplorerTests();
@@ -129,6 +130,7 @@ int main() {
     RunHotkeyTests();
     RunChordTextTests();
     RunFolderVerbTests();
+    RunSetupWizardTests();
     RunSnipTests();
     RunSpotlightTests();
     RunExplorerTests();

@@ -579,6 +579,11 @@ const Entry kEntries[] = {
     {L"Closes the bar, the dock and everything else it runs", L"막대, Dock 및 실행 중인 모든 것을 닫습니다"},
     {L"Use Bruma's file explorer", L"Bruma 파일 탐색기 사용"},
     {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E, 폴더에서 보기, 열기/저장 대화 상자"},
+    {L"Welcome", L"시작"},
+    {L"Confirm", L"확인"},
+    {L"Removing", L"제거 중"},
+    {L"Installing", L"설치 중"},
+    {L"Done", L"완료"},
 };
 
 } // namespace

@@ -579,6 +579,11 @@ const Entry kEntries[] = {
     {L"Closes the bar, the dock and everything else it runs", L"Chiude la barra, il Dock e tutto il resto"},
     {L"Use Bruma's file explorer", L"Usa l’esplora file di Bruma"},
     {L"Win+E, Show in folder and the Open and Save dialogs", L"Win+E, Mostra nella cartella e le finestre Apri e Salva"},
+    {L"Welcome", L"Benvenuto"},
+    {L"Confirm", L"Conferma"},
+    {L"Removing", L"Rimozione"},
+    {L"Installing", L"Installazione"},
+    {L"Done", L"Fatto"},
 };
 
 } // namespace
