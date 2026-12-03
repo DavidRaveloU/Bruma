@@ -392,7 +392,7 @@ const Entry kEntries[] = {
     {L"Unpin this folder", L"Открепить эту папку"},
     {L"Update Bruma", L"Обновить Bruma"},
     {L"Update Bruma to {0}", L"Обновить Bruma до {0}"},
-    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]", L"Использование: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <папка>] [--no-system] [--no-launch]"},
+    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]", L"Использование: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <папка>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]"},
     {L"Use the system language", L"Использовать язык системы"},
     {L"Use the system setting", L"Использовать системный параметр"},
     {L"Videos", L"Видео"},

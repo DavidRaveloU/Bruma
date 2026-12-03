@@ -392,7 +392,7 @@ const Entry kEntries[] = {
     {L"Unpin this folder", L"このフォルダーの固定を解除"},
     {L"Update Bruma", L"Bruma を更新"},
     {L"Update Bruma to {0}", L"Bruma を {0} に更新"},
-    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]", L"使い方: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]"},
+    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]", L"使い方: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]"},
     {L"Use the system language", L"システムの言語を使用"},
     {L"Use the system setting", L"システムの設定を使用"},
     {L"Videos", L"ビデオ"},

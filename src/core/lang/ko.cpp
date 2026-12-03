@@ -392,7 +392,7 @@ const Entry kEntries[] = {
     {L"Unpin this folder", L"이 폴더 고정 해제"},
     {L"Update Bruma", L"Bruma 업데이트"},
     {L"Update Bruma to {0}", L"Bruma를 {0}(으)로 업데이트"},
-    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]", L"사용법: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]"},
+    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]", L"사용법: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]"},
     {L"Use the system language", L"시스템 언어 사용"},
     {L"Use the system setting", L"시스템 설정 사용"},
     {L"Videos", L"비디오"},

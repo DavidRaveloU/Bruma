@@ -392,7 +392,7 @@ const Entry kEntries[] = {
     {L"Unpin this folder", L"取消固定此文件夹"},
     {L"Update Bruma", L"更新 Bruma"},
     {L"Update Bruma to {0}", L"将 Bruma 更新到 {0}"},
-    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]", L"用法: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]"},
+    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]", L"用法: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]"},
     {L"Use the system language", L"使用系统语言"},
     {L"Use the system setting", L"使用系统设置"},
     {L"Videos", L"视频"},

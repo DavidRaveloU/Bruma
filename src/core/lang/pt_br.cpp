@@ -392,7 +392,7 @@ const Entry kEntries[] = {
     {L"Unpin this folder", L"Desafixar esta pasta"},
     {L"Update Bruma", L"Atualizar o Bruma"},
     {L"Update Bruma to {0}", L"Atualizar o Bruma para {0}"},
-    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]", L"Uso: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <pasta>] [--no-system] [--no-launch]"},
+    {L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]", L"Uso: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <pasta>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]"},
     {L"Use the system language", L"Usar o idioma do sistema"},
     {L"Use the system setting", L"Usar a configuração do sistema"},
     {L"Videos", L"Vídeos"},
