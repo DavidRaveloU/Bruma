@@ -92,6 +92,43 @@ std::wstring IconKey(const core::DockItem& item) { return Key(item.entry) + (ite
 
 bool IsAppsFolderEntry(const std::wstring& entry) { return entry.rfind(L"shell:AppsFolder\\", 0) == 0; }
 
+constexpr float kIconCornerRatio = 0.225f; // corner radius of the icon square, as macOS draws it
+constexpr float kIconGlyphInset = 0.14f;   // a bare glyph's margin inside its plate, per side
+
+// Where the icon's own square is, when it has one: the box of its opaque pixels is square and its four
+// edges are solid there (the corners of a rounded one are clear, so only the middles are checked). Many
+// apps ship a square with a transparent margin around it. A bare glyph (Notepad, a folder) has none.
+bool FindOwnSquare(const platform::AppIconPixels& icon, D2D1_RECT_F& square) {
+    const int n = icon.size;
+    if (n < 8 || icon.bgra.size() < static_cast<size_t>(n) * n * 4) return false;
+    const auto alpha = [&](int x, int y) { return icon.bgra[(static_cast<size_t>(y) * n + x) * 4 + 3]; };
+    int x0 = n, y0 = n, x1 = -1, y1 = -1;
+    for (int y = 0; y < n; ++y) {
+        for (int x = 0; x < n; ++x) {
+            if (alpha(x, y) < 200) continue;
+            x0 = (std::min)(x0, x);
+            y0 = (std::min)(y0, y);
+            x1 = (std::max)(x1, x);
+            y1 = (std::max)(y1, y);
+        }
+    }
+    const int w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (x1 < 0 || w < n / 2 || std::abs(w - h) * 12 > w) return false;
+    const int edge = (std::max)(2, n / 48); // a soft edge is not solid; look a little inside it
+    int solid = 0, total = 0;
+    for (int i = w / 5; i < w - w / 5; ++i) {
+        solid += (alpha(x0 + i, y0 + edge) >= 240) + (alpha(x0 + i, y1 - edge) >= 240);
+        total += 2;
+    }
+    for (int i = h / 5; i < h - h / 5; ++i) {
+        solid += (alpha(x0 + edge, y0 + i) >= 240) + (alpha(x1 - edge, y0 + i) >= 240);
+        total += 2;
+    }
+    if (solid * 10 < total * 9) return false;
+    square = D2D1::RectF(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1 + 1), static_cast<float>(y1 + 1));
+    return true;
+}
+
 } // namespace
 
 struct Dock::Impl {
@@ -128,6 +165,7 @@ struct Dock::Impl {
     bool pointerActive = false; // the pointer is over the pill or an icon
     std::chrono::steady_clock::time_point lastTick;
     std::map<std::wstring, ComPtr<ID2D1Bitmap>> bitmaps;
+    std::map<std::wstring, D2D1_RECT_F> ownSquare; // per icon key, in bitmap pixels: icons that are a square tile
     bool tracking = false;
     // Dragging a pinned icon to a new place: `pressed` is the item under the button, `dragging` once the
     // pointer moved far enough; the items are reordered live and `dragX` is where the icon follows the pointer.
@@ -370,11 +408,12 @@ void Dock::Impl::Paint() {
         const float left = ox + frame.left, right = ox + frame.right, top = oy, bottom = oy + layout.heightDip;
         const float radius = ui::kDockRadiusDip;
 
-        ComPtr<ID2D1SolidColorBrush> text, dim, accent, tile;
+        ComPtr<ID2D1SolidColorBrush> text, dim, accent, tile, plate;
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.96f), text.GetAddressOf());
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.55f), dim.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, tile.GetAddressOf());
+        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f), plate.GetAddressOf());
 
         const auto glass = [&](const D2D1_RECT_F& rect, float cornerRadius) { ui::DrawGlass(context, rect, cornerRadius); };
         const auto shadow = [&](const D2D1_RECT_F& rect, float cornerRadius, float strength, float drop) {
@@ -427,12 +466,38 @@ void Dock::Impl::Paint() {
                             D2D1::BitmapProperties(
                                 D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
                             bitmap.GetAddressOf());
-                        if (bitmap) bitmaps[key] = bitmap;
+                        if (bitmap) {
+                            bitmaps[key] = bitmap;
+                            D2D1_RECT_F square;
+                            if (FindOwnSquare(*pixels, square)) ownSquare[key] = square;
+                        }
                     }
                 }
             }
             if (bitmap) {
-                context->DrawBitmap(bitmap.Get(), rect, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                // One shape for every app, as macOS does: an icon that already fills its square is cut to the
+                // rounded square; a bare glyph (Notepad, a folder) sits on a plate of that shape.
+                const float side = rect.right - rect.left;
+                const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(rect, side * kIconCornerRatio, side * kIconCornerRatio);
+                const auto own = ownSquare.find(key);
+                if (own != ownSquare.end()) {
+                    // Crop to the icon's own square and cut it to the common shape.
+                    ComPtr<ID2D1BitmapBrush> fill;
+                    const D2D1_RECT_F src = own->second;
+                    const float k = bitmap->GetSize().width / static_cast<float>(bitmap->GetPixelSize().width); // pixels to DIPs
+                    const float scale = side / ((src.right - src.left) * k);
+                    if (SUCCEEDED(context->CreateBitmapBrush(bitmap.Get(), fill.GetAddressOf()))) {
+                        fill->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                        fill->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
+                                           D2D1::Matrix3x2F::Translation(rect.left - src.left * k * scale, rect.top - src.top * k * scale));
+                        context->FillRoundedRectangle(shape, fill.Get());
+                    }
+                } else {
+                    context->FillRoundedRectangle(shape, plate.Get());
+                    const float inset = side * kIconGlyphInset;
+                    context->DrawBitmap(bitmap.Get(), D2D1::RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset),
+                                        1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                }
             } else {
                 // Not here yet, or the shell has no icon: a tile with the first letter.
                 ui::FillPill(context, tile.Get(), ui::RoundedRect(rect, (rect.right - rect.left) * 0.22f));
