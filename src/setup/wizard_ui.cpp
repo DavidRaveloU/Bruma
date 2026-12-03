@@ -297,7 +297,7 @@ void Paint(const Gfx& gfx, ID2D1RenderTarget* rt, const View& view, std::vector<
         } else if (view.flow == Flow::Uninstall) {
             title(Tr(L"Bruma was removed. Your settings were kept."));
         } else {
-            title(Format(Tr(L"Bruma {0} is installed."), {view.version}));
+            title(view.version.empty() ? Tr(L"Bruma is installed.") : Format(Tr(L"Bruma {0} is installed."), {view.version})); // an update from the network does not know it yet
         }
         break;
     }
@@ -679,6 +679,7 @@ int RunWizard(HINSTANCE instance, const RunInfo& info, Job job) {
                                            wizard.target.GetAddressOf());
     ApplyTheme(wizard);
     ShowWindow(wizard.window, SW_SHOW);
+    if (info.start.page == Page::Working) StartWork(wizard); // "--update" has nothing to ask: it goes straight to work
 
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
