@@ -12,18 +12,22 @@ int MenuLayout::RowAt(float x, float y) const {
     return -1;
 }
 
-MenuLayout ComputeMenuLayout(const std::vector<MenuRowSpec>& rows, float textWidthDip) {
+MenuLayout ComputeMenuLayout(const std::vector<MenuRowSpec>& rows, float textWidthDip, bool compact) {
     MenuLayout layout;
     if (rows.empty()) return layout;
-    layout.widthDip = std::max(kMenuMinWDip, textWidthDip + 2.0f * kMenuInsetDip + 2.0f * kMenuPadDip);
-    float y = kMenuPadDip;
+    const float pad = compact ? kMenuCompactPadDip : kMenuPadDip;
+    const float inset = compact ? kMenuCompactInsetDip : kMenuInsetDip;
+    const float rowH = compact ? kMenuCompactRowHDip : kMenuRowHDip;
+    const float sepH = compact ? kMenuCompactSeparatorHDip : kMenuSeparatorHDip;
+    layout.widthDip = std::max(compact ? kMenuCompactMinWDip : kMenuMinWDip, textWidthDip + 2.0f * inset + 2.0f * pad);
+    float y = pad;
     for (const MenuRowSpec& row : rows) {
-        const float height = row.separator ? kMenuSeparatorHDip : kMenuRowHDip;
-        layout.rows.push_back({kMenuPadDip, y, layout.widthDip - kMenuPadDip, y + height});
+        const float height = row.separator ? sepH : rowH;
+        layout.rows.push_back({pad, y, layout.widthDip - pad, y + height});
         layout.selectable.push_back(row.selectable());
         y += height;
     }
-    layout.heightDip = y + kMenuPadDip;
+    layout.heightDip = y + pad;
     return layout;
 }
 

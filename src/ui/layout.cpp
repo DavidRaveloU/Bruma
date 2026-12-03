@@ -52,11 +52,11 @@ constexpr float kBreakIconDrops = 480.0f;
 
 // Width of the pill that holds `iconCount` icons; the full row is six (volume,
 // network, microphone, bluetooth, settings).
-float SystemPillWidth(int iconCount, bool battery) {
+float SystemPillWidth(int iconCount, bool battery, float gap) {
     // The battery is the sixth system icon and carries its percentage.
     const float extra = battery ? kBatteryExtraDip : 0.0f;
     return theme::PadX * 2.0f + theme::IconSize * static_cast<float>(iconCount) +
-           theme::Gap * static_cast<float>(iconCount - 1) + extra;
+           gap * static_cast<float>(iconCount - 1) + extra;
 }
 
 float MediaWidth(float textWidth = kMediaTextWidth) {
@@ -75,9 +75,9 @@ int FitTraySlots(float widthDip, const BarContent& content, float leftPillRight,
     const float clockLimit = content.media ? (widthDip + MediaWidth()) * 0.5f + theme::Gap
                                            : leftPillRight + theme::Gap;
     const float room = right - (clockLimit + ClockWidth(content) + theme::Gap * kRightGapCount);
-    const float spare = room - SystemPillWidth(content.systemIcons, content.systemIcons >= 6);
+    const float spare = room - SystemPillWidth(content.systemIcons, content.batterySlot >= 0, content.iconGap);
     if (spare <= 0.0f) return 0;
-    return static_cast<int>(spare / (theme::IconSize + theme::Gap));
+    return static_cast<int>(spare / (theme::IconSize + content.iconGap));
 }
 
 float DesktopDotsWidth(int count) {
@@ -110,7 +110,7 @@ LeftZone FitLeft(float widthDip, const BarContent& content, const LeftSpec& spec
         limit = (widthDip - MediaWidth()) * 0.5f - theme::Gap;
     } else {
         limit = widthDip - theme::BarMarginX - theme::ClusterInset - theme::PowerWidth -
-                theme::Gap - SystemPillWidth(content.systemIcons, content.systemIcons >= 6) -
+                theme::Gap - SystemPillWidth(content.systemIcons, content.batterySlot >= 0, content.iconGap) -
                 theme::Gap * kRightGapCount - ClockWidth(content) - theme::Gap;
     }
     const float room = limit - left - theme::PadX * 2.0f - fixed - theme::Gap;
@@ -137,16 +137,27 @@ BarContent ContentForWidth(float widthDip) {
     else if (widthDip < kBreakSixIcons) content.systemIcons = 5;
     else if (widthDip < kBreakKeyboard) content.systemIcons = 6;
     else if (widthDip < kBreakPicker) content.systemIcons = 7;
+    content.batterySlot = content.systemIcons >= 8 ? kBatterySlotIndexWithPicker
+                          : content.systemIcons >= 7 ? kBatterySlotIndexWithKeyboard
+                          : content.systemIcons >= 6 ? kBatterySlotIndex : -1;
+    content.iconGap = theme::Gap;
 
     return content;
 }
 
 BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool trayMore,
-                           const LeftSpec& leftSpec, float idleIslandWidth, float mediaTextWidth) {
+                           const LeftSpec& leftSpec, float idleIslandWidth, float mediaTextWidth, const SystemSpec& system) {
     (void)heightDip;
 
     BarLayout out{};
     out.content = ContentForWidth(widthDip);
+    if (system.count >= 0) {
+        out.content.systemIcons = system.count;
+        out.content.batterySlot = system.batterySlot;
+    }
+    if (system.gap > 0.0f) out.content.iconGap = system.gap;
+    if (!system.island) out.content.media = false;
+    const float iconGap = out.content.iconGap;
 
     out.bar = D2D1::RectF(theme::BarMarginX, theme::BarMarginY,
                           widthDip - theme::BarMarginX, theme::BarMarginY + theme::BarHeight);
@@ -211,25 +222,23 @@ BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons, bool 
             }
         }
 
-        const float pillLeft = right - SystemPillWidth(icons + slots, icons >= 6);
+        const float pillLeft = right - SystemPillWidth(icons + slots, out.content.batterySlot >= 0, iconGap);
         out.systemPill = D2D1::RectF(pillLeft, out.pillTop, right, out.pillBottom);
 
         out.trayIcons.x = pillLeft + theme::PadX;
         out.trayIcons.y = out.midY - theme::IconSize * 0.5f;
         out.trayIcons.size = theme::IconSize;
-        out.trayIcons.gap = theme::Gap;
+        out.trayIcons.gap = iconGap;
         out.trayIcons.count = slots;
 
         out.systemIcons.x =
-            out.trayIcons.x + static_cast<float>(slots) * (theme::IconSize + theme::Gap);
+            out.trayIcons.x + static_cast<float>(slots) * (theme::IconSize + iconGap);
         out.systemIcons.y = out.midY - theme::IconSize * 0.5f;
         out.systemIcons.size = theme::IconSize;
-        out.systemIcons.gap = theme::Gap;
+        out.systemIcons.gap = iconGap;
         out.systemIcons.count = icons;
-        if (icons >= 6) {
-            out.systemIcons.wideIndex =
-                icons >= 8 ? kBatterySlotIndexWithPicker
-                           : icons >= 7 ? kBatterySlotIndexWithKeyboard : kBatterySlotIndex;
+        if (out.content.batterySlot >= 0) {
+            out.systemIcons.wideIndex = out.content.batterySlot;
             out.systemIcons.wideExtra = kBatteryExtraDip;
         }
 

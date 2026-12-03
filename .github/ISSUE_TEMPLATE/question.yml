@@ -1,0 +1,41 @@
+name: ❓ Question / Support Request
+description: Ask a question about using, configuring, or building Bruma.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Need help? 💡
+        Before asking, please make sure to check the [README](https://github.com/DavidRaveloU/Bruma#readme) and the options in **Settings** (Win+I) to see if your question is already answered.
+
+  - type: textarea
+    id: question-details
+    attributes:
+      label: What is your question?
+      description: Provide a clear and detailed explanation of what you are trying to do or understand.
+      placeholder: |
+        e.g., How can I build Bruma locally with Visual Studio? Or, is it possible to move the dock to the side of the screen?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: question-category
+    attributes:
+      label: Category
+      description: Select the area that best matches your question.
+      options:
+        - "General usage / Settings"
+        - "Building from source"
+        - "Theming & Appearance"
+        - "Installing / Updating"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: background-info
+    attributes:
+      label: Context or attempted solutions
+      description: Share any steps you have already tried or links/documentation you have reviewed.
+      placeholder: |
+        e.g., I followed the build steps in the README, but CMake cannot find the Windows SDK.

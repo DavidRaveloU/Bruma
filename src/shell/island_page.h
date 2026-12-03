@@ -15,7 +15,7 @@ struct IslandPalette {
 
     void Create(ID2D1DeviceContext* context) {
         namespace th = ui::theme;
-        context->CreateSolidColorBrush(th::BarBg, background.ReleaseAndGetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, track.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.ReleaseAndGetAddressOf());
@@ -23,7 +23,7 @@ struct IslandPalette {
         context->CreateSolidColorBrush(th::TextDim, dim.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hoverBg.ReleaseAndGetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f),
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.14f),
                                        shine.ReleaseAndGetAddressOf());
         context->CreateSolidColorBrush(th::Danger, danger.ReleaseAndGetAddressOf());
     }

@@ -26,10 +26,10 @@ public:
     // Opens the overlay (or closes it when it is already open). Safe from any thread.
     void Trigger();
 
-    // `save`: also write a PNG to the screenshots folder (the clipboard always gets the
-    // picture). `thumbnail`: show the corner thumbnail afterwards. Holding Ctrl when the
-    // capture is taken keeps it off the disk.
-    void SetOptions(bool save, bool thumbnail);
+    // `save`: write a PNG to the screenshots folder. `clipboard`: copy the picture to the clipboard.
+    // `thumbnail`: show the corner thumbnail afterwards. Holding Ctrl when the capture is taken keeps
+    // it off the disk and always copies it, so a capture never goes nowhere.
+    void SetOptions(bool save, bool thumbnail, bool clipboard);
 
 private:
     struct Impl;

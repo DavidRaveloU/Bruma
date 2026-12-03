@@ -26,7 +26,12 @@ struct DockItem {
     bool running() const { return !windows.empty(); }
     bool active = false;                       // one of its windows is in front
     std::vector<unsigned long long> windows;   // topmost first
+    bool trash = false;                        // the Recycle Bin, which is not an app: no pin, no windows
+    bool trashFull = false;                    // ...and it holds something (its icon changes)
 };
+
+// The Recycle Bin's place in the shell, which is also what names its icon.
+inline constexpr wchar_t kDockTrashEntry[] = L"::{645FF040-5081-101B-9F08-00AA002F954E}";
 
 inline constexpr size_t kMaxDockPins = 24;
 
@@ -54,6 +59,10 @@ std::vector<std::wstring> ParseDockPins(const std::string& utf8);
 
 // Pins `entry` (at the end) when it is not pinned, unpins it when it is.
 std::vector<std::wstring> TogglePin(std::vector<std::wstring> pins, const std::wstring& entry);
+
+// Moves the pin at `from` so that it ends up at `to` (the others keep their order). Out-of-range
+// or equal positions change nothing.
+std::vector<std::wstring> MovePin(std::vector<std::wstring> pins, int from, int to);
 
 // What a click on an item does.
 enum class DockClick {

@@ -16,7 +16,16 @@ bool WriteLight(const wchar_t* name, DWORD light) {
                            sizeof(light)) == ERROR_SUCCESS;
 }
 
+BOOL CALLBACK InvalidateIfOurs(HWND window, LPARAM) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid == GetCurrentProcessId() && IsWindowVisible(window)) InvalidateRect(window, nullptr, FALSE);
+    return TRUE;
+}
+
 } // namespace
+
+void InvalidateOwnWindows() { EnumWindows(InvalidateIfOurs, 0); }
 
 bool AppsUseDarkTheme() {
     DWORD light = 1;

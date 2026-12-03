@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/calc.h"
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/paths.h"
 #include "core/spotlight_match.h"
@@ -36,6 +37,8 @@
 namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
+using core::i18n::Format;
+using core::i18n::Tr;
 namespace th = ui::theme;
 
 namespace {
@@ -69,6 +72,9 @@ constexpr UINT kFocusPollMs = 120;
 constexpr ULONGLONG kFocusGraceMs = 1500;
 
 enum class Kind { Update, App, Calc, Web };
+
+// Bruma's own file explorer is an application too: a row in the list with no installed program behind it.
+constexpr wchar_t kFilesId[] = L"bruma:files";
 
 struct Result {
     Kind kind = Kind::App;
@@ -141,6 +147,9 @@ struct Spotlight::Impl {
     HINSTANCE instance = nullptr;
     std::thread thread;
     platform::UpdateChecker* updates = nullptr;
+    std::function<void()> openFiles;
+    std::atomic<bool> calculator{true}; // read on the Spotlight thread, set from the UI thread
+    std::atomic<bool> web{true};
     std::atomic<DWORD> threadId{0};
     HWND messageWindow = nullptr;
 
@@ -163,7 +172,7 @@ struct Spotlight::Impl {
         Result result;
         result.kind = Kind::App;
         result.title = app.name;
-        result.subtitle = app.packaged ? L"Store" : L"Application";
+        result.subtitle = app.packaged ? Tr(L"Store") : Tr(L"Application");
         result.id = app.parsing;
         result.description = app.description;
         result.app = app;
@@ -296,28 +305,32 @@ struct Spotlight::Impl {
     }
 
     // ================================================================ results
-    // An available update leads the list when nothing is typed or the query points at it; the
-    // same words offer a manual check when none is known.
+    // An available update is offered only while nothing is typed, like another app in the list; once the
+    // user searches it stays out of the way. Settings > Updates has the manual check.
     void AddUpdateRow(const std::wstring& trimmed) {
-        if (!updates) return;
+        if (!updates || !trimmed.empty()) return;
         const platform::UpdateStatus status = updates->Status();
-        const std::wstring words = L"update bruma software update actualizar actualizacion upgrade";
-        const bool asked = trimmed.size() >= 3 && core::WoxFuzzyMatch(trimmed, words).score > 0;
-        if (status.available) {
-            if (!trimmed.empty() && !asked) return;
-            Result row;
-            row.kind = Kind::Update;
-            row.title = L"Update Bruma to " + Widen(status.release.tag);
-            row.subtitle = L"Enter to update";
-            row.id = L"update";
-            s.results.push_back(std::move(row));
-        } else if (asked) {
-            Result row;
-            row.kind = Kind::Update;
-            row.title = L"Check for Updates";
-            row.subtitle = status.checked ? L"Bruma is up to date" : L"Not checked yet";
-            s.results.push_back(std::move(row));
-        }
+        if (!status.available) return;
+        Result row;
+        row.kind = Kind::Update;
+        row.title = Format(Tr(L"Update Bruma to {0}"), {Widen(status.release.tag)});
+        row.subtitle = Tr(L"Enter to update");
+        row.id = L"update";
+        s.results.push_back(std::move(row));
+    }
+
+    // The file explorer leads the list when a word of its name or what it is called elsewhere starts the query.
+    void AddFilesRow(const std::wstring& trimmed) {
+        if (!openFiles || trimmed.empty()) return;
+        const std::wstring words = L" files file explorer explorador archivos carpetas folders bruma ";
+        if (words.find(L" " + trimmed) == std::wstring::npos) return;
+        Result row;
+        row.kind = Kind::App;
+        row.title = Tr(L"Files");
+        row.subtitle = Tr(L"Application");
+        row.id = kFilesId;
+        row.description = Tr(L"File explorer");
+        s.results.push_back(std::move(row));
     }
 
     static std::wstring Widen(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
@@ -330,6 +343,7 @@ struct Spotlight::Impl {
         while (!trimmed.empty() && trimmed.front() == L' ') trimmed.erase(trimmed.begin());
 
         AddUpdateRow(trimmed);
+        AddFilesRow(trimmed);
 
         if (trimmed.empty()) {
             // Nothing typed: what is opened most.
@@ -350,9 +364,9 @@ struct Spotlight::Impl {
         }
 
         double answer = 0.0;
-        if (core::Evaluate(s.query, answer)) {
+        if (calculator && core::Evaluate(s.query, answer)) {
             const std::wstring text = core::FormatNumber(answer);
-            s.results.push_back({Kind::Calc, text, L"Calculator · Enter to copy", text});
+            s.results.push_back({Kind::Calc, text, Tr(L"Calculator · Enter to copy"), text});
         }
 
         std::vector<std::pair<int, const IndexedApp*>> scored;
@@ -382,7 +396,7 @@ struct Spotlight::Impl {
 
         // The encoded text is plain ASCII, so widening it byte by byte is exact.
         const std::string encoded = core::UrlEncode(Utf8(s.query));
-        s.results.push_back({Kind::Web, L"Search the web for “" + s.query + L"”", L"Web",
+        if (web) s.results.push_back({Kind::Web, Format(Tr(L"Search the web for “{0}”"), {s.query}), Tr(L"Web"),
                              L"https://www.google.com/search?q=" + std::wstring(encoded.begin(), encoded.end())});
         s.selected = 0;
     }
@@ -404,20 +418,20 @@ struct Spotlight::Impl {
 
     static const wchar_t* SectionName(Kind kind) {
         switch (kind) {
-        case Kind::Update: return L"Software Update";
-        case Kind::App: return L"Applications";
-        case Kind::Calc: return L"Calculator";
-        case Kind::Web: return L"Web";
+        case Kind::Update: return Tr(L"Software Update");
+        case Kind::App: return Tr(L"Applications");
+        case Kind::Calc: return Tr(L"Calculator");
+        case Kind::Web: return Tr(L"Web");
         }
         return L"";
     }
 
     static const wchar_t* ActionName(Kind kind) {
         switch (kind) {
-        case Kind::Update: return L"Update Bruma";
-        case Kind::App: return L"Open Application";
-        case Kind::Calc: return L"Copy Answer";
-        case Kind::Web: return L"Search the Web";
+        case Kind::Update: return Tr(L"Update Bruma");
+        case Kind::App: return Tr(L"Open Application");
+        case Kind::Calc: return Tr(L"Copy Answer");
+        case Kind::Web: return Tr(L"Search the Web");
         }
         return L"";
     }
@@ -683,8 +697,8 @@ struct Spotlight::Impl {
         if (!brush) return;
         ID2D1SolidColorBrush* b = brush.Get();
         const D2D1_RECT_F card = D2D1::RectF(kMargin, kMargin, kMargin + kWidth, kMargin + CardHeight());
-        const auto rounded = [](const D2D1_RECT_F& r, float radius) { return D2D1::RoundedRect(r, radius, radius); };
-        const D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1, 1);
+        const auto rounded = [](const D2D1_RECT_F& r, float radius) { return ui::RoundedRect(r, radius); };
+        const D2D1_COLOR_F white = th::Ink;
 
         // A soft shadow: rounded rects that grow and fade, pushed down a little.
         for (int i = 0; i < kShadowSteps; ++i) {
@@ -696,7 +710,7 @@ struct Spotlight::Impl {
         }
 
         // The card, with a faint light edge.
-        b->SetColor(D2D1::ColorF(0x10191F, 1.0f));
+        b->SetColor(th::BarBg);
         c->FillRoundedRectangle(rounded(card, kRadius), b);
         b->SetColor(WithAlpha(white, 0.10f));
         c->DrawRoundedRectangle(rounded(D2D1::RectF(card.left + 0.5f, card.top + 0.5f, card.right - 0.5f, card.bottom - 0.5f),
@@ -710,7 +724,7 @@ struct Spotlight::Impl {
         const float textLeft = card.left + 54;
         const D2D1_RECT_F textRect = D2D1::RectF(textLeft, card.top, card.right - 20, fieldBottom);
         if (s.query.empty()) {
-            Text(c, b, L"Search apps, calculate or search the web", s.queryFont.Get(), textRect, WithAlpha(th::TextDim, 0.75f));
+            Text(c, b, Tr(L"Search apps, calculate or search the web"), s.queryFont.Get(), textRect, WithAlpha(th::TextDim, 0.75f));
         } else {
             Text(c, b, s.query, s.queryFont.Get(), textRect, th::Text);
         }
@@ -744,7 +758,7 @@ struct Spotlight::Impl {
             const float iconLeft = std::round((row.left + 10) * scale) / scale;
             const float iconTop = std::round((row.top + (kRowHeight - kIconSize) * 0.5f) * scale) / scale;
             const D2D1_RECT_F iconRect = D2D1::RectF(iconLeft, iconTop, iconLeft + kIconSize, iconTop + kIconSize);
-            if (result.kind == Kind::App) {
+            if (result.kind == Kind::App && result.id != kFilesId) {
                 if (ID2D1Bitmap* bitmap = IconBitmap(c, result.id)) {
                     c->DrawBitmap(bitmap, iconRect, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
                 } else {
@@ -754,7 +768,7 @@ struct Spotlight::Impl {
             } else {
                 b->SetColor(WithAlpha(th::Accent, result.kind == Kind::Web ? 0.20f : 0.32f));
                 c->FillRoundedRectangle(rounded(iconRect, 7.0f), b);
-                Text(c, b, result.kind == Kind::Calc ? L"" : result.kind == Kind::Update ? L"" : L"", s.iconFont.Get(), iconRect, th::Text,
+                Text(c, b, result.id == kFilesId ? L"\uE8B7" : result.kind == Kind::Calc ? L"" : result.kind == Kind::Update ? L"" : L"", s.iconFont.Get(), iconRect, th::Text,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
             }
 
@@ -818,16 +832,17 @@ struct Spotlight::Impl {
         Close();
         switch (result.kind) {
         case Kind::Update:
-            if (!updates) break;
-            if (result.id.empty()) {
-                updates->CheckNow();
-            } else if (!platform::LaunchUpdater()) {
+            if (!platform::LaunchUpdater()) {
                 // A build tree or a portable copy has no installer beside it: the release page does.
                 ShellExecuteW(nullptr, L"open", L"https://github.com/DavidRaveloU/Bruma/releases/latest", nullptr, nullptr,
                               SW_SHOWNORMAL);
             }
             break;
         case Kind::App:
+            if (result.id == kFilesId) {
+                if (openFiles) openFiles();
+                break;
+            }
             core::CountUse(usage, result.id, UnixNow());
             WriteUtf8(UsagePath(), core::FormatUsage(usage));
             std::thread([id = result.id] { platform::LaunchApp(id); }).detach();
@@ -990,6 +1005,13 @@ void Spotlight::Stop() {
 }
 
 void Spotlight::SetUpdates(platform::UpdateChecker* updates) { impl_->updates = updates; }
+
+void Spotlight::SetSources(bool calculator, bool web) {
+    impl_->calculator = calculator;
+    impl_->web = web;
+}
+
+void Spotlight::SetOpenFiles(std::function<void()> openFiles) { impl_->openFiles = std::move(openFiles); }
 
 void Spotlight::Trigger() {
     if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmTrigger, 0, 0);

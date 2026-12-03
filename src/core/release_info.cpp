@@ -1,5 +1,7 @@
 #include "core/release_info.h"
 
+#include "core/lyrics.h"
+
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -244,6 +246,32 @@ bool ParseRelease(std::string_view json, ReleaseInfo& out) {
         return true;
     }
     return false;
+}
+
+std::vector<std::wstring> ReleaseNoteLines(std::string_view notes) {
+    std::vector<std::wstring> lines;
+    size_t at = 0;
+    while (at <= notes.size()) {
+        size_t end = notes.find('\n', at);
+        if (end == std::string_view::npos) end = notes.size();
+        std::string line(notes.substr(at, end - at));
+        at = end + 1;
+        const auto blank = [](char ch) { return ch == ' ' || ch == '\t' || ch == '\r'; };
+        while (!line.empty() && blank(line.back())) line.pop_back();
+        while (!line.empty() && blank(line.front())) line.erase(0, 1);
+        // Markdown marks: headings, bullets, bold and code.
+        while (!line.empty() && line[0] == '#') line.erase(0, 1);
+        while (!line.empty() && line[0] == ' ') line.erase(0, 1); // the space after the #
+        const bool bullet = line.size() > 1 && (line[0] == '-' || line[0] == '*') && line[1] == ' ';
+        if (bullet) line = "\xE2\x80\xA2" + line.substr(1);
+        for (const std::string_view mark : {"**", "__", "`"}) {
+            for (size_t p = line.find(mark); p != std::string::npos; p = line.find(mark, p)) line.erase(p, mark.size());
+        }
+        if (line.empty() && (lines.empty() || lines.back().empty())) continue; // no leading or doubled blank lines
+        lines.push_back(Utf8ToWide(line));
+    }
+    while (!lines.empty() && lines.back().empty()) lines.pop_back();
+    return lines;
 }
 
 } // namespace bruma::core

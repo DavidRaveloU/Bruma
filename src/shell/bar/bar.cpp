@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cwchar>
 
+#include "core/i18n.h"
 #include "core/marquee.h"
 #include "core/names.h"
 #include "core/privacy.h"
@@ -18,6 +19,8 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+
+using core::i18n::Tr;
 
 namespace {
 // How fast the collapsed island grows to a line of lyrics, in DIPs per millisecond, and
@@ -53,32 +56,6 @@ constexpr float kMarqueeFadeDip = 12.0f;
 constexpr float kMicDotHit = 8.0f;
 constexpr float kMicDotOffset = 5.0f; // from the island's right edge to the dot's centre
 constexpr float kSourceDotStep = 5.5f;
-
-// The constants above name items, not positions. With the battery shown (six
-// icons) it sits before settings, so only the power button comes after the
-// control centre; with fewer icons the battery is gone and the rest keep their order.
-constexpr int kWithBattery[] = {kVolumeIndex, kNetworkIndex, kMicIndex,
-                                kBluetoothIndex, kBatteryIndex, kSettingsIndex};
-
-constexpr int kWithKeyboard[] = {kVolumeIndex, kNetworkIndex, kMicIndex, kInputIndex,
-                                 kBluetoothIndex, kBatteryIndex, kSettingsIndex};
-
-constexpr int kWithPicker[] = {kVolumeIndex, kNetworkIndex, kMicIndex, kInputIndex, kPickerIndex,
-                                kBluetoothIndex, kBatteryIndex, kSettingsIndex};
-
-int ItemAt(int position, int count) {
-    if (count >= 8) return kWithPicker[position];
-    if (count >= 7) return kWithKeyboard[position];
-    return count >= 6 ? kWithBattery[position] : position;
-}
-
-// Position of an item in a row of `count` icons, or -1 when it is not shown.
-int PositionOf(int item, int count) {
-    for (int i = 0; i < count && i < kSystemGlyphCount; ++i) {
-        if (ItemAt(i, count) == item) return i;
-    }
-    return -1;
-}
 
 // Where each clickable slot sits in the system pill; the one place that maps the
 // two.
@@ -225,8 +202,8 @@ bool Bar::MarqueeActive() const {
 
 ui::BarLayout Bar::Layout() const {
     return ui::ComputeBarLayout(widthDip_, heightDip_, static_cast<int>(trayIcons_.size()),
-                                trayMore_, ui::LeftSpec{appNameWidth_, desktops_},
-                                idleWidth_, MediaTextAsk());
+                                trayMore_, ui::LeftSpec{showAppName_ ? appNameWidth_ : 0.0f, showDesktopDots_ ? desktops_ : 0},
+                                idleWidth_, MediaTextAsk(), SystemSpecNow());
 }
 
 bool Bar::SetAppName(const std::wstring& name) {
@@ -311,12 +288,13 @@ bool Bar::SetNotice(const core::IslandNotice& notice) {
         }
         return 0.0f;
     };
+    if (!islandOn_) return false;
     notice_ = notice;
     noticeTitleWidth_ = measure(notice.title);
     // The island holds the whole message when it can, and never less than its usual width.
     const float whole = noticeTitleWidth_ + (notice.detail.empty() ? 0.0f : 8.0f + measure(notice.detail));
     noticeAsk_ = std::clamp(whole, kCaptionAskDip, kNoticeMaxDip);
-    noticeUntilMs_ = SteadyMs() + core::kIslandNoticeMs;
+    noticeUntilMs_ = SteadyMs() + noticeMs_;
     hoverPlay_ = false;
     hoverIdle_ = false;
     return true;
@@ -430,6 +408,37 @@ void Bar::SetMediaArt(std::vector<std::uint8_t> bgra, int px) {
     artBitmap_.Reset();
 }
 
+core::SystemIconPlan Bar::IconPlan() const {
+    return core::PlanSystemIcons(wantedIcons_, ui::ContentForWidth(widthDip_).systemIcons);
+}
+
+ui::SystemSpec Bar::SystemSpecNow() const {
+    const core::SystemIconPlan plan = IconPlan();
+    return ui::SystemSpec{static_cast<int>(plan.shown.size()), plan.batteryPosition, iconGap_, islandOn_};
+}
+
+bool Bar::SetIslandEnabled(bool enabled) {
+    if (enabled == islandOn_) return false;
+    islandOn_ = enabled;
+    return true;
+}
+
+void Bar::SetNoticeSeconds(int seconds) { noticeMs_ = std::clamp(seconds, 1, 10) * 1000LL; }
+
+bool Bar::SetSystemIcons(const std::vector<int>& icons, float gap) {
+    if (icons == wantedIcons_ && gap == iconGap_) return false;
+    wantedIcons_ = icons;
+    iconGap_ = gap;
+    return true;
+}
+
+bool Bar::SetLeftItems(bool appName, bool desktopDots) {
+    if (appName == showAppName_ && desktopDots == showDesktopDots_) return false;
+    showAppName_ = appName;
+    showDesktopDots_ = desktopDots;
+    return true;
+}
+
 bool Bar::SetDesktops(int count, int active) {
     count = std::clamp(count, 0, ui::kMaxDesktops);
     active = std::clamp(active, 0, (std::max)(count - 1, 0));
@@ -484,6 +493,30 @@ static bool InsideRect(const D2D1_RECT_F& rect, float x, float y) {
 int Bar::TraySlotAt(const ui::BarLayout& layout, float xDip, float yDip) const {
     if (layout.systemIcons.IndexAt(D2D1::Point2F(xDip, yDip), kHitSize) >= 0) return -1;
     return layout.trayIcons.IndexAt(D2D1::Point2F(xDip, yDip), kHitSize);
+}
+
+bool Bar::TipAt(float xDip, float yDip, std::wstring& text, D2D1_RECT_F& rect) const {
+    const Slot slot = SlotAt(xDip, yDip);
+    const ui::BarLayout layout = Layout();
+    switch (slot) {
+    case Slot::Power: text = Tr(L"Power"); rect = PowerHitRect(layout); return true;
+    case Slot::Clock: text = Tr(L"Calendar"); rect = layout.clock; return true;
+    case Slot::App: text = Tr(L"App menu"); rect = layout.appName; return true;
+    case Slot::Avatar: text = Tr(L"Account"); rect = layout.avatar; return true;
+    case Slot::Volume: text = Tr(L"Volume"); break;
+    case Slot::Network: text = Tr(L"Network"); break;
+    case Slot::Mic: text = Tr(L"Microphone"); break;
+    case Slot::Bluetooth: text = Tr(L"Bluetooth"); break;
+    case Slot::Settings: text = Tr(L"Control Center"); break;
+    case Slot::Battery: text = Tr(L"Battery"); break;
+    case Slot::Input: text = Tr(L"Keyboard layout"); break;
+    case Slot::Picker: text = Tr(L"Color picker"); break;
+    default: return false;
+    }
+    const int index = IndexAt(xDip, yDip);
+    if (index < 0) return false;
+    rect = layout.systemIcons.HitAt(index, kHitSize);
+    return true;
 }
 
 bool Bar::OnMouseMove(float xDip, float yDip) {
@@ -599,7 +632,8 @@ Bar::Slot Bar::SlotAt(float xDip, float yDip) const {
     if (InsideRect(layout.avatar, xDip, yDip)) return Slot::Avatar;
     if (InsideRect(IslandRect(layout), xDip, yDip)) return Slot::Island;
     if (index >= 0) {
-        const int item = ItemAt(index, layout.systemIcons.count);
+        const core::SystemIconPlan plan = IconPlan();
+        const int item = index < static_cast<int>(plan.shown.size()) ? plan.shown[index] : -1;
         for (const SlotIcon& icon : kSlotIcons) {
             if (icon.index == item) return icon.slot;
         }
@@ -636,7 +670,9 @@ D2D1_RECT_F Bar::HitRectDip(Slot slot) const {
     }
     for (const SlotIcon& icon : kSlotIcons) {
         if (icon.slot != slot) continue;
-        const int position = PositionOf(icon.index, layout.systemIcons.count);
+        const core::SystemIconPlan plan = IconPlan();
+        const auto at = std::find(plan.shown.begin(), plan.shown.end(), icon.index);
+        const int position = at == plan.shown.end() ? -1 : static_cast<int>(at - plan.shown.begin());
         if (position >= 0) return layout.systemIcons.HitAt(position, kHitSize);
     }
     return D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
@@ -680,9 +716,9 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
 
         ComPtr<ID2D1SolidColorBrush> background, border, group, hover, accent, accentSoft, text,
             dim, danger;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
-        context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
+        context->CreateSolidColorBrush(th::GroupSurface(), group.GetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::AccentSoft, accentSoft.GetAddressOf());
@@ -761,8 +797,9 @@ bool Bar::Paint(gfx::Device& device, gfx::Surface& surface) {
         const bool micMuted = audio_ && audio_->MicMuted();
         // The mute glyph means silence, so a real zero level uses it too.
         const bool silent = muted || (audio_ && audio_->Level() < kSilentLevel);
-        for (int i = 0; i < layout.systemIcons.count && i < kSystemGlyphCount; ++i) {
-            const int item = ItemAt(i, layout.systemIcons.count);
+        const core::SystemIconPlan plan = IconPlan();
+        for (int i = 0; i < layout.systemIcons.count && i < static_cast<int>(plan.shown.size()); ++i) {
+            const int item = plan.shown[i];
             const wchar_t* glyph = kSystemGlyphs[item];
             if (item == kVolumeIndex && silent) glyph = th::glyph::Mute;
             if (item == kNetworkIndex && network_) glyph = NetworkGlyph(network_->State());

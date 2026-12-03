@@ -2,18 +2,25 @@
 
 #include <algorithm>
 
+#include "core/i18n.h"
+
 namespace bruma::core {
 
 namespace {
 
 constexpr int kMonthDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
-const wchar_t* const kMonthNames[12] = {L"January", L"February", L"March",     L"April",
-                                        L"May",     L"June",     L"July",      L"August",
-                                        L"September", L"October", L"November", L"December"};
-const wchar_t* const kMonthShorts[12] = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun",
-                                         L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
-const wchar_t* const kWeekdays[7] = {L"Su", L"Mo", L"Tu", L"We", L"Th", L"Fr", L"Sa"};
+using i18n::TrMark;
+
+const wchar_t* const kMonthNames[12] = {
+    TrMark(L"January"), TrMark(L"February"), TrMark(L"March"),     TrMark(L"April"),
+    TrMark(L"May"),     TrMark(L"June"),     TrMark(L"July"),      TrMark(L"August"),
+    TrMark(L"September"), TrMark(L"October"), TrMark(L"November"), TrMark(L"December")};
+const wchar_t* const kMonthShorts[12] = {
+    TrMark(L"Jan"), TrMark(L"Feb"), TrMark(L"Mar"), TrMark(L"Apr"), TrMark(L"May"), TrMark(L"Jun"),
+    TrMark(L"Jul"), TrMark(L"Aug"), TrMark(L"Sep"), TrMark(L"Oct"), TrMark(L"Nov"), TrMark(L"Dec")};
+const wchar_t* const kWeekdays[7] = {TrMark(L"Su"), TrMark(L"Mo"), TrMark(L"Tu"), TrMark(L"We"),
+                                     TrMark(L"Th"), TrMark(L"Fr"), TrMark(L"Sa")};
 
 // Days since 1970-01-01 (Howard Hinnant's civil-date algorithms), so adding days is
 // plain integer arithmetic.
@@ -91,9 +98,9 @@ std::array<GridCell, 42> MonthGrid(int year, int month, int firstDay) {
     return grid;
 }
 
-const wchar_t* MonthName(int month) { return kMonthNames[std::clamp(month, 1, 12) - 1]; }
-const wchar_t* MonthShort(int month) { return kMonthShorts[std::clamp(month, 1, 12) - 1]; }
-const wchar_t* WeekdayShort(int day) { return kWeekdays[std::clamp(day, 0, 6)]; }
+const wchar_t* MonthName(int month) { return i18n::Tr(kMonthNames[std::clamp(month, 1, 12) - 1]); }
+const wchar_t* MonthShort(int month) { return i18n::Tr(kMonthShorts[std::clamp(month, 1, 12) - 1]); }
+const wchar_t* WeekdayShort(int day) { return i18n::Tr(kWeekdays[std::clamp(day, 0, 6)]); }
 
 void CalendarState::Reset(const Date& now) {
     view = CalendarView::Days;

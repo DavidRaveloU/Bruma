@@ -1,0 +1,62 @@
+name: 💥 Crash Report
+description: Bruma closed on its own, froze, or restarted.
+labels: [bug, crash]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Sorry Bruma crashed on you 😔
+        When Bruma closes unexpectedly it saves a crash report and, the next time it starts, offers to send it. Clicking that notification (or **Settings → General → Report a problem**) packs the report into a zip and opens this form. **Drag that zip into the "Report" field below**: it is what lets us find the exact line that failed.
+
+        The zip holds your log, your Windows version and the crash dump. A crash dump can contain fragments of what Bruma had in memory (folder names, window titles). Open the zip first if you want to check it.
+
+  - type: input
+    id: version
+    attributes:
+      label: Bruma version
+      description: Shown in Settings → Updates.
+      placeholder: "e.g., 0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: windows-version
+    attributes:
+      label: Windows version
+      options:
+        - "Windows 11 (24H2 or newer)"
+        - "Windows 11 (23H2 / 22H2)"
+        - "Windows 10"
+        - "Other / Insider Build"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What were you doing?
+      description: What was on screen and what did you do just before Bruma closed?
+      placeholder: |
+        e.g., I opened Spotlight with Alt+Space, typed a few letters and the whole bar disappeared.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - "Once"
+        - "Now and then"
+        - "Every time I do the same thing"
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Drag the zip here.
+      placeholder: Drag and drop the zip directly here.
+    validations:
+      required: true

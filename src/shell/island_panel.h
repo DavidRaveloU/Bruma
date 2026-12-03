@@ -26,6 +26,9 @@ public:
     // Adds a widget after the ones already added; the tab order is the order of the
     // calls. The page must outlive the panel.
     void AddPage(IslandPage& page);
+    // Replaces the pages with `pages`, in tab order, the next time the panel opens (one that is up keeps
+    // the pages it shows). UI thread.
+    void SetPages(std::vector<IslandPage*> pages);
     // For pages to build their text formats from.
     IDWriteFactory* Factory() const { return dwrite_.Get(); }
 
@@ -85,6 +88,8 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> tabSymbols_;
 
     std::vector<IslandPage*> pages_;
+    std::vector<IslandPage*> pendingPages_;
+    bool hasPendingPages_ = false;
     int current_ = 0;
     ui::IslandLayout layout_;
     float pageHeight_ = 0.0f;

@@ -64,6 +64,17 @@ struct BarContent {
     bool workspaceDots = true;
     bool clockDate = true;
     int systemIcons = 8;
+    int batterySlot = 6;     // where the battery sits among the system icons, or -1 when it is not shown
+    float iconGap = 8.0f;    // between the icons of the right pill
+};
+
+// The user's arrangement of the right pill (the settings), which replaces the width-driven default:
+// how many icons it holds, where the battery sits among them, and the gap between icons (0 = the usual).
+struct SystemSpec {
+    int count = -1; // -1 keeps the default row for the width
+    int batterySlot = -1;
+    float gap = 0.0f;
+    bool island = true; // false: no island at all (idle, media, timer or notice)
 };
 
 // How many virtual-desktop dots the left pill can show; more desktops than this are
@@ -144,6 +155,7 @@ BarContent ContentForWidth(float widthDip);
 // and never past it; 0, or less than the usual width, leaves it as it is.
 BarLayout ComputeBarLayout(float widthDip, float heightDip, int trayIcons = 0,
                            bool trayMore = false, const LeftSpec& leftSpec = {},
-                           float idleIslandWidth = kIdleIslandMin, float mediaTextWidth = 0.0f);
+                           float idleIslandWidth = kIdleIslandMin, float mediaTextWidth = 0.0f,
+                           const SystemSpec& system = {});
 
 } // namespace bruma::ui

@@ -31,6 +31,12 @@ void ReportNear(const char* expression, const char* file, int line, double actua
 } // namespace testing
 
 void RunBatteryTests();
+void RunI18nTests();
+void RunSettingsSchemaTests();
+void RunSystemIconsTests();
+void RunTourTests();
+void RunThemeModeTests();
+void RunI18nSourceTests();
 void RunCalendarTests();
 void RunNamesTests();
 void RunDesktopsTests();
@@ -50,8 +56,12 @@ void RunWallpaperTests();
 void RunSpectrumTests();
 void RunSpotifyTests();
 void RunHotkeyTests();
+void RunChordTextTests();
+void RunFolderVerbTests();
+void RunSetupWizardTests();
 void RunSnipTests();
 void RunSpotlightTests();
+void RunExplorerTests();
 void RunUpdateTests();
 void RunColorPickTests();
 void RunGuardPolicyTests();
@@ -93,6 +103,12 @@ void RunWifiConnectionTests();
 
 int main() {
     RunBatteryTests();
+    RunI18nTests();
+    RunSettingsSchemaTests();
+    RunSystemIconsTests();
+    RunTourTests();
+    RunThemeModeTests();
+    RunI18nSourceTests();
     RunCalendarTests();
     RunNamesTests();
     RunDesktopsTests();
@@ -112,8 +128,12 @@ int main() {
     RunSpectrumTests();
     RunSpotifyTests();
     RunHotkeyTests();
+    RunChordTextTests();
+    RunFolderVerbTests();
+    RunSetupWizardTests();
     RunSnipTests();
     RunSpotlightTests();
+    RunExplorerTests();
     RunUpdateTests();
     RunColorPickTests();
     RunGuardPolicyTests();

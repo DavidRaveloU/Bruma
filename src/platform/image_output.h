@@ -15,6 +15,9 @@ bool CopyFrameToClipboard(const Frame& frame);
 // Created when missing; empty on failure.
 std::wstring ScreenshotsFolder();
 
+// A folder chosen in Settings; empty goes back to Pictures\Screenshots. A folder that cannot be created falls back too.
+void SetScreenshotsFolder(const std::wstring& folder);
+
 // Writes the picture as a PNG at `path`. False on any failure (the file is not left half-written).
 bool SaveFrameAsPng(const Frame& frame, const std::wstring& path);
 

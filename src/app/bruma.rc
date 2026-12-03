@@ -1,0 +1,4 @@
+// Resource 1 is the icon of Bruma.exe (Explorer, shortcuts, the installer, Settings): built from a PNG by tools/make_logo.ps1.
+// Resource 2 is the one the Files windows show in Alt+Tab and the taskbar: drawn by tools/make_icon.py.
+1 ICON "../../assets/bruma.ico"
+2 ICON "../../assets/files.ico"

@@ -1,0 +1,74 @@
+name: release
+
+# Publishes a GitHub release whenever main holds a version that has none yet: raise
+# project(Bruma VERSION x.y.z) in CMakeLists.txt, push to main, and the tag, the zip the updater
+# downloads and the single-file installer (Bruma-Setup-x.y.z.exe, the first install) appear by themselves. A version that already has a
+# release is left alone, so every other push only runs the build.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read the version
+        id: version
+        shell: pwsh
+        run: |
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'project\(Bruma VERSION (\d+\.\d+\.\d+)') { throw 'No project(Bruma VERSION x.y.z) in CMakeLists.txt' }
+          $tag = "v$($Matches[1])"
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "exists=$($exists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          Write-Host "$tag exists: $exists"
+
+      - name: Configure
+        if: steps.version.outputs.exists == 'false'
+        run: cmake --preset windows-x64
+
+      - name: Build
+        if: steps.version.outputs.exists == 'false'
+        run: cmake --build --preset windows-x64
+
+      - name: Test
+        if: steps.version.outputs.exists == 'false'
+        run: ctest --preset windows-x64
+
+      - name: Package
+        if: steps.version.outputs.exists == 'false'
+        shell: pwsh
+        run: ./tools/package.ps1
+
+      - name: Publish
+        if: steps.version.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.version.outputs.tag }}'
+          $version = '${{ steps.version.outputs.version }}'
+          $previous = git tag --list 'v*' --sort=-v:refname | Select-Object -First 1
+          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
+          if ($previous) {
+              $log = git log "$previous..HEAD" --pretty=format:'- %s'
+              Set-Content $notes -Value @("Changes since ${previous}:", '', $log) -Encoding UTF8
+          } else {
+              Set-Content $notes -Value 'First public release.' -Encoding UTF8
+          }
+          gh release create $tag "dist/Bruma-$version.zip" "dist/Bruma-Setup-$version.exe" `
+              --title "Bruma $tag" --notes-file $notes --latest --target ${{ github.sha }}
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

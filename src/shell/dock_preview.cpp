@@ -125,7 +125,7 @@ bool DockPreview::Impl::Create() {
     windowClass.hInstance = instance;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     windowClass.lpszClassName = kClassName;
-    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, kClassName,
                            L"BrumaDockPreview", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
     return hwnd != nullptr;
@@ -320,10 +320,10 @@ void DockPreview::Impl::Paint() {
         ui::DrawGlass(context, panel, ui::kPreviewRadiusDip);
 
         ComPtr<ID2D1SolidColorBrush> text, dim, wash, backing;
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.93f), text.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.56f), dim.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.09f), wash.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(0x06090C, 0.88f), backing.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.93f), text.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.56f), dim.GetAddressOf());
+        context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.09f), wash.GetAddressOf());
+        context->CreateSolidColorBrush(D2D1::ColorF(bruma::ui::theme::BarBg.r, bruma::ui::theme::BarBg.g, bruma::ui::theme::BarBg.b, 0.88f * bruma::ui::theme::Surface().a), backing.GetAddressOf());
 
         for (size_t i = 0; i < layout.cards.size(); ++i) {
             const ui::PreviewCard& card = layout.cards[i];

@@ -42,6 +42,7 @@ class HotkeyMachine {
 public:
     // Chords are added before the hook starts; the table is never changed while it runs.
     void Add(const Chord& chord) { chords_.push_back(chord); }
+    void Clear() { chords_.clear(); tapId_ = 0; } // only while the hook is stopped
 
     // A tap of the Win key: pressed and released with no other key in between (Win+E and the
     // like are not taps). It fires when Win comes up, never swallows the Win events (Windows

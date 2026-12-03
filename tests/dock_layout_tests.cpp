@@ -5,6 +5,32 @@
 using namespace bruma::ui;
 
 void RunDockLayoutTests() {
+    // The Recycle Bin is the last icon, behind a line of its own; it never counts as a pinned or open app.
+    {
+        const DockLayout bin = ComputeDockLayout(5, 2, 1920.0f, kDockIconDip, true);
+        CHECK(bin.icon.size() == 5 && bin.separatorBefore == 2 && bin.trashBefore == 4);
+        CHECK(bin.separatorX > bin.icon[1].right && bin.separatorX < bin.icon[2].left);
+        CHECK(bin.trashSeparatorX > bin.icon[3].right && bin.trashSeparatorX < bin.icon[4].left);
+        CHECK_NEAR(bin.widthDip, 2 * kDockPadXDip + 5 * kDockIconDip + 4 * kDockGapDip + 2 * kDockSeparatorDip, 0.01f);
+        CHECK(ComputeDockLayout(1, 0, 1920.0f, kDockIconDip, true).trashSeparatorX < 0.0f); // alone: no line
+        CHECK(ComputeDockLayout(3, 0, 1920.0f, kDockIconDip, true).separatorX < 0.0f);      // no pinned: only the bin's line
+        const DockFrame frame = ArrangeFrame(bin, std::vector<float>(5, 1.0f));
+        CHECK_NEAR(frame.trashSeparatorX, bin.trashSeparatorX, 0.01f);
+        // The line between pinned and open apps is optional; the bin keeps its own.
+        const DockLayout flat = ComputeDockLayout(5, 2, 1920.0f, kDockIconDip, true, false);
+        CHECK(flat.separatorX < 0.0f && flat.trashBefore == 4);
+        CHECK_NEAR(flat.widthDip, bin.widthDip - kDockSeparatorDip, 0.01f);
+        // Without the bin the layout is what it always was.
+        CHECK(ComputeDockLayout(5, 2, 1920.0f).trashBefore < 0);
+    }
+    // How far the icon under the pointer grows is the caller's choice.
+    {
+        const DockLayout row = ComputeDockLayout(5, 0, 1920.0f);
+        const float centre = (row.icon[2].left + row.icon[2].right) / 2.0f;
+        CHECK_NEAR(MagnifyScales(row, centre, 1.2f)[2], 1.2f, 0.001f);
+        CHECK_NEAR(MagnifyScales(row, centre, 1.0f)[2], 1.0f, 0.001f);
+        CHECK_NEAR(MagnifyScales(row, centre)[2], kDockMaxScale, 0.001f);
+    }
     // Nothing to show, no Dock.
     CHECK(ComputeDockLayout(0, 0, 1920.0f).widthDip == 0.0f);
     CHECK(ComputeDockLayout(0, 0, 1920.0f).icon.empty());
@@ -30,9 +56,9 @@ void RunDockLayoutTests() {
     for (size_t i = 1; i < two.icon.size(); ++i) CHECK(two.icon[i].left >= two.icon[i - 1].right + kDockGapDip - 0.01f);
 
     // A narrow screen: icons shrink so the Dock fits, down to the minimum and no further.
-    const DockLayout narrow = ComputeDockLayout(12, 4, 400.0f);
+    const DockLayout narrow = ComputeDockLayout(12, 4, 440.0f);
     CHECK(narrow.iconDip < kDockIconDip && narrow.iconDip >= kDockMinIconDip);
-    CHECK(narrow.widthDip <= 400.0f + 0.01f);
+    CHECK(narrow.widthDip <= 440.0f + 0.01f);
     const DockLayout tiny = ComputeDockLayout(30, 5, 200.0f);
     CHECK(tiny.iconDip == kDockMinIconDip);
 

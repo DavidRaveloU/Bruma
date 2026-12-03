@@ -2,7 +2,12 @@
 
 #include <algorithm>
 
+#include "core/i18n.h"
+
 namespace bruma::core {
+
+using i18n::Format;
+using i18n::Tr;
 
 namespace {
 
@@ -72,11 +77,11 @@ std::vector<NotificationEntry> ArrivalTracker::Observe(const std::vector<Notific
 
 std::wstring FormatAge(long long nowTime, long long thenTime) {
     const long long seconds = (nowTime - thenTime) / kTicksPerSecond;
-    if (seconds < kMinute) return L"now";
-    if (seconds < kHour) return std::to_wstring(seconds / kMinute) + L" min";
-    if (seconds < kDay) return std::to_wstring(seconds / kHour) + L" h";
-    if (seconds < 2 * kDay) return L"Yesterday";
-    return std::to_wstring(seconds / kDay) + L" d";
+    if (seconds < kMinute) return Tr(L"now");
+    if (seconds < kHour) return Format(Tr(L"{0} min"), {std::to_wstring(seconds / kMinute)});
+    if (seconds < kDay) return Format(Tr(L"{0} h"), {std::to_wstring(seconds / kHour)});
+    if (seconds < 2 * kDay) return Tr(L"Yesterday");
+    return Format(Tr(L"{0} d"), {std::to_wstring(seconds / kDay)});
 }
 
 } // namespace bruma::core

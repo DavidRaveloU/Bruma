@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace bruma::core {
 
@@ -19,6 +20,11 @@ struct ReleaseInfo {
 // prerelease, or has no "Bruma-*.zip" asset on https://github.com. The digest is optional here:
 // the installer refuses to install without it, and says why.
 bool ParseRelease(std::string_view json, ReleaseInfo& out);
+
+// The release notes as plain lines to show in a window: Markdown headings, bullets, bold and code marks
+// turn into text ("- fix: x" becomes "(dot) fix: x"), blank runs collapse to one blank line, and the
+// ends are trimmed. Both kinds of line break separate lines.
+std::vector<std::wstring> ReleaseNoteLines(std::string_view notes);
 
 // A SHA-256 as hex: 64 digits, either case, with an optional "sha256:" prefix (how GitHub
 // writes it). Returns the 64 lowercase digits, or "" when `text` is not one.

@@ -1,3 +1,4 @@
+#include "ui/primitives.h"
 #include "shell/snip_tool.h"
 
 #include <d2d1.h>
@@ -10,6 +11,7 @@
 #include <atomic>
 #include <thread>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "core/snip_geometry.h"
 #include "platform/focus.h"
@@ -24,6 +26,9 @@ using core::SnipMode;
 using core::SnipPoint;
 using core::SnipRect;
 namespace th = ui::theme;
+
+using core::i18n::Tr;
+using core::i18n::TrMark;
 
 namespace {
 
@@ -66,6 +71,7 @@ struct SnipTool::Impl {
     HWND messageWindow = nullptr;
     std::atomic<bool> save{true};
     std::atomic<bool> thumbnail{true};
+    std::atomic<bool> clipboard{true};
 
     ComPtr<ID2D1Factory> d2d;
     ComPtr<IDWriteFactory> dwrite;
@@ -280,7 +286,7 @@ struct SnipTool::Impl {
         EndSession();
         if (!picture.Valid()) return;
 
-        if (!platform::CopyFrameToClipboard(picture)) core::Log(L"snip: the clipboard was busy");
+        if ((clipboard.load() || clipboardOnly) && !platform::CopyFrameToClipboard(picture)) core::Log(L"snip: the clipboard was busy");
         std::wstring path;
         if (save.load() && !clipboardOnly) {
             path = platform::NewScreenshotPath();
@@ -326,7 +332,7 @@ struct SnipTool::Impl {
     }
 
     void DrawRounded(const SnipRect& rect, float radius, const D2D1_COLOR_F& color, bool outline = false) {
-        const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(ToF(rect, s.frame.x, s.frame.y), radius, radius);
+        const D2D1_ROUNDED_RECT shape = ui::RoundedRect(ToF(rect, s.frame.x, s.frame.y), radius);
         s.brush->SetColor(color);
         if (outline) s.target->DrawRoundedRectangle(shape, s.brush.Get(), 1.0f);
         else s.target->FillRoundedRectangle(shape, s.brush.Get());
@@ -353,7 +359,7 @@ struct SnipTool::Impl {
     void DrawBar() {
         DrawRounded(s.bar.bar, 14.0f * s.scale, D2D1::ColorF(th::BarBg.r, th::BarBg.g, th::BarBg.b, 0.94f));
         DrawRounded(s.bar.bar, 14.0f * s.scale, th::BarBorder, true);
-        static const wchar_t* const kLabels[3] = {L"Region", L"Window", L"Screen"};
+        static const wchar_t* const kLabels[3] = {TrMark(L"Region"), TrMark(L"Window"), TrMark(L"Screen")};
         const SnipMode modes[3] = {SnipMode::Region, SnipMode::Window, SnipMode::Screen};
         for (int i = 0; i < core::kSnipButtonCount; ++i) {
             const SnipRect& rect = s.bar.button[i];
@@ -361,7 +367,7 @@ struct SnipTool::Impl {
             const bool hover = s.hoverButton == i;
             if (active) DrawRounded(rect, 9.0f * s.scale, th::AccentSoft);
             else if (hover) DrawRounded(rect, 9.0f * s.scale, th::HoverBg);
-            if (i < 3) DrawText(kLabels[i], s.label.Get(), rect, active || hover ? th::Text : th::TextDim);
+            if (i < 3) DrawText(Tr(kLabels[i]), s.label.Get(), rect, active || hover ? th::Text : th::TextDim);
             else DrawText(L"", s.icons.Get(), rect, hover ? th::Danger : th::TextDim);
         }
     }
@@ -627,8 +633,9 @@ void SnipTool::Trigger() {
     if (impl_->messageWindow) PostMessageW(impl_->messageWindow, kWmTrigger, 0, 0);
 }
 
-void SnipTool::SetOptions(bool save, bool thumbnail) {
+void SnipTool::SetOptions(bool save, bool thumbnail, bool clipboard) {
     impl_->save = save;
+    impl_->clipboard = clipboard;
     impl_->thumbnail = thumbnail;
 }
 

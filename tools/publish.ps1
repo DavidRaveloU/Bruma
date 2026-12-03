@@ -35,7 +35,8 @@ try {
     }
     git tag $tag
     git push origin $tag
-    gh release create $tag $zip --title "Bruma $tag" --notes-file $notes --latest
+    $installer = Join-Path $root "dist\Bruma-Setup-$($tag.Substring(1)).exe"
+    gh release create $tag $zip $installer --title "Bruma $tag" --notes-file $notes --latest
     if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
     Write-Host "Published $tag"
 } finally { Pop-Location }

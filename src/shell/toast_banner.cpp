@@ -85,6 +85,12 @@ void ToastBanner::Tick(platform::Notifications& notifications, float dpi, const 
     if (!hwnd_) return;
     allowShow = allowShow && !quiet_;
 
+    if (hasPending_ && allowShow) {
+        hasPending_ = false;
+        Present(pending_, dpi, barPx);
+        ownClick_ = std::move(pendingClick_);
+    }
+
     const unsigned revision = notifications.Revision();
     if (revision != revision_) {
         revision_ = revision;
@@ -111,6 +117,7 @@ void ToastBanner::Present(const core::NotificationEntry& entry, float dpi, const
 
     core::Log(L"toast: id %u from %ls", entry.id, entry.aumid.c_str());
     entry_ = entry;
+    ownClick_ = nullptr;
     deadline_ = GetTickCount64() + kLingerMs;
 
     const int widthPx = px(kWidthDip);
@@ -197,7 +204,7 @@ void ToastBanner::Paint() {
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> background, border, text, dim;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
         context->CreateSolidColorBrush(th::TextDim, dim.GetAddressOf());
@@ -252,7 +259,10 @@ LRESULT ToastBanner::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_LBUTTONUP:
         // A banner on its way out is already gone as far as the user is concerned.
-        if (visible_ && onClick_) onClick_(entry_);
+        if (visible_) {
+            if (ownClick_) ownClick_();
+            else if (onClick_) onClick_(entry_);
+        }
         Dismiss();
         return 0;
     default:

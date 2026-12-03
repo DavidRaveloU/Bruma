@@ -84,6 +84,12 @@ void RunDockModelTests() {
     CHECK(ParseDockPins(unicode)[0] == L"C:\\Apps\\Caf\u00e9.exe");
 
     // Pin and unpin.
+    {
+        const std::vector<std::wstring> abc = {L"a", L"b", L"c", L"d"};
+        CHECK((MovePin(abc, 0, 2) == std::vector<std::wstring>{L"b", L"c", L"a", L"d"}));
+        CHECK((MovePin(abc, 3, 1) == std::vector<std::wstring>{L"a", L"d", L"b", L"c"}));
+        CHECK(MovePin(abc, 1, 1) == abc && MovePin(abc, -1, 2) == abc && MovePin(abc, 0, 4) == abc);
+    }
     CHECK(TogglePin(pins, L"C:\\a\\New.exe").size() == 3);
     CHECK(TogglePin(pins, L"c:\\a\\one.exe").size() == 1);
     CHECK(TogglePin({}, L"").empty());

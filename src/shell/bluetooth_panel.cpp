@@ -4,6 +4,7 @@
 #include <cwchar>
 #include <string>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "platform/focus.h"
 #include "ui/primitives.h"
@@ -30,6 +31,10 @@ constexpr ULONGLONG kScanIntervalMs = 1500;
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+using core::i18n::Format;
+using core::i18n::Tr;
+using core::i18n::TrMark;
+using core::i18n::TrN;
 
 namespace {
 
@@ -74,7 +79,7 @@ constexpr float kMenuRadius = 8.0f;
 constexpr float kMenuTextInset = 8.0f;
 constexpr float kMenuHeightDip = kMenuPad * 2.0f + kMenuRowDip;
 
-constexpr const wchar_t* kMenuLabels[] = {L"Remove device"};
+constexpr const wchar_t* kMenuLabels[] = {TrMark(L"Remove device")};
 constexpr int kMenuItemCount = 1;
 
 bool InsideDip(const D2D1_RECT_F& rect, float x, float y) {
@@ -216,7 +221,7 @@ void BluetoothPanel::Reload() {
     if (bluetooth_) devices_ = bluetooth_->Devices();
 
     const int total = static_cast<int>(devices_.size());
-    swprintf_s(countText_, total == 1 ? L"%d device" : L"%d devices", total);
+    wcsncpy_s(countText_, TrN(total, L"{0} device|{0} devices").c_str(), _TRUNCATE);
 }
 
 void BluetoothPanel::Refresh() {
@@ -282,7 +287,7 @@ void BluetoothPanel::SyncOperation() {
         // success and clear the line while the row stayed, which is exactly the
         // "Remove device does nothing" the panel was reported for.
         const std::wstring sentence = core::RemovalSentence(status.removal, name);
-        swprintf_s(noticeText_, L"%s", sentence.c_str());
+        wcsncpy_s(noticeText_, sentence.c_str(), _TRUNCATE);
         noticeIsError_ = status.removal != core::RemovalOutcome::Removed;
     }
 
@@ -397,7 +402,9 @@ void BluetoothPanel::RemoveDevice(const core::BluetoothDeviceInfo& device) {
     if (!bluetooth_) return;
 
     if (!bluetooth_->Unpair(device.id)) {
-        swprintf_s(noticeText_, L"Could not remove %.100s", device.name.c_str());
+        wcsncpy_s(noticeText_,
+                  Format(Tr(L"Could not remove {0}"), {std::wstring_view(device.name).substr(0, 100)}).c_str(),
+                  _TRUNCATE);
         noticeIsError_ = true;
         ResizeToHeight();
         Paint();
@@ -406,7 +413,9 @@ void BluetoothPanel::RemoveDevice(const core::BluetoothDeviceInfo& device) {
 
     // The removal runs on a worker: say so on the line the list already uses, so
     // the click is not silent and the panel does not look inert.
-    swprintf_s(noticeText_, L"Removing %.100s\u2026", device.name.c_str());
+    wcsncpy_s(noticeText_,
+              Format(Tr(L"Removing {0}\u2026"), {std::wstring_view(device.name).substr(0, 100)}).c_str(),
+              _TRUNCATE);
     noticeIsError_ = false;
     ResizeToHeight();
     Paint();
@@ -641,7 +650,7 @@ void BluetoothPanel::Paint() {
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float) {
         ComPtr<ID2D1SolidColorBrush> background, border, hover, group, text, dim, accent, danger;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
@@ -685,9 +694,13 @@ void BluetoothPanel::Paint() {
         if (scanOpen) {
             wchar_t scanTitle[160] = L"";
             if (session_.phase == core::PairingPhase::Scanning) {
-                wcscpy_s(scanTitle, L"Searching for devices\u2026");
+                wcsncpy_s(scanTitle, Tr(L"Searching for devices\u2026"), _TRUNCATE);
             } else {
-                swprintf_s(scanTitle, L"Pairing %.100s\u2026", session_.pendingName.c_str());
+                wcsncpy_s(scanTitle,
+                          Format(Tr(L"Pairing {0}\u2026"),
+                                 {std::wstring_view(session_.pendingName).substr(0, 100)})
+                              .c_str(),
+                          _TRUNCATE);
             }
             D2D1_RECT_F titleRect = layout.scanTitle;
             if (Attempting()) titleRect.right -= 24.0f;
@@ -714,7 +727,7 @@ void BluetoothPanel::Paint() {
         } else if (scanOpen && rows.empty()) {
             // Only while Windows has reported nothing yet: an empty scan is a
             // real answer, not a broken list.
-            ui::DrawGlyph(context, L"No nearby devices yet", message_.Get(), dim.Get(),
+            ui::DrawGlyph(context, Tr(L"No nearby devices yet"), message_.Get(), dim.Get(),
                           layout.list);
         } else {
             for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
@@ -743,7 +756,7 @@ void BluetoothPanel::Paint() {
                 ui::DrawGlyph(context, device.name.c_str(), row_.Get(), text.Get(),
                               D2D1::RectF(textLeft, row.top + 4.0f, textRight, row.top + 23.0f));
                 ui::DrawGlyph(context,
-                              scanOpen ? L"Ready to pair" : core::DeviceStateText(device),
+                              scanOpen ? Tr(L"Ready to pair") : core::DeviceStateText(device),
                               state_.Get(), dim.Get(),
                               D2D1::RectF(textLeft, row.top + 23.0f, textRight, row.bottom - 4.0f));
 
@@ -769,7 +782,7 @@ void BluetoothPanel::Paint() {
         const bool pairEnabled = scanOpen || on;
         ui::FillPill(context, scanOpen ? group.Get() : (on ? accent.Get() : group.Get()),
                      ui::RoundedRect(layout.button, kRowRadius));
-        ui::DrawGlyph(context, scanOpen ? L"Cancel" : L"Pair new device", button_.Get(),
+        ui::DrawGlyph(context, scanOpen ? Tr(L"Cancel") : Tr(L"Pair new device"), button_.Get(),
                       scanOpen ? text.Get() : (pairEnabled ? background.Get() : dim.Get()),
                       layout.button);
     });
@@ -843,7 +856,7 @@ void BluetoothPanel::MenuPaint() {
 
     menuSurface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> background, border, hover, text;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::HoverBg, hover.GetAddressOf());
         context->CreateSolidColorBrush(th::Text, text.GetAddressOf());
@@ -860,7 +873,7 @@ void BluetoothPanel::MenuPaint() {
             if (i == menuHover_) {
                 ui::FillPill(context, hover.Get(), ui::RoundedRect(row, kRowRadius));
             }
-            ui::DrawGlyph(context, kMenuLabels[i], menuItem_.Get(), text.Get(),
+            ui::DrawGlyph(context, Tr(kMenuLabels[i]), menuItem_.Get(), text.Get(),
                           D2D1::RectF(row.left + kMenuTextInset, row.top, row.right, row.bottom));
         }
     });

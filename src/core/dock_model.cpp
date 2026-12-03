@@ -149,6 +149,15 @@ std::vector<std::wstring> TogglePin(std::vector<std::wstring> pins, const std::w
     return pins;
 }
 
+std::vector<std::wstring> MovePin(std::vector<std::wstring> pins, int from, int to) {
+    const int count = static_cast<int>(pins.size());
+    if (from < 0 || from >= count || to < 0 || to >= count || from == to) return pins;
+    std::wstring moved = std::move(pins[static_cast<size_t>(from)]);
+    pins.erase(pins.begin() + from);
+    pins.insert(pins.begin() + to, std::move(moved));
+    return pins;
+}
+
 DockClick ClickAction(const DockItem& item) {
     if (!item.running()) return DockClick::Launch;
     if (!item.active) return DockClick::Activate;

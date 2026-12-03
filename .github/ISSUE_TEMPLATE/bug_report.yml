@@ -1,0 +1,97 @@
+name: 🐛 Report a Bug
+description: Something in Bruma does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Thanks for reporting the issue! 🚀
+        The quickest way to a fix is a report from Bruma itself: open **Settings → General → Report a problem**. It packs your log into a zip and opens this form. Drag that zip into the "Report" field below.
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Preliminary review
+      description: Please make sure the bug hasn't been reported already.
+      options:
+        - label: I have searched the open/closed issues and nobody has reported this same problem.
+          required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Bruma version
+      description: Shown in Settings → Updates.
+      placeholder: "e.g., 0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: windows-version
+    attributes:
+      label: Windows version
+      description: Select your current operating system.
+      options:
+        - "Windows 11 (24H2 or newer)"
+        - "Windows 11 (23H2 / 22H2)"
+        - "Windows 10"
+        - "Other / Insider Build"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - "Bar"
+        - "Control Center / notifications"
+        - "Island"
+        - "Dock"
+        - "Spotlight"
+        - "File explorer"
+        - "Screenshots"
+        - "Settings"
+        - "Updates / installer"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug description
+      description: What is happening, and what should happen instead?
+      placeholder: |
+        e.g., After pinning a program to the dock and dragging it to a new place, the icon snaps back as soon as I let go.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact step-by-step process to replicate the failure.
+      placeholder: |
+        1. Open a program so its icon shows in the dock.
+        2. Right-click the icon and pin it.
+        3. Drag the icon to the left.
+        4. See that it returns to its old place.
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Drag the zip from Settings → General → Report a problem here. It holds your log and your Windows version.
+      placeholder: Drag and drop the zip (and any screenshots) directly here.
+
+  - type: checkboxes
+    id: submit-pr
+    attributes:
+      label: Are you willing to submit a PR?
+      description: >
+        (Optional) We encourage you to open a [Pull Request](https://github.com/DavidRaveloU/Bruma/pulls) if you have a fix in mind.
+      options:
+        - label: Yes, I'd like to help by submitting a PR!

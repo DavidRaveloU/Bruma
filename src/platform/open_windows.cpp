@@ -64,7 +64,8 @@ BOOL CALLBACK Collect(HWND window, LPARAM data) {
     auto* collector = reinterpret_cast<Collector*>(data);
     if (!IsAppWindow(window)) return TRUE;
     const DWORD pid = OwnerPid(window);
-    if (pid == 0 || pid == collector->ownPid) return TRUE;
+    // Bruma's own windows (bar, panels, dock) are not apps to list; its file explorer windows are.
+    if (pid == 0 || (pid == collector->ownPid && ClassOf(window) != L"BrumaExplorerWindow")) return TRUE;
 
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!process) return TRUE; // an elevated app: its path cannot be read, so it cannot be named

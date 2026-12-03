@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Bruma VERSION 0.1.0 LANGUAGES CXX)
+project(Bruma VERSION 0.3.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,9 @@ add_library(bruma_core STATIC
     src/core/spectrum.cpp
     src/core/spotify.cpp
     src/core/hotkey.cpp
+    src/core/chord_text.cpp
+    src/core/folder_verb.cpp
+    src/core/setup_wizard.cpp
     src/core/color_pick.cpp
     src/core/guard_policy.cpp
     src/core/taskbar_state.cpp
@@ -52,6 +55,21 @@ add_library(bruma_core STATIC
     src/core/brightness.cpp
     src/core/power_action.cpp
     src/core/settings.cpp
+    src/core/settings_schema.cpp
+    src/core/system_icons.cpp
+    src/core/tour.cpp
+    src/core/theme_mode.cpp
+    src/core/i18n.cpp
+    src/core/lang/registry.cpp
+    src/core/lang/es.cpp
+    src/core/lang/fr.cpp
+    src/core/lang/de.cpp
+    src/core/lang/pt_br.cpp
+    src/core/lang/it.cpp
+    src/core/lang/ja.cpp
+    src/core/lang/zh_hans.cpp
+    src/core/lang/ko.cpp
+    src/core/lang/ru.cpp
     src/core/tray_registry.cpp
     src/core/tray_glyph.cpp
     src/core/tray_choice.cpp
@@ -59,6 +77,17 @@ add_library(bruma_core STATIC
     src/core/log.cpp
     src/core/notification.cpp
     src/core/ordinal.cpp
+    src/core/fs_list.cpp
+    src/core/nav_history.cpp
+    src/core/selection.cpp
+    src/core/text_edit.cpp
+    src/core/explorer_tabs.cpp
+    src/core/explorer_commands.cpp
+    src/core/explorer_session.cpp
+    src/core/explorer_pins.cpp
+    src/core/explorer_choose.cpp
+    src/core/file_plan.cpp
+    src/core/undo_stack.cpp
     src/core/paths.cpp
     src/core/wifi_connection.cpp
     src/core/wifi_network.cpp
@@ -84,8 +113,11 @@ add_library(bruma_platform STATIC
     src/platform/input_language.cpp
     src/platform/hotkeys.cpp
     src/platform/app_index.cpp
+    src/platform/app_names.cpp
     src/platform/app_icons.cpp
     src/platform/update_check.cpp
+    src/platform/startup_task.cpp
+    src/platform/report.cpp
     src/platform/package_fetch.cpp
     src/platform/guard_launch.cpp
     src/platform/screen_capture.cpp
@@ -107,6 +139,21 @@ add_library(bruma_platform STATIC
     src/platform/open_windows.cpp
     src/platform/work_area.cpp
     src/platform/radio.cpp
+    src/platform/fs_enumerate.cpp
+    src/platform/fs_watch.cpp
+    src/platform/known_folders.cpp
+    src/platform/file_icons.cpp
+    src/platform/file_ops.cpp
+    src/platform/text_file.cpp
+    src/platform/ui_language.cpp
+    src/platform/folder_handoff.cpp
+    src/platform/folder_verb.cpp
+    src/platform/shell_window.cpp
+    src/platform/dialog_hook.cpp
+    src/platform/file_clipboard.cpp
+    src/platform/file_drag.cpp
+    src/platform/shell_menu.cpp
+    src/platform/recycle_bin.cpp
 )
 
 add_library(bruma_gfx STATIC
@@ -117,6 +164,8 @@ add_library(bruma_gfx STATIC
 
 add_library(bruma_ui STATIC
     src/ui/bluetooth_panel_layout.cpp
+    src/ui/list_layout.cpp
+    src/ui/explorer_layout.cpp
     src/ui/control_center_layout.cpp
     src/ui/layout.cpp
     src/ui/notification_list_layout.cpp
@@ -129,6 +178,7 @@ add_library(bruma_ui STATIC
     src/ui/dock_layout.cpp
     src/ui/preview_layout.cpp
     src/ui/glass.cpp
+    src/ui/theme.cpp
     src/ui/menu_layout.cpp
     src/ui/clipboard_layout.cpp
     src/ui/wallpaper_layout.cpp
@@ -148,14 +198,18 @@ add_library(bruma_shell STATIC
     src/shell/control_center.cpp
     src/shell/network_panel.cpp
     src/shell/toast_banner.cpp
+    src/shell/tooltip.cpp
     src/shell/power_panel.cpp
     src/shell/dock.cpp
     src/shell/dock_preview.cpp
     src/shell/popup_menu.cpp
+    src/shell/settings_window.cpp
+    src/shell/tour_window.cpp
     src/shell/input_panel.cpp
     src/shell/color_picker.cpp
     src/shell/snip_tool.cpp
     src/shell/spotlight.cpp
+    src/shell/explorer.cpp
     src/shell/battery_panel.cpp
     src/shell/calendar_panel.cpp
     src/shell/app_menu_panel.cpp
@@ -175,6 +229,7 @@ add_library(bruma_shell STATIC
 
 add_executable(Bruma WIN32
     src/app/main.cpp
+    src/app/bruma.rc
 )
 
 # Waits for Bruma to end and puts the notification banners back if it was killed.
@@ -186,12 +241,21 @@ add_dependencies(Bruma BrumaGuard)
 # Installs, updates and removes Bruma for the current user (see src/setup/main.cpp).
 add_executable(BrumaSetup WIN32
     src/setup/main.cpp
+    src/setup/wizard_ui.cpp
+    src/setup/setup.rc
 )
+
+# Replaces the system's Open and Save dialogs with Bruma's explorer, for the programs the user lists
+# (see src/dialog/dialog.cpp). 64-bit only: a 32-bit program keeps the system dialog.
+add_library(BrumaDialog SHARED
+    src/dialog/dialog.cpp
+)
+add_dependencies(Bruma BrumaDialog)
 
 # The version, from project(Bruma VERSION ...), for every exe that reports or compares it.
 configure_file(cmake/bruma_version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/bruma_version.h" @ONLY)
 
-foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma BrumaGuard BrumaSetup)
+foreach(target bruma_core bruma_platform bruma_gfx bruma_ui bruma_shell Bruma BrumaGuard BrumaSetup BrumaDialog)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -200,14 +264,15 @@ endforeach()
 
 target_link_libraries(bruma_core PRIVATE shell32 ole32)
 target_link_libraries(bruma_platform PUBLIC bruma_core PRIVATE user32 shell32 advapi32 wlanapi iphlpapi
-                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs propsys shlwapi bcrypt crypt32 ws2_32 dwmapi)
+                                                      windowsapp dxva2 wbemuuid oleaut32 ole32 powrprof version secur32 winhttp wtsapi32 windowscodecs propsys shlwapi bcrypt crypt32 ws2_32 dwmapi dbghelp)
 target_link_libraries(bruma_gfx PUBLIC bruma_core PRIVATE d3d11 dxgi dcomp d2d1 dwrite)
 target_link_libraries(bruma_ui PUBLIC bruma_core bruma_gfx PRIVATE d2d1 dwrite)
 target_link_libraries(bruma_shell PUBLIC bruma_ui bruma_platform PRIVATE user32 dwmapi)
 target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_ui bruma_core
                                       user32 shell32 winmm)
+target_link_libraries(BrumaDialog PRIVATE bruma_platform bruma_core user32 shell32 ole32 shlwapi uuid)
 target_link_libraries(BrumaGuard PRIVATE bruma_platform bruma_core user32)
-target_link_libraries(BrumaSetup PRIVATE bruma_platform bruma_core user32 shell32 ole32 advapi32 comctl32 uuid)
+target_link_libraries(BrumaSetup PRIVATE bruma_ui bruma_platform bruma_core user32 shell32 ole32 advapi32 comctl32 uuid d2d1 dwrite windowscodecs dwmapi)
 
 # Tests: pure logic only (layouts, models, link state, the panel host). No GPU, no
 # windows.
@@ -240,6 +305,9 @@ add_executable(bruma_tests
     tests/spectrum_tests.cpp
     tests/spotify_tests.cpp
     tests/hotkey_tests.cpp
+    tests/chord_text_tests.cpp
+    tests/folder_verb_tests.cpp
+    tests/setup_wizard_tests.cpp
     tests/color_pick_tests.cpp
     tests/guard_policy_tests.cpp
     tests/taskbar_state_tests.cpp
@@ -249,6 +317,13 @@ add_executable(bruma_tests
     tests/menu_layout_tests.cpp
     tests/snip_tests.cpp
     tests/spotlight_tests.cpp
+    tests/explorer_tests.cpp
+    tests/i18n_tests.cpp
+    tests/settings_schema_tests.cpp
+    tests/system_icons_tests.cpp
+    tests/tour_tests.cpp
+    tests/theme_mode_tests.cpp
+    tests/i18n_source_tests.cpp
     tests/update_tests.cpp
     tests/calendar_layout_tests.cpp
     tests/battery_icon_tests.cpp
@@ -274,7 +349,8 @@ add_executable(bruma_tests
     tests/wifi_connection_tests.cpp
     tests/wifi_order_tests.cpp
 )
-target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_warnings)
+target_link_libraries(bruma_tests PRIVATE bruma_ui bruma_platform bruma_warnings)
+target_compile_definitions(bruma_tests PRIVATE BRUMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME layout COMMAND bruma_tests)
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Bruma)

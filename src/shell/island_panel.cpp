@@ -71,6 +71,11 @@ void IslandPanel::AddPage(IslandPage& page) {
     pages_.push_back(&page);
 }
 
+void IslandPanel::SetPages(std::vector<IslandPage*> pages) {
+    pendingPages_ = std::move(pages);
+    hasPendingPages_ = true;
+}
+
 float IslandPanel::Dpi() const {
     const UINT dpi = hwnd_ ? GetDpiForWindow(hwnd_) : 0;
     return dpi ? static_cast<float>(dpi) : 96.0f;
@@ -248,6 +253,10 @@ bool IslandPanel::SlidePages(int from, int to, int fromHeightPx) {
 }
 
 bool IslandPanel::Show(float dpi, const RECT& iconPx, const RECT& barPx) {
+    if (hasPendingPages_ && !visible_) {
+        pages_ = std::move(pendingPages_);
+        hasPendingPages_ = false;
+    }
     if (!hwnd_ || !device_ || pages_.empty()) return false;
 
     // Open on the widget that needs the user (a timer ringing), else on the first that is

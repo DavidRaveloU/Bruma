@@ -10,6 +10,7 @@
 
 #include "core/island_notice.h"
 #include "core/media.h"
+#include "core/system_icons.h"
 #include "core/weather.h"
 #include "gfx/surface.h"
 #include "platform/audio.h"
@@ -42,6 +43,10 @@ public:
     // Which panel slot, if any, the point falls on. In DIPs.
     Slot SlotAt(float xDip, float yDip) const;
 
+    // The name of the control under the point and its rectangle (DIPs), for a tooltip. False over
+    // anything with no name worth showing (the island, an app's tray icon, empty bar).
+    bool TipAt(float xDip, float yDip, std::wstring& text, D2D1_RECT_F& rect) const;
+
     // Re-reads the system state (volume and capture mute). Returns true when the
     // visible state changed.
     bool RefreshSystemState();
@@ -54,6 +59,13 @@ public:
     bool SetAccountName(const std::wstring& name);
     void SetAvatar(std::vector<std::uint8_t> bgra, int px);
     bool SetDesktops(int count, int active);
+    // What the left pill shows besides the avatar (the settings); true when the layout changed.
+    bool SetLeftItems(bool appName, bool desktopDots);
+    // The right pill: which icons, in which order, and the gap between them (the settings).
+    bool SetSystemIcons(const std::vector<int>& icons, float gap);
+    // The island as a whole (the settings): off, the centre of the bar stays empty and notices are dropped.
+    bool SetIslandEnabled(bool enabled);
+    void SetNoticeSeconds(int seconds);
     int ActiveDesktop() const { return activeDesktop_; }
     // Which desktop dot lies under the point, or -1.
     int DesktopAt(float xDip, float yDip) const;
@@ -200,6 +212,14 @@ private:
     std::wstring idleText_; // what the idle island says: the date, then the weather
     float idleWidth_ = 0.0f;
     int desktops_ = 0;
+    std::vector<int> wantedIcons_ = core::ParseSystemIcons(core::DefaultSystemIcons());
+    float iconGap_ = 8.0f;
+    bool islandOn_ = true;
+    long long noticeMs_ = core::kIslandNoticeMs;
+    core::SystemIconPlan IconPlan() const;
+    ui::SystemSpec SystemSpecNow() const;
+    bool showAppName_ = true;
+    bool showDesktopDots_ = true;
     int activeDesktop_ = 0;
 
     wchar_t clockFull_[128] = L"";

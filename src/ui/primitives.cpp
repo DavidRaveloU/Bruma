@@ -5,10 +5,13 @@
 
 #include <wrl/client.h>
 
+#include "ui/theme.h"
+
 namespace bruma::ui {
 
 D2D1_ROUNDED_RECT RoundedRect(const D2D1_RECT_F& rect, float radius) {
-    return D2D1::RoundedRect(rect, radius, radius);
+    const float scaled = radius * theme::CornerScale();
+    return D2D1::RoundedRect(rect, scaled, scaled);
 }
 
 void FillPill(ID2D1DeviceContext* context, ID2D1Brush* brush, const D2D1_ROUNDED_RECT& shape) {

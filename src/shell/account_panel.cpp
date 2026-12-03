@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/i18n.h"
 #include "core/names.h"
 #include "platform/app_launch.h"
 #include "platform/focus.h"
@@ -12,6 +13,7 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+using core::i18n::Tr;
 
 namespace {
 
@@ -172,7 +174,7 @@ void AccountPanel::Paint() {
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> background, border, group, accent, accentSoft, dim, text,
             onAccent, shine;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
@@ -281,7 +283,7 @@ void AccountPanel::Paint() {
         if (hoverButton_) {
             ui::FillPill(context, shine.Get(), ui::RoundedRect(layout_.button, kButtonRadius));
         }
-        drawText(L"Account settings", chip_.Get(), layout_.button, onAccent.Get());
+        drawText(Tr(L"Account settings"), chip_.Get(), layout_.button, onAccent.Get());
 
         ui::StrokePill(context, border.Get(), ui::RoundedRect(bounds, kRadius), kStrokeWidth);
     });

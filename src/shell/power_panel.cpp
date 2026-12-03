@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/i18n.h"
 #include "core/log.h"
 #include "platform/focus.h"
 #include "platform/power.h"
@@ -12,6 +13,7 @@ namespace bruma::shell {
 
 using Microsoft::WRL::ComPtr;
 namespace th = ui::theme;
+using core::i18n::Tr;
 
 namespace {
 
@@ -30,17 +32,17 @@ bool Inside(const D2D1_RECT_F& rect, float x, float y) {
 const wchar_t* Label(core::PowerAction action) {
     switch (action) {
     case core::PowerAction::Lock:
-        return L"Lock";
+        return Tr(L"Lock");
     case core::PowerAction::Sleep:
-        return L"Sleep";
+        return Tr(L"Sleep");
     case core::PowerAction::Hibernate:
-        return L"Hibernate";
+        return Tr(L"Hibernate");
     case core::PowerAction::Restart:
-        return L"Restart";
+        return Tr(L"Restart");
     case core::PowerAction::ShutDown:
-        return L"Shut down";
+        return Tr(L"Shut down");
     case core::PowerAction::SignOut:
-        return L"Sign out";
+        return Tr(L"Sign out");
     }
     return L"";
 }
@@ -48,11 +50,11 @@ const wchar_t* Label(core::PowerAction action) {
 const wchar_t* Question(core::PowerAction action) {
     switch (action) {
     case core::PowerAction::Restart:
-        return L"Restart your PC? Unsaved work in open apps may be lost.";
+        return Tr(L"Restart your PC? Unsaved work in open apps may be lost.");
     case core::PowerAction::ShutDown:
-        return L"Shut down your PC? Unsaved work in open apps may be lost.";
+        return Tr(L"Shut down your PC? Unsaved work in open apps may be lost.");
     case core::PowerAction::SignOut:
-        return L"Sign out? Open apps will be closed.";
+        return Tr(L"Sign out? Open apps will be closed.");
     default:
         return L"";
     }
@@ -205,7 +207,7 @@ void PowerPanel::Paint() {
 
     surface_.Draw(*device_, [&](ID2D1DeviceContext* context, float width, float height) {
         ComPtr<ID2D1SolidColorBrush> background, border, group, accent, dim, text, hover, onAccent;
-        context->CreateSolidColorBrush(th::BarBg, background.GetAddressOf());
+        context->CreateSolidColorBrush(th::Surface(), background.GetAddressOf());
         context->CreateSolidColorBrush(th::BarBorder, border.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, group.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
@@ -232,7 +234,7 @@ void PowerPanel::Paint() {
 
             ui::FillPill(context, hover_ == 0 ? hover.Get() : group.Get(),
                          ui::RoundedRect(layout_.cancel, kRowRadius));
-            drawText(L"Cancel", center_.Get(), layout_.cancel, text.Get());
+            drawText(Tr(L"Cancel"), center_.Get(), layout_.cancel, text.Get());
 
             ui::FillPill(context, accent.Get(), ui::RoundedRect(layout_.confirm, kRowRadius));
             // Hovering darkens nothing here: the accent button already reads as the

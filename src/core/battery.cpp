@@ -3,7 +3,12 @@
 #include <algorithm>
 #include <cwctype>
 
+#include "core/i18n.h"
+
 namespace bruma::core {
+
+using i18n::Format;
+using i18n::Tr;
 
 namespace {
 
@@ -66,15 +71,15 @@ std::wstring BatteryTitle(const BatteryState& state) {
 }
 
 std::wstring BatteryStatus(const BatteryState& state) {
-    if (!state.present) return state.onAc ? L"No battery · plugged in" : L"No battery";
-    if (state.charging) return L"Charging";
-    if (state.onAc) return state.percent >= 100 ? L"Fully charged" : L"Plugged in";
-    if (state.minutesLeft < 0) return L"On battery";
+    if (!state.present) return state.onAc ? Tr(L"No battery · plugged in") : Tr(L"No battery");
+    if (state.charging) return Tr(L"Charging");
+    if (state.onAc) return state.percent >= 100 ? Tr(L"Fully charged") : Tr(L"Plugged in");
+    if (state.minutesLeft < 0) return Tr(L"On battery");
 
     const int hours = state.minutesLeft / 60;
     const int minutes = state.minutesLeft % 60;
-    if (hours == 0) return std::to_wstring(minutes) + L" min remaining";
-    return std::to_wstring(hours) + L" h " + std::to_wstring(minutes) + L" min remaining";
+    if (hours == 0) return Format(Tr(L"{0} min remaining"), {std::to_wstring(minutes)});
+    return Format(Tr(L"{0} h {1} min remaining"), {std::to_wstring(hours), std::to_wstring(minutes)});
 }
 
 std::vector<PowerPlan> OrderPlans(std::vector<PowerPlan> plans) {

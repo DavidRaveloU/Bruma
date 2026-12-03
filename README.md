@@ -53,8 +53,30 @@ A tap of the Win key opens a search field (Start does not open). Type to find an
 do arithmetic (`2+3*4`, `(10-4)/3`, `2^8`, `15%`), or search the web. Up/Down or Tab choose,
 Enter opens (a calculation is copied), Esc clears and then closes; so does clicking away or
 tapping Win again. Apps you open often rise in the list; the counts live in
-`%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.win_key=0` in the settings leaves the Win
-key alone.
+`%APPDATA%\Bruma\spotlight-usage.txt`. `spotlight.enabled=0` turns Spotlight off. With
+`spotlight.win_key=0` the Win key is left alone and Spotlight opens with the shortcut in
+`spotlight.hotkey` instead (Alt+Space by default; Ctrl, Alt or Win plus a key, never a single key),
+which you set in Settings (Win+I) under Spotlight.
+
+## File explorer
+
+Win+E opens a file explorer. One switch, `explorer.enabled` (Settings > Files), decides whether Bruma's explorer is used: on, Win+E,
+the folders other programs open ("Show in folder") and the Open and Save dialogs are all Bruma's; off, all of it goes back to Windows. It is
+Behavior follows Filey; the look is Bruma's own.
+
+- Tabs (`Ctrl+T` duplicates, `Ctrl+W` closes, drag to reorder, middle click closes), back/forward/up,
+  a breadcrumb address bar (`Ctrl+L`, type or paste a path; `~` and `%VAR%` work).
+- Details list (click a header to sort) or an icon grid with thumbnails (`Ctrl+1` / `Ctrl+2`).
+- Keyboard first: arrows, Home/End, PgUp/PgDn, Shift range, Ctrl toggle, `Ctrl+A`, type to jump to a
+  name, `Ctrl+F` fuzzy filter for the folder, Enter opens. Rubber band and draggable scrollbar with the mouse.
+- The list follows the folder on disk. Tabs, sort, view and hidden-files choice come back after a
+  restart (`%APPDATA%\Bruma\explorer-session.txt`). See ADR 0021.
+- File operations: `Ctrl+C` / `Ctrl+X` / `Ctrl+V` (also with Explorer and other apps), `Delete` to the
+  Recycle Bin, `Shift+Delete` for good (asks first), `F2` renames in place, `Ctrl+Shift+N` new folder,
+  `Ctrl+Alt+N` new file, `Ctrl+Z` undoes (a delete too, from the Recycle Bin). Drag and drop moves or
+  copies (`Ctrl` copies, hovering a folder opens it) and the right-click menu is the shell's own. Drive
+  roots, the Windows folder and your profile are never moved, renamed or deleted. See ADR 0022.
+- The Recycle Bin is in the sidebar: right click to restore items or empty it.
 
 ## Windows taskbar
 
@@ -72,21 +94,47 @@ Rest the pointer on a running app to see a live preview of each of its windows a
 that plays media (Spotify) also shows its track and previous / play / next. Pins live in `dock.pinned`
 in `settings.ini`; `dock.enabled=0` turns the Dock off.
 
+## Settings
+
+Win+I opens Bruma's settings window (`settings.win_i=0` gives the key back to Windows). Pages: General
+(language, restore defaults), Appearance (system, light or dark theme), Bar (app name, desktop dots, the
+icons of the right pill: show, hide, reorder, spacing; which Control Center modules), Island (the island as
+a whole, its tabs, lyrics, notices and how long they stay), Dock (size, magnification, pinned only, previews),
+Spotlight, Files (Win+E, folder handoff, Bruma's explorer in Open and Save dialogs and which programs get
+it) and Screenshots. Most changes apply at once; the ones that say so need a restart. "Restore" puts every
+option back to its default and keeps your pins, tray choices and credentials.
+
+The language is "system" by default and falls back to English; English, Spanish, French, German,
+Brazilian Portuguese, Italian, Japanese, Simplified Chinese, Korean and Russian are included. A new one is a
+file in `src/core/lang/` and a line in `registry.cpp`; a test fails when it misses a text. Design notes:
+`docs/adr/0024-settings-window-theme-and-languages.md`.
+
 ## Install and updates
 
-`BrumaSetup.exe` installs Bruma for the current user, with no admin rights, to
-`%LOCALAPPDATA%\Programs\Bruma`: it adds a Start menu shortcut, starts Bruma at sign-in and
-registers an uninstall entry (Settings > Apps). Bruma looks for a newer release on GitHub 90
+Download `Bruma-Setup-<version>.exe` from the latest release and run it: it is a single file with
+everything inside, and opens a setup wizard (Welcome, Options, Installing, Done). It installs Bruma
+for the current user, with no admin rights, to `%LOCALAPPDATA%\Programs\Bruma`: it adds a Start menu
+shortcut, starts Bruma at sign-in (an option) and registers an uninstall entry (Settings > Apps) that
+opens the same wizard. Run it again on an installed Bruma to update or uninstall. Bruma looks for a newer release on GitHub 90
 seconds after it starts and every 6 hours (`updates.check=0` turns it off); when there is one,
 open Spotlight and choose "Update Bruma to <version>". The installer downloads the zip, checks it
 against the SHA-256 that GitHub publishes for the asset (no checksum, or a mismatch, installs
 nothing), closes Bruma, replaces the files (a failed copy restores the old ones) and starts the new
-version. `BrumaSetup.exe --uninstall` removes it and keeps your settings.
+version. `BrumaSetup.exe --uninstall` (the copy Bruma installs) removes it and keeps your settings.
+`--silent` runs without a window, `--no-autostart` and `--no-explorer` set the two matching options,
+and `--preview <folder>` draws every wizard page as a PNG without installing anything.
 
-To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt`, then run
+Work happens on `dev`, the permanent branch. To publish: raise `project(Bruma VERSION x.y.z)` in `CMakeLists.txt` on `dev`, then merge `dev` into `main`. The
+`release` workflow (`.github/workflows/release.yml`) builds, tests and packages it, then creates the
+release `vx.y.z` with `Bruma-x.y.z.zip` (what the updater downloads) and `Bruma-Setup-x.y.z.exe` (the
+single-file installer: `BrumaSetup.exe` with the zip appended; the first install). A version that already has a release is skipped. To publish by hand instead, run
 `tools\publish.ps1 -Build` (`-DryRun` shows what would go out). See ADR 0018.
 
 ## Docs
 
 - `docs/adr/` architecture decision records
 - `odd/tasks/` feature documents
+
+## License
+
+Bruma is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): you may read, use and modify it for noncommercial purposes. Any commercial use needs the author's permission.

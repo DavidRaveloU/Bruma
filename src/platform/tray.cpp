@@ -6,9 +6,12 @@
 #include <cstddef>
 #include <cstring>
 
+#include "core/i18n.h"
 #include "core/log.h"
 
 namespace bruma::platform {
+
+using core::i18n::Tr;
 
 namespace {
 
@@ -259,7 +262,7 @@ std::wstring Tray::Name(const core::TrayIcon& icon) const {
         }
     }
     const std::wstring name = core::TrayStableName(icon.tip, program);
-    return name.empty() ? std::wstring(L"App") : name;
+    return name.empty() ? std::wstring(Tr(L"App")) : name;
 }
 
 std::string Tray::StableName(const core::TrayIcon& icon) const {
