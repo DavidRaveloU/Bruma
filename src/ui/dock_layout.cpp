@@ -99,9 +99,9 @@ DockFrame ArrangeFrame(const DockLayout& layout, const std::vector<float>& scale
 int DockFrame::ItemAt(float x, float y, float baselineDip) const {
     if (icon.empty() || y > baselineDip + kDockDotRowDip) return -1;
     for (size_t i = 0; i < icon.size(); ++i) {
-        const float left = icon[i].left - (i == 0 ? kDockPadXDip : kDockGapDip / 2.0f);
-        const float right = icon[i].right + (i + 1 == icon.size() ? kDockPadXDip : kDockGapDip / 2.0f);
-        if (x >= left && x < right && y >= icon[i].top) return static_cast<int>(i);
+        const float from = icon[i].left - (i == 0 ? kDockPadXDip : kDockGapDip / 2.0f);
+        const float to = icon[i].right + (i + 1 == icon.size() ? kDockPadXDip : kDockGapDip / 2.0f);
+        if (x >= from && x < to && y >= icon[i].top) return static_cast<int>(i);
     }
     return -1;
 }
