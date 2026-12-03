@@ -41,6 +41,7 @@
 #include "platform/dialog_hook.h"
 #include "platform/text_file.h"
 #include "platform/package_fetch.h"
+#include "setup/wizard_ui.h"
 
 // Visual styles for the progress bar and button.
 #pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
@@ -74,6 +75,7 @@ struct Options {
     std::wstring source;
     std::wstring zip;
     std::string sha256;
+    std::wstring preview; // --preview <folder>: draw the wizard pages there and exit
 };
 
 // ---------------------------------------------------------------- small helpers
@@ -585,6 +587,7 @@ bool ParseArguments(Options& options) {
         }
         else if (arg == L"--source") ok = value(options.source);
         else if (arg == L"--zip") ok = value(options.zip);
+        else if (arg == L"--preview") ok = value(options.preview);
         else if (arg == L"--sha256") {
             ok = value(text);
             options.sha256 = Narrow(text);
@@ -704,6 +707,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return bruma::platform::EnableDialogHook(dll) ? 0 : 1;
     }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (!options.preview.empty()) {
+        const bool drawn = bruma::setup::RenderPreview(options.preview);
+        if (SUCCEEDED(com)) CoUninitialize();
+        return drawn ? 0 : 1;
+    }
 
     // An install from the folder this exe sits in, or from the package appended to it (the single-file
     // installer); an update from the installed copy has no payload beside it, and an uninstall needs none.

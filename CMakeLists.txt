@@ -240,6 +240,8 @@ add_dependencies(Bruma BrumaGuard)
 # Installs, updates and removes Bruma for the current user (see src/setup/main.cpp).
 add_executable(BrumaSetup WIN32
     src/setup/main.cpp
+    src/setup/wizard_ui.cpp
+    src/setup/setup.rc
 )
 
 # Replaces the system's Open and Save dialogs with Bruma's explorer, for the programs the user lists
@@ -269,7 +271,7 @@ target_link_libraries(Bruma PRIVATE bruma_shell bruma_platform bruma_gfx bruma_u
                                       user32 shell32 winmm)
 target_link_libraries(BrumaDialog PRIVATE bruma_platform bruma_core user32 shell32 ole32 shlwapi uuid)
 target_link_libraries(BrumaGuard PRIVATE bruma_platform bruma_core user32)
-target_link_libraries(BrumaSetup PRIVATE bruma_platform bruma_core user32 shell32 ole32 advapi32 comctl32 uuid)
+target_link_libraries(BrumaSetup PRIVATE bruma_ui bruma_platform bruma_core user32 shell32 ole32 advapi32 comctl32 uuid d2d1 dwrite windowscodecs dwmapi)
 
 # Tests: pure logic only (layouts, models, link state, the panel host). No GPU, no
 # windows.
