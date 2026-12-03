@@ -1,9 +1,12 @@
 #include "setup/wizard_ui.h"
 
 #include <windows.h>
+#include <dwmapi.h>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <thread>
 
 #include "core/i18n.h"
 #include "core/paths.h"
@@ -160,7 +163,7 @@ void Paint(const Gfx& gfx, ID2D1RenderTarget* rt, const View& view, std::vector<
         }
     }
     pen.Text(L"Bruma", Rect(88, 30, kSidebar - 12, 56), 20, ink, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    pen.Text(Format(Tr(L"Version {0}"), {view.version}), Rect(88, 56, kSidebar - 12, 76), 12, dim);
+    if (!view.version.empty()) pen.Text(Format(Tr(L"Version {0}"), {view.version}), Rect(88, 56, kSidebar - 12, 76), 12, dim);
 
     if (view.page != Page::Home) {
         const std::vector<Page> steps = core::setup::Sequence(view.flow);
@@ -240,7 +243,7 @@ void Paint(const Gfx& gfx, ID2D1RenderTarget* rt, const View& view, std::vector<
         title(Tr(L"What would you like to do?"));
         body(Format(Tr(L"Bruma {0} is installed on this computer."), {view.installedVersion}), 14, dim);
         y += 6;
-        const std::wstring titles[2] = {Format(Tr(L"Update to {0}"), {view.version}), Tr(L"Uninstall")};
+        const std::wstring titles[2] = {view.version.empty() ? Tr(L"Update") : Format(Tr(L"Update to {0}"), {view.version}), Tr(L"Uninstall")};
         const std::wstring hints[2] = {Tr(L"Replaces the program files and keeps your settings."),
                                        Tr(L"Removes Bruma from this computer and keeps your settings.")};
         for (int i = 0; i < 2; ++i, y += 96) {
@@ -415,6 +418,276 @@ bool RenderPreview(const std::wstring& dir) {
         }
     }
     return ok;
+}
+
+// ---------------------------------------------------------------- the window
+
+namespace {
+
+constexpr UINT kWmProgress = WM_APP + 1;
+constexpr UINT kWmDone = WM_APP + 2;
+
+struct Wizard {
+    HWND window = nullptr;
+    Gfx gfx;
+    ComPtr<ID2D1HwndRenderTarget> target;
+    View view;
+    std::vector<Hit> hits;
+    int hover = 0;
+    int press = 0;
+    int focus = 0;
+    UINT dpi = 96;
+    bool tracking = false;
+    bool worked = false;
+    Job job;
+    std::thread worker;
+};
+Wizard* gWizard = nullptr;
+
+void Redraw(const Wizard& w) { InvalidateRect(w.window, nullptr, FALSE); }
+
+int HitAt(const Wizard& w, LPARAM lParam) {
+    const float x = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / w.dpi;
+    const float y = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / w.dpi;
+    for (const Hit& h : w.hits) {
+        if (x >= h.rect.left && x < h.rect.right && y >= h.rect.top && y < h.rect.bottom) return h.id;
+    }
+    return 0;
+}
+
+void StartWork(Wizard& w) {
+    w.view.page = Page::Working;
+    w.view.percent = 0;
+    w.view.status = Tr(L"Starting...");
+    w.worked = true;
+    const Flow flow = w.view.flow;
+    const Choices choices = w.view.choices;
+    Wizard* const self = &w;
+    w.worker = std::thread([self, flow, choices] {
+        std::wstring error;
+        const bool ok = self->job(flow, choices, error);
+        PostMessageW(self->window, kWmDone, ok ? 1 : 0, ok ? 0 : reinterpret_cast<LPARAM>(new std::wstring(error)));
+    });
+}
+
+// Goes to `page` of the flow; arriving at Working starts the job.
+void GoTo(Wizard& w, Page page) {
+    w.view.page = page;
+    w.focus = 0;
+    if (page == Page::Working) StartWork(w);
+}
+
+void Activate(Wizard& w, int id) {
+    View& v = w.view;
+    if (id == kBack) {
+        Page page = v.page;
+        if (core::setup::Back(v.flow, v.chooser, page)) GoTo(w, page);
+    } else if (id == kContinue) {
+        if (v.page == Page::Done) {
+            DestroyWindow(w.window);
+        } else if (v.page == Page::Home) {
+            v.flow = v.homeSelection == 0 ? Flow::Update : Flow::Uninstall;
+            GoTo(w, core::setup::Sequence(v.flow).front());
+        } else if (v.page != Page::Working) {
+            Page page = v.page;
+            if (core::setup::Next(v.flow, page)) GoTo(w, page);
+        }
+    } else if (id >= kOptionBase && id < kOptionBase + 3) {
+        bool* const options[] = {&v.choices.startWithWindows, &v.choices.useExplorer, &v.choices.openWhenDone};
+        *options[id - kOptionBase] = !*options[id - kOptionBase];
+    } else if (id >= kHomeBase && id < kHomeBase + 2) {
+        v.homeSelection = id - kHomeBase;
+    }
+    Redraw(w);
+}
+
+void MoveFocus(Wizard& w, bool forward) {
+    if (w.hits.empty()) return;
+    const int count = static_cast<int>(w.hits.size());
+    int index = -1;
+    for (int i = 0; i < count; ++i) {
+        if (w.hits[i].id == w.focus) index = i;
+    }
+    index = index < 0 ? (forward ? 0 : count - 1) : (index + (forward ? 1 : count - 1)) % count;
+    w.focus = w.hits[index].id;
+    Redraw(w);
+}
+
+void ApplyTheme(Wizard& w) {
+    const bool light = SystemIsLight();
+    theme::Apply(light);
+    const BOOL dark = light ? FALSE : TRUE;
+    DwmSetWindowAttribute(w.window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+    Redraw(w);
+}
+
+LRESULT CALLBACK WizardProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    Wizard* const w = gWizard;
+    if (!w || !w->window) return DefWindowProcW(window, message, wParam, lParam);
+    switch (message) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        BeginPaint(window, &ps);
+        if (w->target) Paint(w->gfx, w->target.Get(), w->view, w->hits, w->hover, w->focus);
+        EndPaint(window, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_SIZE:
+        if (w->target) w->target->Resize(D2D1::SizeU(LOWORD(lParam), HIWORD(lParam)));
+        return 0;
+    case WM_DPICHANGED: {
+        w->dpi = HIWORD(wParam);
+        if (w->target) w->target->SetDpi(static_cast<float>(w->dpi), static_cast<float>(w->dpi));
+        const RECT* const next = reinterpret_cast<const RECT*>(lParam);
+        SetWindowPos(window, nullptr, next->left, next->top, next->right - next->left, next->bottom - next->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    case WM_SETTINGCHANGE:
+        ApplyTheme(*w);
+        return 0;
+    case WM_MOUSEMOVE: {
+        if (!w->tracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+            TrackMouseEvent(&track);
+            w->tracking = true;
+        }
+        const int id = HitAt(*w, lParam);
+        if (id != w->hover) {
+            w->hover = id;
+            Redraw(*w);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        w->tracking = false;
+        w->hover = 0;
+        Redraw(*w);
+        return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(lParam) == HTCLIENT && w->hover != 0) {
+            SetCursor(LoadCursorW(nullptr, IDC_HAND));
+            return TRUE;
+        }
+        break;
+    case WM_LBUTTONDOWN:
+        w->press = HitAt(*w, lParam);
+        w->focus = 0;
+        SetCapture(window);
+        return 0;
+    case WM_LBUTTONUP: {
+        ReleaseCapture();
+        const int id = HitAt(*w, lParam);
+        if (id != 0 && id == w->press) Activate(*w, id);
+        w->press = 0;
+        return 0;
+    }
+    case WM_KEYDOWN: {
+        const Page page = w->view.page;
+        if (wParam == VK_TAB) {
+            MoveFocus(*w, GetKeyState(VK_SHIFT) >= 0);
+        } else if (wParam == VK_RETURN) {
+            Activate(*w, w->focus == kBack ? kBack : kContinue);
+        } else if (wParam == VK_SPACE && w->focus != 0) {
+            Activate(*w, w->focus);
+        } else if (wParam == VK_ESCAPE) {
+            Page back = page;
+            if (core::setup::Back(w->view.flow, w->view.chooser, back)) Activate(*w, kBack);
+            else if (page != Page::Working) SendMessageW(window, WM_CLOSE, 0, 0);
+        } else if (page == Page::Home && (wParam == VK_UP || wParam == VK_DOWN)) {
+            Activate(*w, kHomeBase + (wParam == VK_UP ? 0 : 1));
+        }
+        return 0;
+    }
+    case kWmProgress: {
+        std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lParam));
+        w->view.status = *text;
+        w->view.percent = static_cast<int>(wParam);
+        Redraw(*w);
+        return 0;
+    }
+    case kWmDone: {
+        std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(lParam));
+        w->view.ok = wParam != 0;
+        if (error) w->view.error = *error;
+        w->view.page = Page::Done;
+        w->hover = 0;
+        w->focus = 0;
+        Redraw(*w);
+        return 0;
+    }
+    case WM_CLOSE:
+        if (w->view.page != Page::Working) DestroyWindow(window); // not while the files are being replaced
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+} // namespace
+
+void PostProgress(const std::wstring& text, int percent) {
+    if (!gWizard || !gWizard->window) return;
+    PostMessageW(gWizard->window, kWmProgress, static_cast<WPARAM>(percent), reinterpret_cast<LPARAM>(new std::wstring(text)));
+}
+
+int RunWizard(HINSTANCE instance, const RunInfo& info, Job job) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    Wizard wizard;
+    wizard.job = std::move(job);
+    if (!CreateGfx(wizard.gfx)) return 1;
+    wizard.view.flow = info.start.flow;
+    wizard.view.page = info.start.page;
+    wizard.view.chooser = info.start.chooser;
+    wizard.view.version = info.version;
+    wizard.view.installedVersion = info.installedVersion;
+    wizard.view.dir = info.dir;
+    wizard.view.logPath = info.logPath;
+
+    WNDCLASSEXW windowClass{sizeof(windowClass)};
+    windowClass.lpfnWndProc = WizardProc;
+    windowClass.hInstance = instance;
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    windowClass.hIconSm = windowClass.hIcon;
+    windowClass.lpszClassName = L"BrumaSetup";
+    RegisterClassExW(&windowClass);
+
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    wizard.dpi = GetDpiForSystem();
+    RECT frame{0, 0, static_cast<LONG>(std::lround(kWidth * wizard.dpi / 96.0f)), static_cast<LONG>(std::lround(kHeight * wizard.dpi / 96.0f))};
+    AdjustWindowRectExForDpi(&frame, style, FALSE, 0, wizard.dpi);
+    RECT area{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    const int width = frame.right - frame.left;
+    const int height = frame.bottom - frame.top;
+    gWizard = &wizard;
+    const std::wstring title = Tr(L"Bruma Setup");
+    wizard.window = CreateWindowExW(0, windowClass.lpszClassName, title.c_str(), style, area.left + (area.right - area.left - width) / 2,
+                                    area.top + (area.bottom - area.top - height) / 2, width, height, nullptr, nullptr, instance, nullptr);
+    if (!wizard.window) {
+        gWizard = nullptr;
+        return 1;
+    }
+    RECT client{};
+    GetClientRect(wizard.window, &client);
+    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
+    props.dpiX = props.dpiY = static_cast<float>(wizard.dpi);
+    wizard.gfx.d2d->CreateHwndRenderTarget(props, D2D1::HwndRenderTargetProperties(wizard.window, D2D1::SizeU(client.right, client.bottom)),
+                                           wizard.target.GetAddressOf());
+    ApplyTheme(wizard);
+    ShowWindow(wizard.window, SW_SHOW);
+
+    MSG message;
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    if (wizard.worker.joinable()) wizard.worker.join();
+    gWizard = nullptr;
+    return wizard.worked ? (wizard.view.ok ? 0 : 1) : 3;
 }
 
 } // namespace bruma::setup

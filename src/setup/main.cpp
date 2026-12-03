@@ -15,7 +15,6 @@
 // --zip <file> --sha256 <hex> (update from a release zip already downloaded; it is still
 // checked against the digest given), --force (update even when the release is not newer).
 #include <windows.h>
-#include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -42,9 +41,6 @@
 #include "platform/text_file.h"
 #include "platform/package_fetch.h"
 #include "setup/wizard_ui.h"
-
-// Visual styles for the progress bar and button.
-#pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 namespace {
 
@@ -96,6 +92,9 @@ std::wstring ExeFolder() {
 std::wstring Combine(const std::wstring& folder, const std::wstring& leaf) { return folder + L"\\" + leaf; }
 
 bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// True when this exe sits in `dir` (the installed copy).
+bool RunningFrom(const std::wstring& dir) { return Lower(ExeFolder()) == Lower(dir); }
 
 std::wstring DefaultDir() { return Combine(Combine(bruma::core::LocalAppData(), L"Programs"), L"Bruma"); }
 
@@ -513,6 +512,24 @@ bool DoUpdate(const Options& options, const std::wstring& dir, const Report& rep
     return ok;
 }
 
+// The setup that is running cannot delete itself: a hidden shell does it a moment after
+// this process ends, and takes the folder with it when nothing else is left.
+void DeleteSelfLater(const std::wstring& dir) {
+    const std::wstring setup = Combine(dir, L"BrumaSetup.exe");
+    wchar_t system[MAX_PATH];
+    GetSystemDirectoryW(system, MAX_PATH);
+    std::wstring command = std::wstring(L"\"") + system + L"\\cmd.exe\" /c ping -n 3 127.0.0.1 >nul & del /f /q \"" + setup +
+                           L"\" & rmdir \"" + dir + L"\"";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION info{};
+    if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr,
+                       &startup, &info)) {
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
+    }
+}
+
 bool DoUninstall(const Options& options, const std::wstring& dir, const Report& report, std::wstring& error) {
     report.Say(Tr(L"Closing Bruma..."), 15);
     CloseBruma(dir);
@@ -535,20 +552,11 @@ bool DoUninstall(const Options& options, const std::wstring& dir, const Report& 
         }
     }
     if (ok) {
-        // The setup that is running cannot delete itself: a hidden shell does it a moment after
-        // this process ends, and takes the folder with it when nothing else is left.
-        const std::wstring setup = Combine(dir, L"BrumaSetup.exe");
-        wchar_t system[MAX_PATH];
-        GetSystemDirectoryW(system, MAX_PATH);
-        std::wstring command = std::wstring(L"\"") + system + L"\\cmd.exe\" /c ping -n 3 127.0.0.1 >nul & del /f /q \"" + setup +
-                               L"\" & rmdir \"" + dir + L"\"";
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION info{};
-        if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr,
-                           &startup, &info)) {
-            CloseHandle(info.hThread);
-            CloseHandle(info.hProcess);
+        if (RunningFrom(dir)) {
+            DeleteSelfLater(dir);
+        } else { // the wizard runs from a copy in %TEMP%, so the installed one is free to go
+            DeleteFileW(Combine(dir, L"BrumaSetup.exe").c_str());
+            RemoveDirectoryW(dir.c_str());
         }
         report.Say(Tr(L"Bruma was removed. Your settings were kept."), 100);
     }
@@ -606,81 +614,43 @@ bool ParseArguments(Options& options) {
     return ok;
 }
 
-struct Ui {
-    HWND window = nullptr;
-    HWND label = nullptr;
-    HWND bar = nullptr;
-    HWND close = nullptr;
-};
-Ui gUi;
-constexpr UINT kWmProgress = WM_APP + 1;
-constexpr UINT kWmDone = WM_APP + 2;
-
-void ShowProgress(const std::wstring& text, int percent) {
-    if (!gUi.window) return;
-    auto* copy = new std::wstring(text);
-    PostMessageW(gUi.window, kWmProgress, static_cast<WPARAM>(percent), reinterpret_cast<LPARAM>(copy));
+// Runs one job on the calling thread, reporting to the wizard when `progress`. The shortcut needs a COM
+// apartment on the thread that writes it.
+bool Execute(Mode mode, const Options& options, const std::wstring& dir, const std::wstring& source, bool progress, std::wstring& error) {
+    Options run = options;
+    if (mode == Mode::Update) run.autostart = HasAutostart(); // an update keeps what the user chose
+    Report report;
+    report.sink = progress ? bruma::setup::PostProgress : nullptr;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool ok = false;
+    switch (mode) {
+    case Mode::Install: ok = DoInstall(run, dir, source, report, error); break;
+    case Mode::Update: ok = DoUpdate(run, dir, report, error); break;
+    case Mode::Uninstall: ok = DoUninstall(run, dir, report, error); break;
+    default: break;
+    }
+    if (!ok) bruma::core::Log(L"setup: failed: %ls", error.c_str());
+    if (SUCCEEDED(com)) CoUninitialize();
+    return ok;
 }
 
-LRESULT CALLBACK SetupProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    switch (message) {
-    case kWmProgress: {
-        std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lParam));
-        SetWindowTextW(gUi.label, text->c_str());
-        SendMessageW(gUi.bar, PBM_SETPOS, wParam, 0);
-        return 0;
-    }
-    case kWmDone: { // wParam: success; lParam: an error text, or null
-        std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(lParam));
-        if (!wParam && error) SetWindowTextW(gUi.label, error->c_str());
-        if (!wParam) SendMessageW(gUi.bar, PBM_SETPOS, 0, 0);
-        EnableWindow(gUi.close, TRUE);
-        SetFocus(gUi.close);
-        return 0;
-    }
-    case WM_COMMAND:
-        if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {
-            if (IsWindowEnabled(gUi.close)) DestroyWindow(window);
-        }
-        return 0;
-    case WM_CLOSE:
-        if (IsWindowEnabled(gUi.close)) DestroyWindow(window); // not while the files are being replaced
-        return 0;
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
-    }
-    return DefWindowProcW(window, message, wParam, lParam);
-}
-
-HWND CreateSetupWindow(HINSTANCE instance, const wchar_t* title) {
-    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_PROGRESS_CLASS};
-    InitCommonControlsEx(&controls);
-
-    WNDCLASSW windowClass{};
-    windowClass.lpfnWndProc = SetupProc;
-    windowClass.hInstance = instance;
-    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    windowClass.lpszClassName = L"BrumaSetup";
-    RegisterClassW(&windowClass);
-
-    const int width = 440;
-    const int height = 190;
-    RECT area{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
-    HWND window = CreateWindowExW(0, L"BrumaSetup", title, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                                  area.left + (area.right - area.left - width) / 2, area.top + (area.bottom - area.top - height) / 2,
-                                  width, height, nullptr, nullptr, instance, nullptr);
-    gUi.window = window;
-    HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-    gUi.label = CreateWindowW(L"STATIC", Tr(L"Starting..."), WS_CHILD | WS_VISIBLE, 24, 24, width - 64, 40, window, nullptr, instance, nullptr);
-    gUi.bar = CreateWindowW(PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE, 24, 76, width - 64, 18, window, nullptr, instance, nullptr);
-    gUi.close = CreateWindowW(L"BUTTON", Tr(L"Close"), WS_CHILD | WS_VISIBLE | WS_DISABLED | BS_DEFPUSHBUTTON, width - 120, 112, 80, 28, window,
-                              reinterpret_cast<HMENU>(IDOK), instance, nullptr);
-    for (HWND child : {gUi.label, gUi.close}) SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    SendMessageW(gUi.bar, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
-    return window;
+// Uninstalling from the installed copy: this exe has to be deleted, and the wizard window may stay open as
+// long as the user likes, so a copy in %TEMP% shows the wizard and does the work.
+bool RelaunchFromTemp(const Options& options, const std::wstring& dir) {
+    const std::wstring work = TempWork();
+    if (work.empty()) return false;
+    const std::wstring copy = Combine(work, L"BrumaSetup.exe");
+    wchar_t self[MAX_PATH];
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    if (!CopyFileW(self, copy.c_str(), FALSE)) return false;
+    std::wstring command = L"\"" + copy + L"\" --uninstall --dir \"" + dir + L"\"" + (options.noSystem ? L" --no-system" : L"");
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION info{};
+    if (!CreateProcessW(copy.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, work.c_str(), &startup, &info)) return false;
+    CloseHandle(info.hThread);
+    CloseHandle(info.hProcess);
+    return true;
 }
 
 } // namespace
@@ -712,6 +682,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (SUCCEEDED(com)) CoUninitialize();
         return drawn ? 0 : 1;
     }
+    if (options.mode == Mode::Uninstall && !options.silent && RunningFrom(dir)) return RelaunchFromTemp(options, dir) ? 0 : 1;
 
     // An install from the folder this exe sits in, or from the package appended to it (the single-file
     // installer); an update from the installed copy has no payload beside it, and an uninstall needs none.
@@ -723,55 +694,35 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const std::wstring files = Combine(embeddedWork, L"files");
         if (!zip.empty() && SaveEmbeddedZip(zip) && bruma::core::EnsureDirectory(files) && bruma::platform::ExtractZip(zip, files)) source = files;
     }
-    const std::wstring title = Tr(L"Bruma Setup");
-
-    if (!options.silent) {
-        const wchar_t* question = nullptr;
-        std::wstring text;
-        if (options.mode == Mode::Install) {
-            text = Format(Tr(L"Install Bruma {0} for the current user?\n\n{1}"), {ReadVersionFile(source), dir});
-            question = text.c_str();
-        } else if (options.mode == Mode::Uninstall) {
-            question = Tr(L"Remove Bruma from this computer? Your settings are kept.");
-        }
-        if (question && MessageBoxW(nullptr, question, title.c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 3;
-    }
-
-    std::atomic<bool> succeeded{false};
-    std::wstring error;
-    const auto job = [&] {
-        Report report;
-        report.sink = options.silent ? nullptr : ShowProgress;
-        // The shortcut needs a COM apartment on the thread that writes it.
-        const HRESULT workerCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        bool ok = false;
-        switch (options.mode) {
-        case Mode::Install: ok = DoInstall(options, dir, source, report, error); break;
-        case Mode::Update: ok = DoUpdate(options, dir, report, error); break;
-        case Mode::Uninstall: ok = DoUninstall(options, dir, report, error); break;
-        }
-        if (!ok) bruma::core::Log(L"setup: failed: %ls", error.c_str());
-        succeeded = ok;
-        if (SUCCEEDED(workerCom)) CoUninitialize();
-        if (gUi.window) PostMessageW(gUi.window, kWmDone, ok ? 1 : 0, ok ? 0 : reinterpret_cast<LPARAM>(new std::wstring(error)));
-    };
-
+    const bool fromFiles = options.mode == Mode::Install && Exists(Combine(source, L"Bruma.exe")) && Lower(source) != Lower(dir);
+    int exitCode = 1;
     if (options.silent) {
-        job();
+        std::wstring error;
+        exitCode = Execute(options.mode, options, dir, source, false, error) ? 0 : 1;
     } else {
-        CreateSetupWindow(instance, title.c_str());
-        ShowWindow(gUi.window, SW_SHOW);
-        std::thread worker(job);
-        MSG message;
-        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-            if (!IsDialogMessageW(gUi.window, &message)) {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
+        bruma::setup::RunInfo info;
+        info.start = bruma::core::setup::StartFor(Exists(Combine(dir, L"Bruma.exe")), options.mode == Mode::Update, options.mode == Mode::Uninstall);
+        info.version = fromFiles ? ReadVersionFile(source) : std::wstring();
+        info.installedVersion = ReadVersionFile(dir);
+        info.dir = dir;
+        info.logPath = bruma::core::LogPath();
+        exitCode = bruma::setup::RunWizard(instance, info, [&](bruma::setup::Flow flow, const bruma::setup::Choices& choices, std::wstring& error) {
+            Options run = options;
+            Mode mode = Mode::Install;
+            if (flow == bruma::setup::Flow::Uninstall) {
+                mode = Mode::Uninstall;
+            } else if (flow == bruma::setup::Flow::Update) {
+                mode = fromFiles ? Mode::Install : Mode::Update; // the package this exe carries, else the newest release
+                run.autostart = HasAutostart();
+            } else {
+                run.autostart = choices.startWithWindows;
+                run.useExplorer = choices.useExplorer;
+                run.noLaunch = !choices.openWhenDone;
             }
-        }
-        worker.join();
+            return Execute(mode, run, dir, source, true, error);
+        });
     }
     RemoveTree(embeddedWork);
     if (SUCCEEDED(com)) CoUninitialize();
-    return succeeded ? 0 : 1;
+    return exitCode;
 }

@@ -233,3 +233,5 @@ bruma.exe" --open
 Directory
 SoftwareBrumaFolderVerb
 DelegateExecute
+" --uninstall --dir "
+ --no-system
