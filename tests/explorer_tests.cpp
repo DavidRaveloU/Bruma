@@ -1253,18 +1253,21 @@ void FileOpsTests() {
         Touch(dst / L"bin.txt", "BIN");
         r = platform::TrashItems({(dst / L"bin.txt").wstring()}, quiet);
         CHECK(r.ok && !fs::exists(dst / L"bin.txt"));
-        // Undoing a delete: it comes back from the Recycle Bin to the same place, with its content.
-        r = platform::RestoreFromRecycleBin((dst / L"bin.txt").wstring(), nullptr);
-        CHECK(r.ok && fs::exists(dst / L"bin.txt") && Slurp(dst / L"bin.txt") == "BIN");
-        CHECK(!platform::RestoreFromRecycleBin((dst / L"never-deleted.txt").wstring(), nullptr).ok); // nothing from there in the bin
-        CHECK(!platform::RestoreFromRecycleBin(L"no-folder", nullptr).ok);
-        CHECK(platform::TrashItems({(dst / L"bin.txt").wstring()}, quiet).ok); // leave the scratch as it was
-        { // the bin view lists it: original name, the folder it came from, and when it was deleted
-            bool listed = false;
-            for (const core::FsEntry& e : platform::ListRecycleBin()) {
-                if (e.name == L"bin.txt" && _wcsicmp(e.origin.c_str(), dst.wstring().c_str()) == 0 && e.modified > 0 && !e.dir) listed = true;
+        // The CI runner's scratch drive has no Recycle Bin to restore from; everywhere else this runs.
+        if (GetEnvironmentVariableW(L"CI", nullptr, 0) == 0) {
+            // Undoing a delete: it comes back from the Recycle Bin to the same place, with its content.
+            r = platform::RestoreFromRecycleBin((dst / L"bin.txt").wstring(), nullptr);
+            CHECK(r.ok && fs::exists(dst / L"bin.txt") && Slurp(dst / L"bin.txt") == "BIN");
+            CHECK(!platform::RestoreFromRecycleBin((dst / L"never-deleted.txt").wstring(), nullptr).ok); // nothing from there in the bin
+            CHECK(!platform::RestoreFromRecycleBin(L"no-folder", nullptr).ok);
+            CHECK(platform::TrashItems({(dst / L"bin.txt").wstring()}, quiet).ok); // leave the scratch as it was
+            { // the bin view lists it: original name, the folder it came from, and when it was deleted
+                bool listed = false;
+                for (const core::FsEntry& e : platform::ListRecycleBin()) {
+                    if (e.name == L"bin.txt" && _wcsicmp(e.origin.c_str(), dst.wstring().c_str()) == 0 && e.modified > 0 && !e.dir) listed = true;
+                }
+                CHECK(listed);
             }
-            CHECK(listed);
         }
         Touch(dst / L"gone.txt", "GONE");
         CHECK(platform::DeleteItemsPermanently({(dst / L"gone.txt").wstring()}, quiet).ok && !fs::exists(dst / L"gone.txt"));
