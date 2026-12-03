@@ -10,7 +10,8 @@
 //
 // Options: --silent (no window, no questions; the exit code says how it went), --dir <folder>
 // (install somewhere else), --no-system (no shortcut, autostart or uninstall entry),
-// --no-launch (do not start Bruma afterwards), --source <folder> (install from there),
+// --no-launch (do not start Bruma afterwards), --no-autostart (do not start with Windows),
+// --no-explorer (turn Bruma's file explorer off in the user's settings), --source <folder> (install from there),
 // --zip <file> --sha256 <hex> (update from a release zip already downloaded; it is still
 // checked against the digest given), --force (update even when the release is not newer).
 #include <windows.h>
@@ -66,6 +67,8 @@ struct Options {
     bool silent = false;
     bool noSystem = false;
     bool noLaunch = false;
+    bool autostart = true;
+    bool useExplorer = true;
     bool force = false;
     std::wstring dir;
     std::wstring source;
@@ -293,12 +296,22 @@ bool SetString(HKEY key, const wchar_t* name, const std::wstring& value) {
                           static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
-bool RegisterSystem(const std::wstring& dir, const std::wstring& version) {
+// True when Bruma starts with Windows: its value under the Run key is there.
+bool HasAutostart() {
+    HKEY run = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_QUERY_VALUE, &run) != ERROR_SUCCESS) return false;
+    const bool has = RegQueryValueExW(run, kAppName, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+    RegCloseKey(run);
+    return has;
+}
+
+bool RegisterSystem(const std::wstring& dir, const std::wstring& version, bool autostart) {
     bool ok = WriteShortcut(dir);
 
     HKEY run = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &run, nullptr) == ERROR_SUCCESS) {
-        ok = SetString(run, kAppName, L"\"" + Combine(dir, L"Bruma.exe") + L"\"") && ok;
+        if (autostart) ok = SetString(run, kAppName, L"\"" + Combine(dir, L"Bruma.exe") + L"\"") && ok;
+        else RegDeleteValueW(run, kAppName);
         RegCloseKey(run);
     } else {
         ok = false;
@@ -350,6 +363,11 @@ bool DoInstall(const Options& options, const std::wstring& dir, const std::wstri
                std::wstring& error) {
     report.Say(Tr(L"Closing Bruma..."), 10);
     CloseBruma(dir);
+    if (!options.useExplorer) { // after Bruma is closed, so it cannot write its own copy of the settings over this one
+        bruma::platform::SettingsStore settings;
+        settings.Load();
+        settings.Change("explorer.enabled", "0");
+    }
     report.Say(Tr(L"Copying files..."), 40);
     // While the dll is renamed and copied a program creating a dialog would find it missing: the hook is
     // lifted for the copy and put back after, as it was.
@@ -362,7 +380,7 @@ bool DoInstall(const Options& options, const std::wstring& dir, const std::wstri
     const std::wstring version = ReadVersionFile(dir);
     if (!options.noSystem) {
         report.Say(Tr(L"Registering Bruma..."), 75);
-        if (!RegisterSystem(dir, version)) bruma::core::Log(L"setup: the shortcut or the registry entries were not all written");
+        if (!RegisterSystem(dir, version, options.autostart))bruma::core::Log(L"setup: the shortcut or the registry entries were not all written");
     }
     SweepOld(dir);
     if (!options.noLaunch) {
@@ -558,6 +576,8 @@ bool ParseArguments(Options& options) {
         else if (arg == L"--silent") options.silent = true;
         else if (arg == L"--no-system") options.noSystem = true;
         else if (arg == L"--no-launch") options.noLaunch = true;
+        else if (arg == L"--no-autostart") options.autostart = false;
+        else if (arg == L"--no-explorer") options.useExplorer = false;
         else if (arg == L"--force") options.force = true;
         else if (arg == L"--dir") {
             ok = value(options.dir);
@@ -671,7 +691,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     Options options;
     if (!ParseArguments(options)) {
         if (options.silent) return 2; // a silent run never waits for anyone
-        MessageBoxW(nullptr, Tr(L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch]"),
+        MessageBoxW(nullptr, Tr(L"Usage: BrumaSetup.exe [--update | --uninstall] [--silent] [--dir <folder>] [--no-system] [--no-launch] [--no-autostart] [--no-explorer]"),
                     Tr(L"Bruma Setup"), MB_OK | MB_ICONINFORMATION);
         return 2;
     }
