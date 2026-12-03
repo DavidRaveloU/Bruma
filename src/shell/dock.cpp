@@ -93,7 +93,7 @@ std::wstring IconKey(const core::DockItem& item) { return Key(item.entry) + (ite
 bool IsAppsFolderEntry(const std::wstring& entry) { return entry.rfind(L"shell:AppsFolder\\", 0) == 0; }
 
 constexpr float kIconCornerRatio = 0.225f; // corner radius of the icon square, as macOS draws it
-constexpr float kIconGlyphInset = 0.14f;   // a bare glyph's margin inside its plate, per side
+constexpr float kIconGlyphInset = 0.12f;   // a bare glyph's margin inside its plate, per side
 
 // Where the icon's own square is, when it has one: the box of its opaque pixels is square and its four
 // edges are solid there (the corners of a rounded one are clear, so only the middles are checked). Many
@@ -408,12 +408,21 @@ void Dock::Impl::Paint() {
         const float left = ox + frame.left, right = ox + frame.right, top = oy, bottom = oy + layout.heightDip;
         const float radius = ui::kDockRadiusDip;
 
-        ComPtr<ID2D1SolidColorBrush> text, dim, accent, tile, plate;
+        ComPtr<ID2D1SolidColorBrush> text, dim, accent, tile;
+        ComPtr<ID2D1LinearGradientBrush> plate;
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.96f), text.GetAddressOf());
         context->CreateSolidColorBrush(bruma::ui::theme::Overlay(0.55f), dim.GetAddressOf());
         context->CreateSolidColorBrush(th::Accent, accent.GetAddressOf());
         context->CreateSolidColorBrush(th::GroupBg, tile.GetAddressOf());
-        context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f), plate.GetAddressOf());
+        {
+            // A slate tile, lighter at the top: white, yellow and blue glyphs all read on it.
+            const D2D1_GRADIENT_STOP stops[2] = {{0.0f, D2D1::ColorF(0x4A5060)}, {1.0f, D2D1::ColorF(0x2B2F3A)}};
+            ComPtr<ID2D1GradientStopCollection> collection;
+            if (SUCCEEDED(context->CreateGradientStopCollection(stops, 2, collection.GetAddressOf()))) {
+                context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(0, 1)),
+                                                   collection.Get(), plate.GetAddressOf());
+            }
+        }
 
         const auto glass = [&](const D2D1_RECT_F& rect, float cornerRadius) { ui::DrawGlass(context, rect, cornerRadius); };
         const auto shadow = [&](const D2D1_RECT_F& rect, float cornerRadius, float strength, float drop) {
@@ -493,7 +502,11 @@ void Dock::Impl::Paint() {
                         context->FillRoundedRectangle(shape, fill.Get());
                     }
                 } else {
-                    context->FillRoundedRectangle(shape, plate.Get());
+                    if (plate) {
+                        plate->SetStartPoint(D2D1::Point2F(rect.left, rect.top));
+                        plate->SetEndPoint(D2D1::Point2F(rect.left, rect.bottom));
+                        context->FillRoundedRectangle(shape, plate.Get());
+                    }
                     const float inset = side * kIconGlyphInset;
                     context->DrawBitmap(bitmap.Get(), D2D1::RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset),
                                         1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
